@@ -1,0 +1,3 @@
+/* One stylesheet, so Tailwind sees the app styles and the design tokens in a single compilation. */
+@import "../styles.css";
+@import "../ui/tokens.css";

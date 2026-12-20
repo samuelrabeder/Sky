@@ -1,0 +1,27 @@
+[package]
+name = "sky-memory"
+description = "Local, user-controlled memory and document index for Sky"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+sky-store.workspace = true
+sky-permissions.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+sha2 = "0.10"
+uuid = { version = "1.26.1", features = ["v4"] }
+csv = "1.4.0"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+quick-xml = "0.41.0"
+pdf-extract = "0.12.1"
+
+[dev-dependencies]
+tempfile.workspace = true

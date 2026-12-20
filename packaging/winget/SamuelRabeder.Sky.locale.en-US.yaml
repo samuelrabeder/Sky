@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: SamuelRabeder.Sky
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: Samuel Rabeder
+PackageName: Sky
+PackageUrl: {{HOMEPAGE}}
+License: MIT
+LicenseUrl: {{HOMEPAGE}}/blob/main/LICENSE
+ShortDescription: Compact, local-first desktop AI assistant.
+Description: Sky is a compact desktop AI assistant that works with local models (Ollama, LM Studio, llama.cpp) and, only with your explicit consent, with hosted providers. No account and no telemetry.
+Moniker: sky
+Tags:
+  - ai
+  - assistant
+  - llm
+  - ollama
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

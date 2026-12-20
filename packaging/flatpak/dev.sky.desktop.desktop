@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sky
+GenericName=AI assistant
+Comment=Compact, local-first desktop AI assistant
+Exec=sky-desktop
+Icon=dev.sky.desktop
+Terminal=false
+Categories=Utility;
+StartupWMClass=sky-desktop

@@ -1,0 +1,42 @@
+# Flatpak manifest that repackages the release's .deb. This is the quickest way to get a
+# working sandboxed build; Flathub itself prefers building from source, see
+# docs/DISTRIBUTION.md. The runtime version must be one Flathub still supports when you build.
+app-id: dev.sky.desktop
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: sky-desktop
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # API keys: the Secret Service (GNOME Keyring, KWallet).
+  - --talk-name=org.freedesktop.secrets
+  # Tray icon.
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: sky
+    buildsystem: simple
+    build-commands:
+      - ar x sky.deb data.tar.xz
+      - tar -xf data.tar.xz -C /app --strip-components=2 ./usr
+      - install -Dm644 dev.sky.desktop.metainfo.xml /app/share/metainfo/dev.sky.desktop.metainfo.xml
+      - install -Dm644 dev.sky.desktop.desktop /app/share/applications/dev.sky.desktop.desktop
+      - for s in 32x32 128x128 256x256@2; do install -Dm644 /app/share/icons/hicolor/$s/apps/sky-desktop.png /app/share/icons/hicolor/$s/apps/dev.sky.desktop.png; done
+    sources:
+      - type: file
+        url: {{DOWNLOAD_URL}}/Sky-{{VERSION}}-linux-x64.deb
+        sha256: "{{SHA256:LINUX_X64_DEB}}"
+        dest-filename: sky.deb
+        only-arches: [x86_64]
+      - type: file
+        url: {{DOWNLOAD_URL}}/Sky-{{VERSION}}-linux-arm64.deb
+        sha256: "{{SHA256:LINUX_ARM64_DEB}}"
+        dest-filename: sky.deb
+        only-arches: [aarch64]
+      - type: file
+        path: dev.sky.desktop.metainfo.xml
+      - type: file
+        path: dev.sky.desktop.desktop

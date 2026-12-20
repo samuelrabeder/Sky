@@ -1,0 +1,1732 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { api, errorMessage, isTauri } from "./lib/api";
+import { cancelWithRetry } from "./lib/cancel";
+import { composeMessage, imageProblem, textProblem, withoutImages } from "./lib/attachments";
+import {
+  afterSummary,
+  buildSummaryRequest,
+  planCompression,
+  signature,
+  summaryApplies,
+  summaryMaxTokens,
+  summaryRequestFits,
+  type Summary,
+} from "./lib/compress";
+import type { DraftFile, DraftImage } from "./lib/composer";
+import { estimateMessages, planContext, systemMessagesFor, type ContextPlanOk } from "./lib/context";
+import {
+  historyEntries,
+  sameItems,
+  settledTurns,
+  toHistory,
+  withUserMessage,
+  type Turn,
+  type TurnAttachments,
+  type TurnOrigin,
+  type TurnProvider,
+} from "./lib/conversation";
+import { ipcErrorCode } from "./lib/errors";
+import { onSkyEvent } from "./lib/events";
+import { coalesceEvents, createFrameBatcher } from "./lib/frames";
+import { HISTORY_PAGE, replaceSummary, storeWideError } from "./lib/history";
+import { createPauseGate } from "./lib/pause";
+import { createPersistence, type Runtime } from "./lib/chatPersistence";
+import { summaryToStore } from "./lib/persist";
+import { createSettle } from "./lib/settle";
+import {
+  contextNotice,
+  heldNotice,
+  imagesOmittedNotice,
+  providerConflictNotice,
+  tooLongNotice,
+  unsavedNotice,
+} from "./lib/notices";
+import {
+  conversationMustClear,
+  providerBadge,
+  resolveModelId,
+  resolveProviderId,
+  resolveStartupProviderId,
+  startupDefaultUsable,
+  switchNeedsConfirmation,
+} from "./lib/providers";
+import { endpointHost } from "./lib/providerForm";
+import { focusRefreshMode } from "./lib/refresh";
+import { createSelectionStore } from "./lib/selection";
+import {
+  adoptDecision,
+  approvalKey,
+  collectable,
+  createStore,
+  heldPromptShown,
+  heldWith,
+  initialSessions,
+  memoryOnlySessions,
+  newSession,
+  sendConflict,
+  sessionFor,
+  sessionsReducer,
+  streamingConversations,
+  type ProviderPoint,
+  type Session,
+  type SessionPatch,
+} from "./lib/sessions";
+import { preferredModelFor, showWelcome } from "./lib/settings";
+import { applyTheme, storeTheme } from "./lib/theme";
+import {
+  fallbackTitle,
+  sanitiseTitle,
+  TITLE_MAX_TOKENS,
+  TITLE_TIMEOUT_MS,
+  titleExchange,
+  titleMessages,
+} from "./lib/title";
+import { activePath, deepestLatest, pathStructure, pathTurns, treeShape, type TreeAction } from "./lib/tree";
+import type {
+  AppInfo,
+  AppSettings,
+  ChatEvent,
+  ChatMessage,
+  ConversationSummary,
+  ExportFormat,
+  ModelInfo,
+  ModelRef,
+  ProviderEntry,
+  ProviderStatus,
+  SettingsPatch,
+} from "./lib/types";
+import { usePull } from "./hooks/usePull";
+import { TitleBar } from "./components/TitleBar";
+import { MessageList } from "./components/MessageList";
+import { Composer, type Outgoing } from "./components/Composer";
+import { ComposerNotices, HeldBanner } from "./components/ComposerNotices";
+import { EmptyState } from "./components/EmptyState";
+import { HistoryPanel, type MemoryChat } from "./components/HistoryPanel";
+import { UnavailableBanner } from "./components/UnavailableBanner";
+import { PermissionGate } from "./components/PermissionGate";
+import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
+import { Welcome } from "./components/Welcome";
+
+const NOT_IN_SHELL = "Sky must run inside its desktop shell (npm run tauri dev).";
+const selection = createSelectionStore(typeof localStorage === "undefined" ? null : localStorage);
+
+interface ProviderSnapshot {
+  providers: ProviderEntry[];
+  /** The provider the snapshot is about; null when no provider is configured. */
+  providerId: string | null;
+  status: ProviderStatus | null;
+  /** Null when the provider is unavailable and models could not be listed. */
+  models: ModelInfo[] | null;
+  /** The saved default chat model was not used at startup (hosted, and gone or unreachable). */
+  defaultRejected: boolean;
+}
+
+/**
+ * Loads the provider list and the status and models of the selected provider only. At startup the
+ * default chat model's provider (Settings) is used if it exists; otherwise the remembered provider
+ * is restored only if it is local. A hosted default is kept only if that provider is available
+ * and still lists the saved model; otherwise startup falls back to the local-only rule.
+ * Afterwards the current provider is kept.
+ */
+async function loadProviderState(
+  preferredId: string | null,
+  startup: boolean,
+  defaultChatModel: ModelRef | null,
+): Promise<ProviderSnapshot> {
+  const providers = await api.listProviders();
+  const load = async (id: string) => {
+    const status = await api.providerStatus(id);
+    const models = status.state === "available" ? await api.listModels(id) : null;
+    return { status, models };
+  };
+  if (!startup) {
+    const providerId = resolveProviderId(providers, preferredId);
+    if (!providerId) return { providers, providerId, status: null, models: null, defaultRejected: false };
+    return { providers, providerId, ...(await load(providerId)), defaultRejected: false };
+  }
+  const remembered = selection.provider();
+  let providerId = resolveStartupProviderId(providers, remembered, defaultChatModel);
+  let defaultRejected = false;
+  const target = providers.find((p) => p.id === providerId);
+  if (defaultChatModel && target?.kind === "remote" && providerId === defaultChatModel.providerId) {
+    const loaded = await load(providerId).catch(() => null);
+    if (loaded && startupDefaultUsable(target, defaultChatModel, loaded.status, loaded.models)) {
+      return { providers, providerId, ...loaded, defaultRejected };
+    }
+    defaultRejected = true;
+    providerId = resolveStartupProviderId(providers, remembered, defaultChatModel, true);
+  }
+  if (!providerId) return { providers, providerId, status: null, models: null, defaultRejected };
+  return { providers, providerId, ...(await load(providerId)), defaultRejected };
+}
+
+
+/** Where a request to `p` goes now (for the H1/H2 checks). */
+function pointOf(p: ProviderEntry): ProviderPoint {
+  return { id: p.id, kind: p.kind, host: endpointHost(p.endpoint) };
+}
+
+/** The fingerprint stored with a reply sent to `p`. */
+function originOf(p: ProviderEntry): TurnOrigin {
+  return { providerId: p.id, kind: p.kind, host: endpointHost(p.endpoint) };
+}
+
+function turnProvider(target: ProviderEntry): TurnProvider {
+  const badge = providerBadge(target)?.label;
+  return { name: target.name, remote: target.kind === "remote", ...(badge && { badge }) };
+}
+
+/** A sent message being edited: its text and attachments go back into the composer. */
+interface EditState {
+  turnId: string;
+  text: string;
+  files: DraftFile[];
+  images: DraftImage[];
+}
+
+const storeUnavailable = (message: string) => `${message.trim().replace(/[.\s]+$/, "")}.`;
+
+export default function App() {
+  const [providers, setProviders] = useState<ProviderEntry[]>([]);
+  // Empty until the first load picks one; a remembered remote provider is never restored.
+  const [providerId, setProviderId] = useState<string>("");
+  const [providersLoaded, setProvidersLoaded] = useState(false);
+  const [status, setStatus] = useState<ProviderStatus | null>(null);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [model, setModelState] = useState<string>("");
+  const [view, setView] = useState<"chat" | "settings">("chat");
+  const [loadError, setLoadError] = useState<string | null>(() => (isTauri() ? null : NOT_IN_SHELL));
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  // Set once the welcome was dismissed or the first message was sent: it never comes back on "New chat".
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const [chatClearedNote, setChatClearedNote] = useState<string | null>(null);
+  const [startupNote, setStartupNote] = useState<string | null>(null);
+  // The sent user message being edited. The conversation is untouched until the edit is sent.
+  const [edit, setEdit] = useState<EditState | null>(null);
+  // A new value moves focus to the composer.
+  const [focusNonce, setFocusNonce] = useState(0);
+  // Unsaved system prompt text that Settings could not save (kept while Settings is closed).
+  const [systemPromptDraft, setSystemPromptDraft] = useState<string | null>(null);
+  // Chat history (chapter 07 part 3).
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  // The store refuses writes as a whole: new chats are kept in memory only.
+  const [storeError, setStoreError] = useState<string | null>(null);
+  // H1/H2: providers (by id and host) the user allowed a stored chat to continue with, for this
+  // app run only (never saved). The ref is read by callbacks, the state by rendering.
+  const approvedRef = useRef(new Set<string>());
+  const [approved, setApproved] = useState<ReadonlySet<string>>(() => new Set());
+  // The session whose "Continue with X?" question was raised when it was shown.
+  const [confirmFor, setConfirmFor] = useState<string | null>(null);
+  // Counts manual provider and model picks: a chat that finishes loading after one does not
+  // override it.
+  const pickSeq = useRef(0);
+  // Focus goes back to the history button once the panel is gone (its title bar is inert while open).
+  const [historyFocusNonce, setHistoryFocusNonce] = useState(0);
+
+  // Mirrors of state for async callbacks that must not close over stale values.
+  const refreshSeq = useRef(0);
+  const providerIdRef = useRef(providerId);
+  const providersRef = useRef<ProviderEntry[]>([]);
+  const modelsRef = useRef<ModelInfo[]>([]);
+  const startedRef = useRef(false);
+  const lastStatusAt = useRef(0);
+  const modelRef = useRef(model);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const settingsRef = useRef<AppSettings | null>(null);
+  // The first settings read has settled (success or failure); focus must not start a refresh earlier.
+  const settingsReadyRef = useRef(false);
+  // A refresh was skipped (or dropped) because a chat was running; run it when the chat ends.
+  const pendingRefreshRef = useRef(false);
+  const refreshingRef = useRef(false);
+
+  // Open chats (several at once): each has its own turn tree, summary, notes and running request,
+  // so a reply keeps streaming, and being saved, while another chat is shown.
+  const [store] = useState(() => createStore(sessionsReducer, initialSessions(crypto.randomUUID())));
+  const sessions = useSyncExternalStore(store.subscribe, store.get);
+  const current = sessions.sessions[sessions.currentKey] as Session;
+  const [persistence] = useState(() =>
+    createPersistence({
+      store,
+      api,
+      enabled: isTauri,
+      onStoreReadOnly: (message) => {
+        setStoreError(storeUnavailable(message));
+      },
+      onSummary: (summary) => {
+        setConversations((list) =>
+          list === null
+            ? list
+            : list.some((c) => c.id === summary.id)
+              ? replaceSummary(list, summary)
+              : [summary, ...list],
+        );
+      },
+    }),
+  );
+
+  // The shown chat: its active branch, oldest first. The path and its sibling positions are worked
+  // out again only when the tree's shape changes, not on every streamed token.
+  const [structure, setStructure] = useState(() => pathStructure(current.tree));
+  if (structure.shape !== treeShape(current.tree)) setStructure(pathStructure(current.tree));
+  const turns = useMemo(() => pathTurns(current.tree, structure), [current.tree, structure]);
+  const branches = structure.branches;
+  const { active, summary, paused, contextNote, sendError } = current;
+  // The edit only counts while its message is still part of the shown branch.
+  const editing = edit && turns.some((t) => t.id === edit.turnId) ? edit : null;
+
+  useLayoutEffect(() => {
+    modelsRef.current = models;
+  }, [models]);
+
+  const sessionOf = useCallback((key: string) => store.get().sessions[key], [store]);
+  const currentSession = useCallback(() => {
+    const state = store.get();
+    return state.sessions[state.currentKey] as Session;
+  }, [store]);
+  const patch = useCallback(
+    (key: string, value: SessionPatch) => {
+      store.dispatch({ type: "patch", key, patch: value });
+    },
+    [store],
+  );
+  const treeAction = useCallback(
+    (key: string, action: TreeAction) => {
+      store.dispatch({ type: "tree", key, action });
+    },
+    [store],
+  );
+
+  /** Sets the model and remembers it for the provider it belongs to. */
+  const commitModel = useCallback((providerForModel: string, next: string) => {
+    modelRef.current = next;
+    setModelState(next);
+    if (providerForModel) selection.setModel(providerForModel, next);
+  }, []);
+
+  /**
+   * Shows the chat `key`. The chat that is left keeps running if it is replying; an idle temporary
+   * chat is discarded, and stored chats nobody looks at are forgotten (read again when opened).
+   */
+  const showSession = useCallback(
+    (key: string) => {
+      const left = currentSession();
+      if (left.key === key) return;
+      store.dispatch({ type: "select", key });
+      if (left.temporary && left.active === null) {
+        store.dispatch({ type: "remove", key: left.key });
+        persistence.forget(left.key);
+      }
+      for (const gone of collectable(store.get())) {
+        store.dispatch({ type: "remove", key: gone });
+        persistence.forget(gone);
+      }
+      setEdit(null);
+      setFocusNonce((n) => n + 1);
+    },
+    [store, persistence, currentSession],
+  );
+
+  /** Shows a new, empty chat (an empty one of the same kind that is shown already is reused). */
+  const startChat = useCallback(
+    (temporary: boolean) => {
+      const shown = currentSession();
+      const blank =
+        shown.tree.turns.length === 0 && shown.conversationId === null && !shown.loading && shown.loadError === null;
+      if (blank && shown.temporary === temporary && shown.active === null) {
+        patch(shown.key, { contextNote: null, sendError: null });
+        setEdit(null);
+        setFocusNonce((n) => n + 1);
+        return;
+      }
+      const key = crypto.randomUUID();
+      store.dispatch({ type: "add", session: newSession(key, temporary), select: false });
+      showSession(key);
+    },
+    [store, patch, currentSession, showSession],
+  );
+
+  const refresh = useCallback((): Promise<void> => {
+    if (!isTauri()) return Promise.resolve();
+    // Never reshuffle models or status under a running request of the shown chat; catch up when
+    // it ends. (Replies in other chats carry their provider and model with them.)
+    if (currentSession().active) {
+      pendingRefreshRef.current = true;
+      return Promise.resolve();
+    }
+    const seq = ++refreshSeq.current;
+    refreshingRef.current = true;
+    const stale = () => seq !== refreshSeq.current;
+    return loadProviderState(providerIdRef.current, !startedRef.current, settingsRef.current?.defaultChatModel ?? null)
+      .then((snapshot) => {
+        if (stale()) return;
+        startedRef.current = true;
+        // A provider with earlier messages that now sends to another host (an edit made it remote,
+        // or moved it): the history must not follow it there, so a new chat is started.
+        const selectedNow = providerIdRef.current;
+        const after = snapshot.providers.find((p) => p.id === selectedNow);
+        if (
+          conversationMustClear(
+            activePath(currentSession().tree).length,
+            providersRef.current.find((p) => p.id === selectedNow),
+            after,
+          )
+        ) {
+          startChat(currentSession().temporary);
+          setChatClearedNote(
+            `${after?.name ?? "The provider"} now sends messages to ${
+              (after && endpointHost(after.endpoint)) ?? "another address"
+            }, so a new chat was started.`,
+          );
+        }
+        if (snapshot.defaultRejected) {
+          setStartupNote(
+            "Your default chat model is not available, so Sky started with a local provider. It never switches to a cloud provider by itself.",
+          );
+        }
+        providersRef.current = snapshot.providers;
+        setProviders(snapshot.providers);
+        setProvidersLoaded(true);
+        setLoadError(null);
+        const id = snapshot.providerId;
+        if (id === null) {
+          // No (local) provider to select: show the empty state instead of guessing one.
+          providerIdRef.current = "";
+          setProviderId("");
+          setStatus(null);
+          setModels([]);
+          commitModel("", "");
+          return;
+        }
+        // The selected provider only changes here if it no longer exists (the user removed it).
+        const providerChanged = id !== providerIdRef.current;
+        if (providerChanged) {
+          providerIdRef.current = id;
+          setProviderId(id);
+          selection.setProvider(id);
+          setModels([]);
+          // A default model from Settings wins over the remembered one once the models are known.
+          const preferred = preferredModelFor(settingsRef.current, id);
+          commitModel("", preferred ? "" : (selection.model(id) ?? ""));
+        }
+        setStatus(snapshot.status);
+        lastStatusAt.current = Date.now();
+        if (snapshot.models) {
+          const list = snapshot.models;
+          setModels(list);
+          // Keep the user's choice unless that model no longer exists.
+          commitModel(
+            id,
+            resolveModelId(list, modelRef.current, selection.model(id), preferredModelFor(settingsRef.current, id)),
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        // Transient failure: keep what we know and surface the error.
+        if (!stale()) setLoadError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!stale()) refreshingRef.current = false;
+      });
+  }, [commitModel, currentSession, startChat]);
+
+  /** Status only: what a remote provider gets on window focus (no model listing). */
+  const refreshStatus = useCallback(() => {
+    const id = providerIdRef.current;
+    if (!isTauri() || currentSession().active || !id) return;
+    lastStatusAt.current = Date.now();
+    const seq = ++refreshSeq.current;
+    api
+      .providerStatus(id)
+      .then((next) => {
+        if (seq !== refreshSeq.current || providerIdRef.current !== id) return;
+        setStatus(next);
+        setLoadError(null);
+        // It came back and we have no models yet: now a full load is warranted.
+        if (next.state === "available" && modelsRef.current.length === 0) void refresh();
+      })
+      .catch((err: unknown) => {
+        if (seq === refreshSeq.current) setLoadError(errorMessage(err));
+      });
+  }, [refresh, currentSession]);
+
+  /** Makes `id` the selected provider (and `preferredModel` its model once listed, if it is). */
+  const applyProvider = useCallback(
+    (id: string, preferredModel: string | null = null) => {
+      providerIdRef.current = id;
+      selection.setProvider(id);
+      setProviderId(id);
+      setStatus(null);
+      setModels([]);
+      setLoadError(null);
+      if (preferredModel) selection.setModel(id, preferredModel);
+      commitModel("", selection.model(id) ?? "");
+      lastStatusAt.current = 0;
+      void refresh();
+    },
+    [commitModel, refresh],
+  );
+
+  /** Cancels the chat's running title request (M3); its fallback title is saved instead. */
+  const cancelTitle = useCallback((rt: Runtime | undefined) => {
+    const id = rt?.titleRequestId ?? null;
+    if (!rt || id === null) return;
+    rt.titleRequestId = null;
+    void api.cancelChat(id).catch(() => undefined);
+  }, []);
+
+  const selectProvider = useCallback(
+    (id: string, clearConversation = false) => {
+      const shown = currentSession();
+      if (shown.active || id === providerIdRef.current) return;
+      pickSeq.current++;
+      const known = providersRef.current;
+      const target = known.find((p) => p.id === id);
+      if (!target) return;
+      // Earlier messages must not reach another kind of provider: the switch starts a new chat
+      // (the earlier one stays in the history). Same rule as the picker's confirmation.
+      const selected = known.find((p) => p.id === providerIdRef.current);
+      if (switchNeedsConfirmation(activePath(shown.tree).length, selected?.kind, target.kind)) {
+        if (!clearConversation) return;
+        startChat(shown.temporary);
+      }
+      // Notes about the previous request do not describe this provider; neither does its title.
+      const now = currentSession();
+      patch(now.key, { contextNote: null, sendError: null });
+      cancelTitle(persistence.existing(now.key));
+      setConfirmFor(null);
+      applyProvider(id);
+    },
+    [applyProvider, currentSession, patch, startChat, cancelTitle, persistence],
+  );
+
+  const selectModel = useCallback(
+    (id: string) => {
+      pickSeq.current++;
+      if (id !== modelRef.current) patch(currentSession().key, { contextNote: null, sendError: null });
+      commitModel(providerIdRef.current, id);
+    },
+    [commitModel, currentSession, patch],
+  );
+
+  /**
+   * After a chat is shown: use the provider and model it was held with when that is safe (H1). A
+   * local provider at the host the chat was held with is selected; a remote one only when the user
+   * approved it in this app run, or when it is selected already and may receive the chat. In every
+   * other case the selection stays and the chat asks "Continue with X?" above the composer. The
+   * picker's confirmation rules apply to changes the user makes afterwards.
+   */
+  const adoptChatModel = useCallback(
+    (session: Session | undefined) => {
+      if (!session || session.active || session.loading || session.loadError !== null) return;
+      const path = activePath(session.tree);
+      const held = heldWith(path, session.providerId);
+      const id = held?.providerId ?? session.providerId;
+      const target = id === null ? undefined : providersRef.current.find((p) => p.id === id);
+      const decision = adoptDecision({
+        turnCount: path.length,
+        held,
+        target: target && pointOf(target),
+        selectedId: providerIdRef.current,
+        approved: approvedRef.current,
+      });
+      setConfirmFor(decision === "confirm" ? session.key : null);
+      if (decision !== "adopt" || !target) return;
+      if (target.id !== providerIdRef.current) {
+        applyProvider(target.id, session.model);
+      } else if (session.model && session.model !== modelRef.current && modelsRef.current.some((m) => m.id === session.model)) {
+        commitModel(target.id, session.model);
+      }
+    },
+    [applyProvider, commitModel],
+  );
+
+  /**
+   * "Continue with X": the user approves sending the shown chat to the provider it was held with,
+   * at the host it has now (for this app run only), and that provider is selected.
+   */
+  const continueHeld = useCallback(() => {
+    const session = currentSession();
+    if (session.active) return;
+    const held = heldWith(activePath(session.tree), session.providerId);
+    const target = held ? providersRef.current.find((p) => p.id === held.providerId) : undefined;
+    if (!target) return;
+    approvedRef.current.add(approvalKey(pointOf(target)));
+    setApproved(new Set(approvedRef.current));
+    setConfirmFor(null);
+    patch(session.key, { sendError: null });
+    if (target.id !== providerIdRef.current) {
+      cancelTitle(persistence.existing(session.key));
+      applyProvider(target.id, session.model);
+    } else if (session.model && session.model !== modelRef.current && modelsRef.current.some((m) => m.id === session.model)) {
+      commitModel(target.id, session.model);
+    }
+    setFocusNonce((n) => n + 1);
+  }, [currentSession, patch, applyProvider, commitModel, cancelTitle, persistence]);
+
+  useEffect(() => {
+    // Settings come first: the default chat model decides which provider is selected at startup.
+    const settingsLoaded = isTauri()
+      ? api
+          .getSettings()
+          .then((loaded) => {
+            settingsRef.current = loaded;
+            setSettings(loaded);
+            setSettingsError(null);
+          })
+          .catch((err: unknown) => {
+            setSettingsError(errorMessage(err));
+          })
+      : Promise.resolve();
+    void settingsLoaded.then(() => {
+      settingsReadyRef.current = true;
+      return refresh();
+    });
+    const onFocus = () => {
+      // Before the settings are read the startup rules (default model) cannot be applied yet.
+      if (!settingsReadyRef.current) return;
+      const kind = providersRef.current.find((p) => p.id === providerIdRef.current)?.kind;
+      const mode = focusRefreshMode(kind, lastStatusAt.current, Date.now());
+      if (mode === "full") void refresh();
+      else if (mode === "status") refreshStatus();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh, refreshStatus]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    api
+      .appInfo()
+      .then((next) => {
+        if (!cancelled) setInfo(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /**
+   * Reads the saved chats. A read-only or failing store means it cannot be used: chats are then kept
+   * in memory only (with a notice) until a later read succeeds, which writes them from memory. Any
+   * other failure is shown in the history panel only (M1).
+   */
+  const loadConversations = useCallback(() => {
+    if (!isTauri()) return;
+    api
+      .listConversations(HISTORY_PAGE)
+      .then((list) => {
+        setConversations(list);
+        setListError(null);
+        setStoreError(persistence.storeUnavailable(null));
+      })
+      .catch((err: unknown) => {
+        const message = errorMessage(err);
+        setListError(message);
+        if (storeWideError(err)) setStoreError(persistence.storeUnavailable(storeUnavailable(message)));
+      });
+  }, [persistence]);
+
+  useEffect(() => {
+    loadConversations();
+  }, [loadConversations]);
+
+  const reloadInfo = useCallback(() => {
+    if (!isTauri()) return;
+    api
+      .appInfo()
+      .then(setInfo)
+      .catch(() => undefined);
+  }, []);
+
+  // ADR 0021: local models report the context window Sky will request, which follows the
+  // resource profile and the detected hardware. Read the list again when either changes.
+  useEffect(() => {
+    if (!isTauri()) return;
+    return onSkyEvent("resources.limitsChanged", () => void refresh());
+  }, [refresh]);
+
+  /** Saves a settings patch. Resolves with the stored result; rejects with the backend error. */
+  const saveSettings = useCallback(
+    async (patchValue: SettingsPatch): Promise<AppSettings> => {
+      const stored = await api.updateSettings(patchValue);
+      settingsRef.current = stored;
+      setSettings(stored);
+      setSettingsError(null);
+      if (patchValue.hotkey !== undefined) reloadInfo();
+      return stored;
+    },
+    [reloadInfo],
+  );
+
+  const resetSettings = useCallback(async (): Promise<AppSettings> => {
+    const stored = await api.resetSettings();
+    settingsRef.current = stored;
+    setSettings(stored);
+    setSettingsError(null);
+    reloadInfo();
+    return stored;
+  }, [reloadInfo]);
+
+  // Applies and mirrors the stored theme (load, save and reset all go through `settings`). Before
+  // the settings are read, main.tsx has already applied the mirrored one: do not override it.
+  const loadedTheme = settings?.theme ?? null;
+  useLayoutEffect(() => {
+    if (loadedTheme === null) return;
+    applyTheme(document.documentElement, loadedTheme);
+    storeTheme(typeof localStorage === "undefined" ? null : localStorage, loadedTheme);
+  }, [loadedTheme]);
+
+  // A finished pull changed the installed models: re-read providers and models.
+  const pull = usePull(() => {
+    void refresh();
+  });
+
+  const openSettings = useCallback((section: SettingsSection) => {
+    setHistoryOpen(false);
+    setSettingsSection(section);
+    setView("settings");
+  }, []);
+
+  const hide = useCallback(() => {
+    if (isTauri()) void getCurrentWindow().hide();
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    setView("chat");
+  }, []);
+
+  const cancelEdit = useCallback(() => {
+    setEdit(null);
+    setFocusNonce((n) => n + 1);
+  }, []);
+
+  /** Closes the history panel; focus goes back to its button once the title bar is usable again. */
+  const closeHistory = useCallback(() => {
+    setHistoryOpen(false);
+    setHistoryFocusNonce((n) => n + 1);
+  }, []);
+
+  // Runs before the composer's own focus effect, so a chosen chat that can be written in still
+  // gets the keyboard (see `focusNonce`).
+  useLayoutEffect(() => {
+    if (historyFocusNonce > 0) historyButton.current?.focus();
+  }, [historyFocusNonce]);
+
+  const toggleHistory = useCallback(() => {
+    if (historyOpen) {
+      closeHistory();
+      return;
+    }
+    loadConversations();
+    setHistoryOpen(true);
+  }, [historyOpen, closeHistory, loadConversations]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Escape also dismisses IME candidate lists and is handled by open widgets first.
+      // keyCode 229 is how WebKit reports keys handled by an IME.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- only signal available there
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      // Settings and the history are views of this window: Esc leaves them before it hides it.
+      if (historyOpen) closeHistory();
+      else if (view === "settings") closeSettings();
+      else if (editing) cancelEdit();
+      else hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hide, view, closeSettings, editing, cancelEdit, historyOpen, closeHistory]);
+
+  /**
+   * Asks the chat's provider for a short title after its first completed reply (in the background;
+   * nothing waits for it), from the first completed exchange of the shown branch. Falls back to the
+   * first line of the first question. The title is saved through the chat's own queue, also after
+   * the chat was left (H3); a new message, a delete or a provider change cancels the request (M3).
+   */
+  const autoTitle = useCallback(
+    (key: string, targetId: string, chatModel: string) => {
+      const session = sessionOf(key);
+      const rt = persistence.runtime(key);
+      if (!session || session.temporary || session.titleSource !== "none" || rt.titleStarted || rt.failed) return;
+      if (persistence.storeError() !== null) return;
+      const path = activePath(session.tree);
+      const exchange = titleExchange(path);
+      if (!exchange) return;
+      rt.titleStarted = true;
+      const fallback = fallbackTitle(path.find((t) => t.role === "user"));
+      const requestId = crypto.randomUUID();
+      rt.titleRequestId = requestId;
+      let text = "";
+      const timer = setTimeout(() => {
+        void api.cancelChat(requestId).catch(() => undefined);
+      }, TITLE_TIMEOUT_MS);
+      void api
+        .chat(
+          requestId,
+          targetId,
+          {
+            model: chatModel,
+            messages: titleMessages(exchange.question, exchange.reply),
+            maxTokens: TITLE_MAX_TOKENS,
+            think: false,
+          },
+          (event) => {
+            if (event.type === "delta") text += event.content;
+          },
+        )
+        .then(
+          (outcome) => (outcome === "completed" ? sanitiseTitle(text) : ""),
+          () => "",
+        )
+        .then((title) => {
+          clearTimeout(timer);
+          if (rt.titleRequestId === requestId) rt.titleRequestId = null;
+          void persistence.saveAutoTitle(rt, title === "" ? fallback : title);
+        });
+    },
+    [persistence, sessionOf],
+  );
+
+  /**
+   * Starts a reply in the chat `key`: plans what fits into the model's context, applies `begin`
+   * (which adds the assistant turn) and streams the answer. Returns false, with nothing changed, if
+   * the request cannot be made. `history` ends with the user message to answer; `turnIds[i]` is
+   * the last turn that history message `i` was built from.
+   *
+   * With automatic compression (ADR 0007) the model is first asked, under its own request id, to
+   * summarise the oldest messages; if that fails the oldest messages are left out instead.
+   *
+   * Everything here is keyed by the chat, never by "the shown chat": the reply keeps streaming and
+   * being saved when the user switches to another chat.
+   */
+  const run = useCallback(
+    (
+      key: string,
+      target: ProviderEntry,
+      history: ChatMessage[],
+      turnIds: readonly string[],
+      begin: Extract<TreeAction, { type: "send" | "regenerate" }>,
+    ): boolean => {
+      const chatModel = model;
+      const assistantId = begin.assistantId;
+      const capabilities = modelsRef.current.find((m) => m.id === chatModel)?.capabilities;
+      const system = settingsRef.current?.systemPrompt ?? "";
+      const contextWindow = capabilities?.contextWindow ?? null;
+      const maxOutputTokens = capabilities?.maxOutputTokens ?? null;
+      const existing = sessionOf(key)?.summary ?? null;
+      const compression = planCompression({
+        enabled: settingsRef.current?.autoCompress ?? true,
+        system,
+        history,
+        existing,
+        contextWindow,
+        maxOutputTokens,
+      });
+      /** The context plan for a given summary (or none), plus images, as one verdict. */
+      const planWith = (
+        applied: Summary | null,
+      ): { ok: true; plan: ContextPlanOk; omitted: number } | { ok: false; error: string } => {
+        const plan = planContext({
+          system,
+          ...(applied && { summary: applied.text }),
+          messages: applied ? history.slice(applied.covered) : history,
+          contextWindow,
+          maxOutputTokens,
+        });
+        if (!plan.ok) return { ok: false, error: tooLongNotice(plan) };
+        // A model without vision gets earlier images as a marker instead (the composer already
+        // refuses new images for it). Applied to what is sent only, so a stored summary stays valid.
+        const sent = capabilities?.vision === false ? withoutImages(plan.messages) : { messages: plan.messages, omitted: 0 };
+        const problem = textProblem(sent.messages) ?? imageProblem(sent.messages);
+        return problem
+          ? { ok: false, error: problem }
+          : { ok: true, plan: { ...plan, messages: sent.messages }, omitted: sent.omitted };
+      };
+      const wanted =
+        compression.action === "summarise"
+          ? {
+              plan: compression,
+              request: buildSummaryRequest(compression.older, compression.previous?.text ?? null),
+            }
+          : null;
+      // A summary request that would not fit the model itself is not made.
+      const job = wanted && summaryRequestFits(wanted.request, contextWindow, maxOutputTokens) ? wanted : null;
+      const stored = compression.action === "none" ? compression.summary : compression.previous;
+      const first = planWith(stored);
+      // Without compression the request must be possible right now.
+      if (job === null && !first.ok) {
+        patch(key, { sendError: first.error });
+        return false;
+      }
+      // Whatever is left out or summarised, the newest message is sent as it is: refuse it now
+      // (keeping the draft) if its text alone is over the backend's limit.
+      const newest = history[history.length - 1];
+      const tooBig = textProblem([...systemMessagesFor(system), ...(newest ? [newest] : [])]);
+      if (tooBig) {
+        patch(key, { sendError: tooBig });
+        return false;
+      }
+
+      refreshSeq.current++; // a refresh still in flight must not touch state now
+      if (refreshingRef.current) {
+        refreshingRef.current = false;
+        pendingRefreshRef.current = true; // its result is dropped: redo it when the chat ends
+      }
+      setWelcomeDismissed(true);
+      setChatClearedNote(null);
+      setStartupNote(null);
+      const rt = persistence.runtime(key);
+      rt.stopRequested = false;
+      // The title request of this chat would compete with the new request (M3).
+      cancelTitle(rt);
+      patch(key, { sendError: null, contextNote: null });
+      persistence.bindModel(key, target.id, chatModel);
+      treeAction(key, begin);
+      // Saved in the background, in order: the question (unless regenerating), then the reply.
+      const turnsNow = sessionOf(key)?.tree.turns ?? [];
+      const reply = turnsNow.find((t) => t.id === assistantId);
+      const question = begin.type === "send" ? turnsNow.find((t) => t.id === begin.userId) : undefined;
+      if (reply) {
+        void persistence.appendExchange(key, question ?? null, reply, target.id, chatModel, system.trim() === "" ? null : system);
+      }
+      const writer = persistence.streamWriter(key, assistantId);
+
+      /** What to do when the request is over, however it ended (the turn is closed already). */
+      const finishRequest = (failed: boolean) => {
+        void writer.finish();
+        patch(key, { active: null, paused: false });
+        rt.gate = null;
+        // A failed request is the best hint that the provider changed; re-check it. Changes made
+        // while it ran (a download, a delete, an edited provider) are picked up now too.
+        const pending = pendingRefreshRef.current;
+        pendingRefreshRef.current = false;
+        if (failed || pending) void refresh();
+        if (!failed) autoTitle(key, target.id, chatModel);
+      };
+
+      /** Streams the answer for an accepted plan. */
+      const stream = (plan: ContextPlanOk, applied: Summary | null, note: string | null, omitted: number) => {
+        const requestId = crypto.randomUUID();
+        // A summary that does not apply to this branch stays stored for the branch it was made for (M5).
+        const changed = summaryToStore(sessionOf(key)?.summary ?? null, applied);
+        if (changed) void persistence.saveSummary(key, changed);
+        const notes = [
+          note ?? (plan.dropped > 0 ? contextNotice(plan.dropped) : null),
+          omitted > 0 ? imagesOmittedNotice(omitted) : null,
+        ].filter((n): n is string => n !== null);
+        patch(key, {
+          ...(changed && { summary: changed }),
+          contextNote: notes.length > 0 ? notes.join(". ") : null,
+          active: { requestId, assistantId, phase: "streaming" },
+        });
+        // Display pause: held batches are delivered, in order, on resume or when the request ends.
+        const gate = createPauseGate<ChatEvent>((events) => {
+          for (const event of coalesceEvents(events)) treeAction(key, { type: "event", id: assistantId, event });
+          writer.push();
+        });
+        rt.gate = gate;
+        // At most one render per animation frame, however fast tokens arrive.
+        // (a timer inside the batcher covers hidden windows, where frames may never run).
+        const batcher = createFrameBatcher<ChatEvent>({
+          onFlush: (events) => {
+            gate.push(events);
+          },
+          schedule: (cb) => requestAnimationFrame(cb),
+          cancel: (handle) => cancelAnimationFrame(handle),
+        });
+        // The command result can arrive before the last events: the turn is closed once `done`
+        // was seen or a short grace period passed, so late deltas are still applied.
+        const settle = createSettle();
+        const onEvent = (event: ChatEvent) => {
+          if (event.type === "done") settle.markDone();
+          batcher.push(event);
+        };
+        let failed = false;
+        api
+          .chat(
+            requestId,
+            target.id,
+            {
+              model: chatModel,
+              messages: plan.messages,
+              // Reasoning is requested only from models that report it (never guessed).
+              ...(capabilities?.reasoning === true && { think: true }),
+            },
+            onEvent,
+          )
+          .then(async (outcome) => {
+            await settle.wait();
+            batcher.flush();
+            gate.resume();
+            treeAction(
+              key,
+              outcome === "cancelled" ? { type: "cancelled", id: assistantId } : { type: "finish", id: assistantId },
+            );
+            // A first successful reply ends the first run for good (best effort: the local
+            // dismissal above already keeps the welcome away if saving fails).
+            if (outcome === "completed" && settingsRef.current && !settingsRef.current.firstRunCompleted) {
+              void saveSettings({ firstRunCompleted: true }).catch(() => undefined);
+            }
+          })
+          .catch((err: unknown) => {
+            failed = true;
+            batcher.flush();
+            gate.resume();
+            const code = ipcErrorCode(err);
+            treeAction(key, {
+              type: "failed",
+              id: assistantId,
+              error: errorMessage(err),
+              ...(code && code !== "notFound" && code !== "storeReadOnly" && { code }),
+            });
+          })
+          .finally(() => {
+            finishRequest(failed);
+          });
+      };
+
+      if (job === null) {
+        if (first.ok) stream(first.plan, stored, null, first.omitted);
+        return true;
+      }
+
+      // Summarise first. Stop cancels this request like any other; nothing else is sent then.
+      const summaryId = crypto.randomUUID();
+      patch(key, { active: { requestId: summaryId, assistantId, phase: "summarising" } });
+      let text = "";
+      /** Falls back to leaving the oldest messages out (part 1 behaviour). */
+      const fallback = (reason: string) => {
+        const plan = planWith(stored);
+        if (!plan.ok) {
+          treeAction(key, { type: "failed", id: assistantId, error: plan.error });
+          finishRequest(false);
+          return;
+        }
+        const outcome =
+          plan.plan.dropped > 0
+            ? `${contextNotice(plan.plan.dropped)}.`
+            : "The conversation was sent without a summary.";
+        stream(plan.plan, stored, `${reason} ${outcome}`, plan.omitted);
+      };
+      const stopped = () => {
+        treeAction(key, { type: "cancelled", id: assistantId });
+        finishRequest(false);
+      };
+      api
+        .chat(
+          summaryId,
+          target.id,
+          { model: chatModel, messages: job.request, maxTokens: summaryMaxTokens(maxOutputTokens) },
+          (event) => {
+            if (event.type === "delta") text += event.content;
+            // Values removed from the summary request are reported on the reply it serves.
+            else if (event.type === "redacted") treeAction(key, { type: "event", id: assistantId, event });
+          },
+        )
+        // Two handlers rather than then/catch: a failure while streaming the answer must not be
+        // mistaken for a failed summary.
+        .then(
+          (outcome) => {
+            const step = afterSummary(outcome, rt.stopRequested, text);
+            if (step.kind === "stop") {
+              stopped();
+              return;
+            }
+            if (step.kind === "empty") {
+              fallback("The model returned no summary of the earlier messages.");
+              return;
+            }
+            const next: Summary = {
+              text: step.text,
+              covered: job.plan.covered,
+              signature: signature(history.slice(0, job.plan.covered)),
+              afterTurnId: turnIds[job.plan.covered - 1] ?? null,
+            };
+            const plan = planWith(next);
+            if (plan.ok) stream(plan.plan, next, null, plan.omitted);
+            else fallback("The summary did not make the request small enough.");
+          },
+          (err: unknown) => {
+            if (rt.stopRequested) stopped();
+            else fallback(`Earlier messages could not be summarised (${errorMessage(err)}).`);
+          },
+        );
+      return true;
+    },
+    [model, refresh, saveSettings, persistence, patch, sessionOf, treeAction, autoTitle, cancelTitle],
+  );
+
+  /**
+   * The provider to answer in the shown chat, or null (with the reason on the chat) when its
+   * earlier messages must not go there (H1/H2): a remote provider gets them only when the branch
+   * was held with that provider at that host, or the user approved it in this app run. The stored
+   * fingerprint is compared, never the provider's current kind.
+   */
+  const targetFor = useCallback(
+    (session: Session, path: readonly Turn[]): ProviderEntry | null => {
+      const target = providers.find((p) => p.id === providerIdRef.current);
+      if (!target) return null;
+      const held = heldWith(path, session.providerId);
+      const heldEntry = held ? providers.find((p) => p.id === held.providerId) : undefined;
+      const heldPoint = heldEntry && pointOf(heldEntry);
+      const point = pointOf(target);
+      if (sendConflict(path.length, held, heldPoint, point, approvedRef.current) !== null) {
+        patch(session.key, {
+          sendError: providerConflictNotice(
+            heldEntry ? { name: heldEntry.name, host: held?.host ?? heldPoint?.host ?? null } : null,
+            { name: target.name, host: point.host },
+          ),
+        });
+        return null;
+      }
+      return target;
+    },
+    [providers, patch],
+  );
+
+  const send = useCallback(
+    (message: Outgoing): boolean => {
+      const session = currentSession();
+      if (session.active || session.loading || session.loadError !== null || !model || status?.state !== "available") {
+        return false;
+      }
+      const path = activePath(session.tree);
+      const target = targetFor(session, path);
+      if (!target) return false;
+      const assistantId = crypto.randomUUID();
+      const editIndex = editing ? path.findIndex((t) => t.id === editing.turnId) : -1;
+      // An edited message becomes a new version next to the old one: the history is what came
+      // before it, and the new turn hangs where the edited one did.
+      const before = editIndex >= 0 ? path.slice(0, editIndex) : path;
+      const parentId = editIndex >= 0 ? (path[editIndex]?.parentId ?? null) : (path[path.length - 1]?.id ?? null);
+      const entries = historyEntries(before);
+      const content = composeMessage(message.typed, message.files);
+      const images = message.images.map(({ mimeType, data }) => ({ mimeType, data }));
+      const history = withUserMessage(
+        entries.map((e) => e.message),
+        content,
+        images,
+      );
+      const provider = turnProvider(target);
+      const origin = originOf(target);
+      const userId = crypto.randomUUID();
+      const attachments: TurnAttachments | undefined =
+        message.files.length > 0 || message.images.length > 0
+          ? {
+              shown: message.typed,
+              files: message.files.map(({ name, text }) => ({ name, text })),
+              images: message.images.map(({ name, mimeType, data, thumb }) => ({
+                name,
+                mimeType,
+                data,
+                ...(thumb !== undefined && { thumb }),
+              })),
+            }
+          : undefined;
+      const started = run(
+        session.key,
+        target,
+        history,
+        entries.map((e) => e.lastTurnId),
+        { type: "send", parentId, userId, assistantId, content, provider, origin, ...(attachments && { attachments }) },
+      );
+      if (started) setEdit(null);
+      return started;
+    },
+    [model, status, run, editing, currentSession, targetFor],
+  );
+
+  /** Asks again for the last reply of the shown branch; the new reply becomes another version. */
+  const regenerate = useCallback(() => {
+    const session = currentSession();
+    const path = activePath(session.tree);
+    const lastTurn = path[path.length - 1];
+    if (session.active || lastTurn?.role !== "assistant" || !model || status?.state !== "available") return;
+    const question = path[path.length - 2];
+    if (question?.role !== "user" || lastTurn.parentId !== question.id) return;
+    const target = targetFor(session, path);
+    if (!target) return;
+    const assistantId = crypto.randomUUID();
+    const entries = historyEntries(path.slice(0, -1));
+    const history = entries.map((e) => e.message);
+    if (history[history.length - 1]?.role !== "user") return;
+    const started = run(
+      session.key,
+      target,
+      history,
+      entries.map((e) => e.lastTurnId),
+      { type: "regenerate", parentId: question.id, assistantId, provider: turnProvider(target), origin: originOf(target) },
+    );
+    // Keep the keyboard where it can work: the replaced reply's buttons are gone.
+    if (started) setFocusNonce((n) => n + 1);
+  }, [model, status, run, currentSession, targetFor]);
+
+  /** Shows another version of a turn: the branch below it down to its newest leaf. */
+  const selectBranch = useCallback(
+    (turnId: string) => {
+      const session = currentSession();
+      if (session.active) return;
+      const leaf = deepestLatest(session.tree, turnId);
+      if (leaf === session.tree.leafId) return;
+      treeAction(session.key, { type: "select", leafId: leaf });
+      void persistence.saveLeaf(session.key, leaf);
+    },
+    [currentSession, treeAction, persistence],
+  );
+
+  /**
+   * Starts editing the last user message: its text and attachments go into the composer. Nothing
+   * changes until the edited message is sent (as a new version); Cancel (or Esc) leaves it as it was.
+   */
+  const editLast = useCallback(() => {
+    const session = currentSession();
+    if (session.active) return;
+    const path = activePath(session.tree);
+    let index = path.length - 1;
+    while (index >= 0 && path[index]?.role !== "user") index--;
+    const turn: Turn | undefined = path[index];
+    if (!turn) return;
+    const encoder = new TextEncoder();
+    setEdit({
+      turnId: turn.id,
+      text: turn.attachments ? turn.attachments.shown : turn.content,
+      files: (turn.attachments?.files ?? []).map((f, i) => ({
+        id: `edit-file-${i}`,
+        name: f.name,
+        text: f.text,
+        size: encoder.encode(f.text).length,
+      })),
+      images: (turn.attachments?.images ?? []).map((img, i) => ({ id: `edit-image-${i}`, ...img })),
+    });
+  }, [currentSession]);
+
+  /** Typing in the composer makes the notes about the previous request stale. */
+  const onComposerInput = useCallback(() => {
+    patch(currentSession().key, { contextNote: null, sendError: null });
+  }, [patch, currentSession]);
+
+  const newChat = useCallback(() => {
+    setChatClearedNote(null);
+    startChat(false);
+  }, [startChat]);
+
+  const stop = useCallback(() => {
+    const session = currentSession();
+    const running = session.active;
+    if (!running) return;
+    persistence.runtime(session.key).stopRequested = true;
+    // Held text is shown as soon as the request ends; Stop itself needs no resume first.
+    void cancelWithRetry(
+      () => api.cancelChat(running.requestId),
+      () => sessionOf(session.key)?.active?.requestId === running.requestId,
+    );
+  }, [currentSession, persistence, sessionOf]);
+
+  const togglePause = useCallback(() => {
+    const session = currentSession();
+    const gate = persistence.runtime(session.key).gate;
+    if (!gate) return;
+    if (gate.paused) {
+      gate.resume();
+      patch(session.key, { paused: false });
+    } else {
+      gate.pause();
+      patch(session.key, { paused: true });
+    }
+  }, [currentSession, persistence, patch]);
+
+  // --- History panel actions ---
+
+  const providerFor = useCallback(
+    (id: string): TurnProvider | undefined => {
+      const entry = providersRef.current.find((p) => p.id === id);
+      return entry ? turnProvider(entry) : undefined;
+    },
+    [],
+  );
+
+  /**
+   * Closes the history panel after a choice. Focus goes to its button, and from there to the
+   * composer when the chosen chat can be written in (see `focusNonce`).
+   */
+  const leaveHistory = useCallback(() => {
+    setHistoryOpen(false);
+    setHistoryFocusNonce((n) => n + 1);
+  }, []);
+
+  /** Reads a stored conversation into the session `key` (again, after a failed read: M4). */
+  const loadSession = useCallback(
+    (key: string, conversationId: string) => {
+      patch(key, { loading: true, loadError: null });
+      const seq = pickSeq.current;
+      void persistence.load(key, conversationId, providerFor).then(() => {
+        // Only now is the branch, and so the provider it was held with, known. A provider or model
+        // the user picked while it loaded is kept.
+        if (store.get().currentKey === key && pickSeq.current === seq) adoptChatModel(sessionOf(key));
+      });
+    },
+    [patch, persistence, providerFor, store, adoptChatModel, sessionOf],
+  );
+
+  /** Shows a chat that is open already (a running, temporary or unsaved one). */
+  const openSession = useCallback(
+    (key: string) => {
+      leaveHistory();
+      if (currentSession().key === key) setFocusNonce((n) => n + 1);
+      showSession(key);
+      adoptChatModel(sessionOf(key));
+    },
+    [showSession, adoptChatModel, sessionOf, leaveHistory, currentSession],
+  );
+
+  /** Shows a stored conversation: the open chat if there is one, else it is read from the store. */
+  const openConversation = useCallback(
+    (id: string) => {
+      const open = sessionFor(store.get(), id);
+      if (open) {
+        // A chat that could not be read is read again (M4).
+        if (open.loadError !== null && !open.loading) loadSession(open.key, id);
+        openSession(open.key);
+        return;
+      }
+      leaveHistory();
+      const listed = conversations?.find((c) => c.id === id);
+      const session: Session = {
+        ...newSession(id),
+        conversationId: id,
+        loading: true,
+        title: listed?.title ?? "",
+        titleSource: listed?.titleSource ?? "none",
+        providerId: listed?.providerId ?? null,
+        model: listed?.model ?? null,
+      };
+      store.dispatch({ type: "add", session, select: false });
+      showSession(id);
+      setConfirmFor(null);
+      loadSession(id, id);
+    },
+    [store, conversations, openSession, showSession, loadSession, leaveHistory],
+  );
+
+  /** "Try again" on a chat that could not be opened. */
+  const retryOpen = useCallback(() => {
+    const session = currentSession();
+    if (session.conversationId !== null && !session.loading) loadSession(session.key, session.conversationId);
+  }, [currentSession, loadSession]);
+
+  const renameConversation = useCallback(
+    async (id: string, title: string) => {
+      const next = await api.renameConversation(id, title);
+      setConversations((list) => (list ? replaceSummary(list, next) : list));
+      const open = sessionFor(store.get(), id);
+      if (open) patch(open.key, { title: next.title, titleSource: next.titleSource });
+    },
+    [store, patch],
+  );
+
+  const pinConversation = useCallback(async (id: string, pinned: boolean) => {
+    const next = await api.setPinned(id, pinned);
+    setConversations((list) => (list ? replaceSummary(list, next) : list));
+  }, []);
+
+  /** Forgets an open chat that is not shown or is replaced by a new one. */
+  const dropSession = useCallback(
+    (key: string) => {
+      if (key === store.get().currentKey) startChat(false);
+      if (key !== store.get().currentKey) {
+        store.dispatch({ type: "remove", key });
+        persistence.forget(key);
+      }
+    },
+    [store, persistence, startChat],
+  );
+
+  /**
+   * Deletes a stored conversation (M2). A chat with a running reply is not deleted (stop it first);
+   * its title request is cancelled, its queued writes end first, and nothing is written for it
+   * while and after it is deleted (writing resumes if deleting fails).
+   */
+  const deleteConversation = useCallback(
+    async (id: string) => {
+      const before = sessionFor(store.get(), id);
+      if (before?.active) throw new Error("Stop the reply in this chat before deleting it.");
+      cancelTitle(persistence.existing(before?.key ?? null, id));
+      await persistence.remove(id, () => api.deleteConversation(id));
+      setConversations((list) => (list ? list.filter((c) => c.id !== id) : list));
+      const open = sessionFor(store.get(), id);
+      if (open && open.active === null) dropSession(open.key);
+    },
+    [store, persistence, cancelTitle, dropSession],
+  );
+
+  /**
+   * Deletes every saved chat (R-15: the backend also cleans Sky's own copies of the database).
+   * Refused while any saved chat has a running reply; queued writes end first, then nothing more is
+   * written for the deleted chats and their open sessions are closed.
+   */
+  const deleteAllConversations = useCallback(async () => {
+    const saved = Object.values(store.get().sessions).filter((s) => s.conversationId !== null);
+    if (saved.some((s) => s.active !== null)) throw new Error("Stop the running replies before deleting all chats.");
+    for (const s of saved) cancelTitle(persistence.existing(s.key, s.conversationId ?? undefined));
+    await Promise.all(saved.flatMap((s) => (s.conversationId === null ? [] : [persistence.idle(s.conversationId)])));
+    const report = await api.deleteAllConversations();
+    for (const s of saved) {
+      if (s.conversationId !== null) persistence.deleted(s.conversationId);
+    }
+    setConversations([]);
+    for (const s of saved) {
+      const open = store.get().sessions[s.key];
+      if (open && open.active === null) dropSession(open.key);
+    }
+    return report;
+  }, [store, persistence, cancelTitle, dropSession]);
+
+  /** Discards a chat that exists in memory only (temporary or not saved); never a running one. */
+  const discardSession = useCallback(
+    (key: string) => {
+      const session = sessionOf(key);
+      if (!session || session.active !== null) return;
+      cancelTitle(persistence.existing(key));
+      dropSession(key);
+    },
+    [sessionOf, cancelTitle, persistence, dropSession],
+  );
+
+  /** Exports what is stored, after the chat's queued writes ended (M2). */
+  const exportConversation = useCallback(
+    async (id: string, format: ExportFormat) => {
+      await persistence.idle(id);
+      return api.exportConversation(id, format);
+    },
+    [persistence],
+  );
+
+  const searchConversations = useCallback((query: string) => api.searchConversations(query, 50), []);
+
+  /** New chat from the history panel: the panel closes and the composer takes focus. */
+  const startFromHistory = useCallback(
+    (temporary: boolean) => {
+      leaveHistory();
+      setChatClearedNote(null);
+      startChat(temporary);
+    },
+    [startChat, leaveHistory],
+  );
+
+  const provider = providers.find((p) => p.id === providerId) ?? null;
+  const selectedModel = models.find((m) => m.id === model);
+  const noProvider = providersLoaded && provider === null;
+  const ready =
+    status?.state === "available" && models.some((m) => m.id === model) && !loadError;
+  const busy = active !== null;
+  const chatUsable = ready && !current.loading && current.loadError === null;
+  const retry = () => void refresh();
+
+  // The estimate of the next request without the draft (system prompt, summary, messages), and the
+  // summary only while it still matches the conversation (an edit of an earlier turn makes it stale).
+  const systemPrompt = settings?.systemPrompt ?? "";
+  const editingTurnId = editing?.turnId ?? null;
+  // Keyed on the settled turns: a streaming reply changes `turns` every frame, but the estimate
+  // and the summary check only need to run again once a turn is added, removed or finished.
+  const [settled, setSettled] = useState(() => settledTurns(turns));
+  const nextSettled = settledTurns(turns);
+  if (!sameItems(settled, nextSettled)) setSettled(nextSettled);
+  const { baseTokens, shownSummary } = useMemo(() => {
+    const index = editingTurnId === null ? -1 : settled.findIndex((t) => t.id === editingTurnId);
+    const history = toHistory(index >= 0 ? settled.slice(0, index) : settled);
+    const applied = summaryApplies(summary, history) ? summary : null;
+    return {
+      baseTokens:
+        estimateMessages(systemMessagesFor(systemPrompt, applied?.text)) +
+        estimateMessages(applied ? history.slice(applied.covered) : history),
+      shownSummary: summaryApplies(summary, toHistory(settled)) ? summary : null,
+    };
+  }, [settled, editingTurnId, summary, systemPrompt]);
+  const imageWarning =
+    provider?.kind === "remote"
+      ? `Images are sent to ${endpointHost(provider.endpoint) ?? provider.name} as they are (they are not redacted).`
+      : null;
+
+  // Back from Settings: the composer focuses itself when usable; otherwise focus the gear.
+  const previousView = useRef(view);
+  useEffect(() => {
+    if (previousView.current === "settings" && view === "chat" && !ready) settingsButton.current?.focus();
+    previousView.current = view;
+  });
+
+  const streamingIds = useMemo(() => streamingConversations(sessions), [sessions]);
+  const memoryChats = useMemo(
+    (): MemoryChat[] =>
+      memoryOnlySessions(sessions).map((s) => ({
+        key: s.key,
+        title: s.title !== "" ? s.title : fallbackTitle(s.tree.turns.find((t) => t.role === "user")),
+        temporary: s.temporary,
+        streaming: s.active !== null,
+      })),
+    [sessions],
+  );
+  const backgroundActivity = Object.values(sessions.sessions).some(
+    (s) => s.key !== sessions.currentKey && s.active !== null,
+  );
+
+  const warnings = [
+    ...(info?.warnings ?? []),
+    ...(settingsError ? [`Settings could not be loaded (defaults are used): ${settingsError}`] : []),
+    ...(chatClearedNote ? [chatClearedNote] : []),
+    ...(startupNote ? [startupNote] : []),
+  ];
+
+  let unavailableReason: string | null = null;
+  if (loadError) unavailableReason = loadError;
+  else if (status?.state === "unavailable") unavailableReason = status.reason;
+  else if (status && models.length === 0) unavailableReason = "No models are listed by this provider.";
+
+  // H1/H2: "Continue with X?" when the shown chat's provider was not selected by itself, or when
+  // sending to the selected one is refused (so a stored remote chat never ends in a dead end).
+  const heldNow = useMemo(() => heldWith(turns, current.providerId), [turns, current.providerId]);
+  const heldEntry = heldNow ? (providers.find((p) => p.id === heldNow.providerId) ?? null) : null;
+  const showHeld =
+    !busy &&
+    !current.loading &&
+    heldPromptShown({
+      turnCount: turns.length,
+      held: heldNow,
+      heldTarget: heldEntry ? pointOf(heldEntry) : undefined,
+      selected: provider ? pointOf(provider) : undefined,
+      approved,
+      raised: confirmFor === current.key,
+    });
+  const heldText =
+    showHeld && heldEntry && heldNow
+      ? heldNotice(heldEntry.name, heldNow.host, endpointHost(heldEntry.endpoint))
+      : null;
+
+  // Why the shown chat is not saved: it is temporary, or the store refused it (never pretended).
+  const saveNotice = current.temporary
+    ? null
+    : current.saveError !== null
+      ? unsavedNotice(current.saveError)
+      : storeError !== null && isTauri()
+        ? unsavedNotice(storeError)
+        : null;
+
+  return (
+    <div className="relative flex h-full flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
+      <PermissionGate />
+      {/* The title bar is inert while the history panel (a modal slide-over) is open. */}
+      <div className="contents" inert={historyOpen && view === "chat"}>
+        <TitleBar
+          providers={providers}
+          providerId={providerId}
+          status={status}
+          models={models}
+          model={model}
+          onProviderChange={selectProvider}
+          onModelChange={selectModel}
+          onNewChat={newChat}
+          onHide={hide}
+          onToggleSettings={() => {
+            if (view === "settings") setView("chat");
+            else openSettings("general");
+          }}
+          settingsOpen={view === "settings"}
+          settingsButton={settingsButton}
+          busy={busy}
+          turnCount={turns.length}
+          onToggleHistory={toggleHistory}
+          historyOpen={historyOpen}
+          historyButton={historyButton}
+          backgroundActivity={backgroundActivity}
+        />
+      </div>
+      {view === "settings" ? (
+        <SettingsPanel
+          providers={providers}
+          providerId={providerId}
+          settings={settings}
+          settingsError={settingsError}
+          info={info}
+          initialSection={settingsSection}
+          pull={pull}
+          systemPromptDraft={systemPromptDraft}
+          onSystemPromptDraft={setSystemPromptDraft}
+          onSaveSettings={saveSettings}
+          onResetSettings={resetSettings}
+          onChanged={refresh}
+          onRemoved={(id) => selection.forget(id)}
+          onClose={closeSettings}
+        />
+      ) : (
+        <>
+          {/* The chat is inert while the history panel (a modal slide-over) is open. */}
+          <div className="flex min-h-0 flex-1 flex-col" inert={historyOpen}>
+            {(current.temporary || saveNotice) && (
+              <div
+                role="status"
+                className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-black/5 px-4 py-1.5 text-[11px] dark:border-white/10"
+              >
+                {current.temporary && (
+                  <span className="rounded-full border border-black/15 px-2 py-0.5 font-medium dark:border-white/20">
+                    Temporary — not saved
+                  </span>
+                )}
+                {saveNotice && <span className="break-words text-amber-800 dark:text-amber-300">{saveNotice}</span>}
+              </div>
+            )}
+            {current.loading ? (
+              <div role="status" className="flex flex-1 items-center justify-center text-[12px] text-neutral-600 dark:text-neutral-400">
+                Opening chat…
+              </div>
+            ) : current.loadError !== null ? (
+              <div role="alert" className="selectable flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px]">
+                <p className="break-words text-rose-700 dark:text-rose-400">This chat could not be opened: {current.loadError}</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {current.conversationId !== null && (
+                    <button
+                      type="button"
+                      onClick={retryOpen}
+                      className="rounded-full border border-black/15 px-3 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:hover:bg-white/10"
+                    >
+                      Try again
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={newChat}
+                    className="rounded-full border border-black/15 px-3 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:hover:bg-white/10"
+                  >
+                    Start a new chat
+                  </button>
+                </div>
+              </div>
+            ) : turns.length === 0 && showWelcome(settings, welcomeDismissed) ? (
+              <Welcome
+                providers={providers}
+                info={info}
+                warnings={warnings}
+                onChanged={refresh}
+                onOpenSettings={openSettings}
+                onDone={async () => {
+                  await saveSettings({ firstRunCompleted: true });
+                  setWelcomeDismissed(true);
+                }}
+              />
+            ) : turns.length === 0 ? (
+              <EmptyState
+                provider={provider}
+                status={status}
+                models={models}
+                loadError={loadError}
+                info={info}
+                warnings={warnings}
+                noProvider={noProvider}
+                onRetry={retry}
+                onOpenSettings={() => openSettings("providers")}
+              />
+            ) : (
+              <MessageList
+                // A fresh list per chat: scroll position and "follow" state belong to one chat. The key
+                // must differ from the Composer's (a sibling): duplicate keys leave stale lists in the DOM.
+                key={`list:${current.key}`}
+                turns={turns}
+                busy={busy}
+                canRegenerate={chatUsable && editing === null}
+                editingId={editing?.turnId ?? null}
+                onRegenerate={regenerate}
+                onEdit={editLast}
+                onNewChat={newChat}
+                summary={shownSummary}
+                summarising={active?.phase === "summarising"}
+                branches={branches}
+                onSelectBranch={selectBranch}
+              />
+            )}
+            {turns.length > 0 && !busy && unavailableReason && (
+              <UnavailableBanner
+                providerName={provider?.name ?? null}
+                reason={unavailableReason}
+                warnings={warnings}
+                onRetry={retry}
+              />
+            )}
+            {heldText !== null && heldEntry && (
+              <HeldBanner text={heldText} providerName={heldEntry.name} onContinue={continueHeld} onNewChat={newChat} />
+            )}
+            <ComposerNotices contextNote={contextNote} sendError={sendError} />
+            <Composer
+              // One draft per chat: switching chats does not carry the text over.
+              key={`composer:${current.key}`}
+              focusOnMount={focusNonce > 0}
+              editing={
+                editing ? { id: editing.turnId, text: editing.text, files: editing.files, images: editing.images } : null
+              }
+              onCancelEdit={cancelEdit}
+              focusNonce={focusNonce}
+              onInput={onComposerInput}
+              disabled={!chatUsable}
+              busy={busy}
+              placeholder={
+                chatUsable
+                  ? provider?.kind === "remote"
+                    ? `Message Sky… (sent to ${provider.name})`
+                    : current.temporary
+                      ? "Message Sky… (temporary chat)"
+                      : "Message Sky…"
+                  : current.loading
+                    ? "Opening chat…"
+                    : "Waiting for a model…"
+              }
+              onSend={send}
+              onStop={stop}
+              vision={selectedModel?.capabilities.vision ?? null}
+              imageWarning={imageWarning}
+              baseTokens={baseTokens}
+              contextWindow={selectedModel?.capabilities.contextWindow ?? null}
+              pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
+            />
+          </div>
+          {historyOpen && (
+            <HistoryPanel
+              conversations={conversations}
+              listError={listError}
+              storeError={storeError}
+              currentConversationId={current.conversationId}
+              streaming={streamingIds}
+              memoryChats={memoryChats}
+              onClose={closeHistory}
+              onOpen={openConversation}
+              onOpenSession={openSession}
+              onDiscardSession={discardSession}
+              onNewChat={startFromHistory}
+              onRename={renameConversation}
+              onPin={pinConversation}
+              onDelete={deleteConversation}
+              onDeleteAll={deleteAllConversations}
+              onExport={exportConversation}
+              onSearch={searchConversations}
+              onRetry={loadConversations}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}

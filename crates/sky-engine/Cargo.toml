@@ -1,0 +1,14 @@
+[package]
+name = "sky-engine"
+description = "Model routing, hardware fitting, context management and adaptive processing for Sky (research prototypes)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sky-providers.workspace = true

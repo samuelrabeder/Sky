@@ -1,0 +1,403 @@
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type {
+  AppInfo,
+  AppSettings,
+  ChatEvent,
+  ChatOutcome,
+  DiscoveredProvider,
+  ModelDetails,
+  ModelInfo,
+  ProviderEntry,
+  ProviderError,
+  ProviderPreset,
+  ProviderStatus,
+  PullEvent,
+  SettingsPatch,
+} from "../../lib/types";
+
+// A scripted stand-in for the Rust commands in src-tauri/src/commands.rs. It is only loaded by
+// harness.html (a test entry point); the production build never includes it. Playwright drives
+// it through `window.__skyMock`, and can preset it before load through `window.__skyMockInit`.
+
+/** One step of a scripted chat reply. `delay` is milliseconds after the previous step. */
+export type ChatStep =
+  | { delay?: number; event: ChatEvent }
+  /** The `chat` command rejects with this error (stream aborted by the backend). */
+  | { delay?: number; error: ProviderError }
+  /** Nothing more happens until `cancel_chat` is called for this request. */
+  | { delay?: number; hang: true }
+  /** The `chat` command resolves with this outcome now. */
+  | { delay?: number; outcome: ChatOutcome };
+
+export interface Scenario {
+  providers: ProviderEntry[];
+  /** Status per provider id; missing means available. */
+  status: Record<string, ProviderStatus>;
+  /** Models per provider id; missing means none. */
+  models: Record<string, ModelInfo[]>;
+  settings: AppSettings;
+  appInfo: AppInfo;
+  /** Script for every `chat` call that has no entry left in `chatQueue`. */
+  chat: ChatStep[];
+  /** Scripts for the next `chat` calls, consumed one per call. */
+  chatQueue: ChatStep[][];
+  /** Commands that reject with this error on every call until removed. */
+  failures: Record<string, ProviderError>;
+  /** Commands that reject once with this error, then work again. */
+  failOnce: Record<string, ProviderError>;
+  /** Artificial latency of every command, in milliseconds. */
+  latency: number;
+}
+
+export interface RecordedCall {
+  cmd: string;
+  args: unknown;
+  at: number;
+}
+
+export interface SkyMock {
+  scenario: Scenario;
+  calls: RecordedCall[];
+  /** Merges a partial scenario into the current one. */
+  set: (patch: Partial<Scenario>) => void;
+  /** Calls of one command, in order. */
+  callsOf: (cmd: string) => RecordedCall[];
+  /** Request ids of chats that are still running. */
+  activeChats: () => string[];
+}
+
+declare global {
+  interface Window {
+    __skyMock?: SkyMock;
+    __skyMockInit?: Partial<Scenario>;
+    /** Installed by `mockIPC`; only `runCallback` is used here. */
+    __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void };
+  }
+}
+
+const caps = (patch: Partial<ModelInfo["capabilities"]> = {}): ModelInfo["capabilities"] => ({
+  streaming: true,
+  vision: null,
+  audioInput: null,
+  toolCalling: null,
+  structuredOutput: null,
+  reasoning: null,
+  contextWindow: null,
+  maxOutputTokens: null,
+  ...patch,
+});
+
+export const OLLAMA: ProviderEntry = {
+  id: "ollama",
+  name: "Ollama",
+  kind: "local",
+  endpoint: "http://127.0.0.1:11434",
+  preset: "ollama",
+  requiresApiKey: false,
+  hasApiKey: false,
+  removable: false,
+  canManageModels: true,
+  endpointLocked: false,
+  insecureTransport: false,
+};
+
+export function defaultScenario(): Scenario {
+  return {
+    providers: [OLLAMA],
+    status: {},
+    models: {
+      ollama: [
+        {
+          id: "test-model:3b",
+          displayName: "test-model:3b",
+          sizeBytes: 2_000_000_000,
+          family: "test",
+          parameterSize: "3B",
+          quantization: "Q4_K_M",
+          capabilities: caps({ contextWindow: 32768 }),
+        },
+        {
+          id: "other-model:7b",
+          displayName: "other-model:7b",
+          sizeBytes: 4_700_000_000,
+          family: "test",
+          parameterSize: "7B",
+          quantization: "Q4_K_M",
+          capabilities: caps({ toolCalling: true }),
+        },
+      ],
+    },
+    settings: {
+      theme: "system",
+      hotkey: "CommandOrControl+Shift+Space",
+      autostart: false,
+      alwaysOnTop: false,
+      defaultChatModel: null,
+      firstRunCompleted: true,
+      systemPrompt: "",
+      autoCompress: true,
+      resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+    },
+    appInfo: {
+      version: "0.1.0",
+      shortcut: "CommandOrControl+Shift+Space",
+      shortcutRegistered: true,
+      warnings: [],
+    },
+    chat: [
+      { delay: 10, event: { type: "delta", content: "Hello from the fake backend." } },
+      { delay: 10, event: { type: "done", finishReason: "stop", usage: null } },
+    ],
+    chatQueue: [],
+    failures: {},
+    failOnce: {},
+    latency: 0,
+  };
+}
+
+const PRESETS: ProviderPreset[] = [
+  { preset: "ollama", name: "Ollama", kind: "local", defaultBaseUrl: "http://127.0.0.1:11434", requiresApiKey: false },
+  { preset: "lmStudio", name: "LM Studio", kind: "local", defaultBaseUrl: "http://127.0.0.1:1234/v1", requiresApiKey: false },
+  { preset: "openai", name: "OpenAI", kind: "remote", defaultBaseUrl: "https://api.openai.com/v1", requiresApiKey: true },
+  { preset: "custom", name: "Custom", kind: "local", defaultBaseUrl: null, requiresApiKey: false },
+];
+
+/** What `Channel` serialises to; the mocked invoke receives the instance itself. */
+interface ChannelLike {
+  id: number;
+}
+
+function isChannel(value: unknown): value is ChannelLike {
+  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "number";
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function err(code: ProviderError["code"], message: string): ProviderError {
+  return { code, message };
+}
+
+/**
+ * Rejects the command the way Tauri does: with the serialised `ProviderError` object itself, not an
+ * `Error`. The app's error handling is written against exactly that shape.
+ */
+function fail(error: ProviderError): never {
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- mirrors the real IPC rejection
+  throw error;
+}
+
+/** Sends one message through a channel exactly as the Rust side does: `{ index, message }`. */
+function makeSender(channel: ChannelLike) {
+  let index = 0;
+  return (message: ChatEvent | PullEvent) => {
+    window.__TAURI_INTERNALS__.runCallback(channel.id, { index, message });
+    index++;
+  };
+}
+
+/** Replaces channels with a marker so recorded calls can be read from Playwright. */
+function recordable(args: unknown): unknown {
+  if (typeof args !== "object" || args === null) return args;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) out[key] = isChannel(value) ? "[channel]" : value;
+  return structuredClone(out);
+}
+
+export function installBackend(): SkyMock {
+  const scenario: Scenario = { ...defaultScenario(), ...(window.__skyMockInit ?? {}) };
+  const calls: RecordedCall[] = [];
+  /** Running chats and pulls: request id -> cancel. */
+  const running = new Map<string, () => void>();
+
+  const provider = (id: unknown): ProviderEntry => {
+    const found = scenario.providers.find((p) => p.id === id);
+    if (!found) fail(err("unknownProvider", `unknown provider: ${String(id)}`));
+    return found;
+  };
+
+  async function runChat(args: Record<string, unknown>): Promise<ChatOutcome> {
+    const requestId = String(args.requestId);
+    provider(args.providerId);
+    const channel = args.onEvent;
+    if (!isChannel(channel)) fail(err("invalidRequest", "missing channel"));
+    const send = makeSender(channel);
+    const script = scenario.chatQueue.shift() ?? scenario.chat;
+    let cancel: () => void = () => undefined;
+    const cancelled = new Promise<"cancelled">((resolve) => {
+      cancel = () => resolve("cancelled");
+    });
+    running.set(requestId, cancel);
+    try {
+      for (const step of script) {
+        if (step.delay) {
+          if ((await Promise.race([sleep(step.delay).then(() => "go" as const), cancelled])) === "cancelled") {
+            return "cancelled";
+          }
+        }
+        if ("hang" in step) return await cancelled;
+        if ("error" in step) fail(step.error);
+        if ("outcome" in step) return step.outcome;
+        send(step.event);
+      }
+      return "completed";
+    } finally {
+      running.delete(requestId);
+    }
+  }
+
+  async function runPull(args: Record<string, unknown>): Promise<"completed" | "cancelled"> {
+    const channel = args.onEvent;
+    if (!isChannel(channel)) fail(err("invalidRequest", "missing channel"));
+    const send = makeSender(channel);
+    const requestId = String(args.requestId);
+    const state = { stopped: false };
+    running.set(requestId, () => {
+      state.stopped = true;
+    });
+    try {
+      for (let completed = 0; completed <= 100; completed += 25) {
+        if (state.stopped) return "cancelled";
+        send({ type: "progress", status: "pulling", digest: "sha256:0", total: 100, completed });
+        await sleep(20);
+      }
+      send({ type: "done" });
+      return "completed";
+    } finally {
+      running.delete(requestId);
+    }
+  }
+
+  async function handle(cmd: string, raw: unknown): Promise<unknown> {
+    const args = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    calls.push({ cmd, args: recordable(raw), at: Date.now() });
+    if (scenario.latency > 0) await sleep(scenario.latency);
+    const once = scenario.failOnce[cmd];
+    if (once) {
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- test double bookkeeping
+      delete scenario.failOnce[cmd];
+      fail(once);
+    }
+    const failure = scenario.failures[cmd];
+    if (failure) fail(failure);
+
+    switch (cmd) {
+      case "app_info":
+        return scenario.appInfo;
+      case "list_providers":
+        return scenario.providers;
+      case "list_provider_presets":
+        return PRESETS;
+      case "discover_local_providers":
+        return [] satisfies DiscoveredProvider[];
+      case "provider_status":
+        provider(args.providerId);
+        return scenario.status[String(args.providerId)] ?? ({ state: "available", version: "0.0-test" } satisfies ProviderStatus);
+      case "list_models": {
+        provider(args.providerId);
+        const status = scenario.status[String(args.providerId)];
+        if (status?.state === "unavailable") fail(err("unreachable", status.reason));
+        return scenario.models[String(args.providerId)] ?? [];
+      }
+      case "get_settings":
+        return scenario.settings;
+      case "update_settings": {
+        const patch = (args.patch ?? {}) as SettingsPatch;
+        scenario.settings = { ...scenario.settings, ...patch };
+        return scenario.settings;
+      }
+      case "reset_settings":
+        scenario.settings = { ...defaultScenario().settings, firstRunCompleted: scenario.settings.firstRunCompleted };
+        return scenario.settings;
+      case "chat":
+        return runChat(args);
+      case "cancel_chat":
+      case "cancel_pull": {
+        const stop = running.get(String(args.requestId));
+        if (!stop) return false;
+        stop();
+        return true;
+      }
+      case "model_details": {
+        const id = String(args.modelId);
+        const model = (scenario.models[String(args.providerId)] ?? []).find((m) => m.id === id);
+        if (!model) fail(err("modelNotFound", `model ${id} not found`));
+        return {
+          id,
+          family: model.family,
+          families: model.family ? [model.family] : [],
+          parameterSize: model.parameterSize,
+          quantization: model.quantization,
+          format: "gguf",
+          sizeBytes: model.sizeBytes,
+          modifiedAt: "2026-01-01T00:00:00Z",
+          capabilities: model.capabilities,
+          license: null,
+        } satisfies ModelDetails;
+      }
+      case "pull_model":
+        return runPull(args);
+      case "delete_model": {
+        const key = String(args.providerId);
+        scenario.models[key] = (scenario.models[key] ?? []).filter((m) => m.id !== args.modelId);
+        return null;
+      }
+      case "add_provider": {
+        const preset = PRESETS.find((p) => p.preset === args.preset);
+        if (!preset) fail(err("config", "unknown preset"));
+        if (preset.kind === "remote" && args.confirmRemote !== true) fail(err("config", "remote not confirmed"));
+        const entry: ProviderEntry = {
+          id: `${preset.preset}-${scenario.providers.length}`,
+          name: typeof args.name === "string" && args.name !== "" ? args.name : preset.name,
+          kind: preset.kind,
+          endpoint: typeof args.baseUrl === "string" && args.baseUrl !== "" ? args.baseUrl : (preset.defaultBaseUrl ?? ""),
+          preset: preset.preset,
+          requiresApiKey: preset.requiresApiKey,
+          hasApiKey: typeof args.apiKey === "string" && args.apiKey !== "",
+          removable: true,
+          canManageModels: preset.preset === "ollama",
+          endpointLocked: false,
+          insecureTransport: false,
+        };
+        scenario.providers = [...scenario.providers, entry];
+        return entry;
+      }
+      case "update_provider": {
+        const current = provider(args.providerId);
+        const next: ProviderEntry = {
+          ...current,
+          ...(typeof args.name === "string" && { name: args.name }),
+          ...(typeof args.baseUrl === "string" && { endpoint: args.baseUrl }),
+        };
+        scenario.providers = scenario.providers.map((p) => (p.id === current.id ? next : p));
+        return next;
+      }
+      case "set_api_key": {
+        const current = provider(args.providerId);
+        const next = { ...current, hasApiKey: args.apiKey !== "" };
+        scenario.providers = scenario.providers.map((p) => (p.id === current.id ? next : p));
+        return next;
+      }
+      case "remove_provider":
+        provider(args.providerId);
+        scenario.providers = scenario.providers.filter((p) => p.id !== args.providerId);
+        return null;
+      default:
+        // Window plugin calls (hide, show, ...) are recorded and succeed with nothing.
+        if (cmd.startsWith("plugin:")) return null;
+        fail(err("unsupported", `the fake backend does not know ${cmd}`));
+    }
+  }
+
+  mockWindows("main");
+  mockIPC((cmd, args) => handle(cmd, args));
+
+  const mock: SkyMock = {
+    scenario,
+    calls,
+    set: (patch) => Object.assign(scenario, patch),
+    callsOf: (cmd) => calls.filter((c) => c.cmd === cmd),
+    activeChats: () => [...running.keys()],
+  };
+  window.__skyMock = mock;
+  return mock;
+}

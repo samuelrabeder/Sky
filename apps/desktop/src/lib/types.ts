@@ -1,0 +1,522 @@
+// Mirrors the serde types in crates/sky-providers/src/types.rs.
+
+/** ADR 0010: `tool` messages carry the result of one tool call. */
+export type Role = "system" | "user" | "assistant" | "tool";
+
+/** ADR 0007: an image sent with a message. `data` is base64 without a `data:` prefix. */
+export interface ImageAttachment {
+  mimeType: string;
+  data: string;
+}
+
+/** ADR 0010: audio types Rust accepts (`ALLOWED_AUDIO_MIME_TYPES`); providers may accept fewer. */
+export type AudioMimeType = "audio/wav" | "audio/mpeg" | "audio/ogg" | "audio/flac";
+
+/** ADR 0010: an audio clip sent with a user message. `data` is base64 without a `data:` prefix. */
+export interface AudioAttachment {
+  mimeType: AudioMimeType;
+  data: string;
+}
+
+/**
+ * ADR 0010: a tool call the model made. Untrusted model output: it is validated and permitted in
+ * Rust before anything acts on it, never in the WebView.
+ */
+export interface ToolCall {
+  /** Pairs the call with its result (`ChatMessage.toolCallId`). */
+  id: string;
+  name: string;
+  /** A JSON object; text the model left unparsable is kept as a string. */
+  arguments: Record<string, unknown> | string;
+  /** Opaque token some servers need back with the call (Gemini). Never shown. */
+  signature?: string;
+}
+
+/**
+ * One message. Which optional fields a role may carry (Rust rejects anything else):
+ * `user`: images, audio; `assistant`: toolCalls; `tool`: toolCallId (required), toolError.
+ */
+export interface ChatMessage {
+  role: Role;
+  /** The text; for a `tool` message, the tool's result. */
+  content: string;
+  /** Omitted when the message has no images. */
+  images?: ImageAttachment[];
+  /** ADR 0010: omitted when the message has no audio. */
+  audio?: AudioAttachment[];
+  /** ADR 0010: tool calls of an assistant turn; each must be answered by a `tool` message. */
+  toolCalls?: ToolCall[];
+  /** ADR 0010: for `tool` messages, the id of the answered call. */
+  toolCallId?: string;
+  /** ADR 0010: for `tool` messages, true when the tool failed or was refused. */
+  toolError?: boolean;
+}
+
+/** ADR 0010: a tool the model may call. */
+export interface ToolDefinition {
+  /** 1 to 64 characters from `[A-Za-z0-9_-]`. */
+  name: string;
+  description: string;
+  /** JSON schema of the arguments; the root has `"type": "object"`. */
+  parameters: Record<string, unknown>;
+}
+
+/** ADR 0010: constrains the answer to JSON. */
+export type ResponseFormat =
+  | { type: "json" }
+  | {
+      type: "jsonSchema";
+      name: string;
+      schema: Record<string, unknown>;
+      /** Exact schema adherence where the protocol supports it; omitted means false. */
+      strict?: boolean;
+    };
+
+export interface ChatRequest {
+  model: string;
+  messages: ChatMessage[];
+  temperature?: number;
+  /** Upper bound for generated tokens (`max_tokens` in Rust); omitted means the provider default. */
+  maxTokens?: number;
+  /** ADR 0006: set to true only when the model's `capabilities.reasoning` is true; otherwise omitted. */
+  think?: boolean;
+  /** ADR 0010: omitted when no tools are offered. */
+  tools?: ToolDefinition[];
+  /** ADR 0010: omitted for free text. */
+  responseFormat?: ResponseFormat;
+}
+
+export interface Usage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  /** Wall-clock time of the whole request. */
+  totalDurationMs: number | null;
+  /** Time the model spent generating tokens (excludes load and prompt evaluation). */
+  evalDurationMs: number | null;
+}
+
+export type ChatEvent =
+  | { type: "delta"; content: string }
+  /** ADR 0006: a chunk of reasoning text, kept apart from the answer. */
+  | { type: "reasoning"; content: string }
+  /** ADR 0006: values removed before sending to a hosted provider; sent once, before other events. */
+  | { type: "redacted"; count: number; kinds: string[] }
+  | { type: "done"; finishReason: string | null; usage: Usage | null };
+
+/**
+ * ADR 0010: one complete tool call, sent before `done` and only for requests that define `tools`.
+ * Kept out of `ChatEvent` until the chat reducer handles it: the UI sends no tools today, so the
+ * backend never produces it on the chat channel.
+ */
+export type ToolCallEvent = { type: "toolCall" } & ToolCall;
+
+/** Every event Rust's `ChatEvent` can carry. */
+export type ProviderChatEvent = ChatEvent | ToolCallEvent;
+
+export type ChatOutcome = "completed" | "cancelled";
+
+/**
+ * What a model can do, as reported by the server. `null` means the server did not say: never
+ * treat it as `false` or `true` (ADR 0004).
+ */
+export interface ModelCapabilities {
+  /** Always true for implemented providers. */
+  streaming: boolean;
+  vision: boolean | null;
+  audioInput: boolean | null;
+  toolCalling: boolean | null;
+  structuredOutput: boolean | null;
+  reasoning: boolean | null;
+  /** Input token limit. */
+  contextWindow: number | null;
+  /** Output token limit. */
+  maxOutputTokens: number | null;
+}
+
+export interface ModelInfo {
+  id: string;
+  displayName: string;
+  sizeBytes: number | null;
+  family: string | null;
+  parameterSize: string | null;
+  quantization: string | null;
+  capabilities: ModelCapabilities;
+  /** Transformer shape, local servers only. */
+  architecture?: ModelArchitecture | null;
+}
+
+export interface ModelArchitecture {
+  layers: number;
+  kvHeads: number;
+  headDim: number;
+  /** Trained context length in tokens. */
+  contextLength: number;
+}
+
+export type ProviderKind = "local" | "remote";
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  endpoint: string;
+}
+
+/** Preset identifiers from ADR 0004. */
+export type PresetId =
+  | "ollama"
+  | "lmStudio"
+  | "llamaCpp"
+  | "openai"
+  | "openrouter"
+  | "deepseek"
+  | "mistral"
+  | "anthropic"
+  | "gemini"
+  | "custom";
+
+export interface ProviderPreset {
+  preset: PresetId;
+  name: string;
+  kind: ProviderKind;
+  /** Null for `custom`: the user supplies the URL. */
+  defaultBaseUrl: string | null;
+  requiresApiKey: boolean;
+}
+
+/** A configured provider instance. The key itself never reaches the webview. */
+export interface ProviderEntry extends ProviderInfo {
+  preset: PresetId;
+  requiresApiKey: boolean;
+  hasApiKey: boolean;
+  removable: boolean;
+  /** True when the provider can show details of, pull and delete models (Ollama only). */
+  canManageModels: boolean;
+  /** True when the endpoint is set by the environment (SKY_OLLAMA_URL) and cannot be edited. */
+  endpointLocked: boolean;
+  /** True when the endpoint is plain http to a host that is not on this machine (not encrypted). */
+  insecureTransport: boolean;
+}
+
+export interface DiscoveredProvider {
+  preset: PresetId;
+  baseUrl: string;
+  reachable: boolean;
+}
+
+export interface AddProviderArgs {
+  preset: PresetId;
+  name?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  /** True only after the user confirmed that messages will leave this machine. */
+  confirmRemote: boolean;
+}
+
+export interface UpdateProviderArgs {
+  providerId: string;
+  name?: string;
+  baseUrl?: string;
+  /** True only after the user confirmed that messages will leave this machine. */
+  confirmRemote: boolean;
+}
+
+export type ProviderStatus =
+  | { state: "available"; version: string | null }
+  | { state: "unavailable"; reason: string };
+
+/** Stable codes from `ProviderError::code` in crates/sky-providers/src/error.rs. */
+export type ProviderErrorCode =
+  | "unreachable"
+  | "http"
+  | "modelNotFound"
+  | "invalidResponse"
+  | "upstream"
+  | "timeout"
+  | "interrupted"
+  | "invalidRequest"
+  | "config"
+  | "unknownProvider"
+  | "auth"
+  | "rateLimited"
+  | "contextLength"
+  /** A local file operation failed (e.g. saving a code block). */
+  | "ioError"
+  // ADR 0005
+  | "invalidSetting"
+  | "settingFailed"
+  | "unsupported";
+
+export interface ProviderError {
+  code: ProviderErrorCode;
+  message: string;
+  /** Present for `rateLimited` when the server said how long to wait. */
+  retryAfterMs?: number;
+}
+
+export interface AppInfo {
+  version: string;
+  /** Accelerator string, e.g. "CommandOrControl+Shift+Space". */
+  shortcut: string;
+  /** False when the OS refused the global shortcut (taken by another app, etc.). */
+  shortcutRegistered: boolean;
+  /** Non-fatal configuration problems found at startup (e.g. an invalid SKY_OLLAMA_URL). */
+  warnings: string[];
+}
+
+// --- ADR 0005: settings store and model management ---
+
+export type Theme = "system" | "light" | "dark";
+
+export interface ModelRef {
+  providerId: string;
+  modelId: string;
+}
+
+export interface AppSettings {
+  theme: Theme;
+  /** Tauri accelerator, e.g. "CommandOrControl+Shift+Space". */
+  hotkey: string;
+  autostart: boolean;
+  alwaysOnTop: boolean;
+  /** Used at startup before the remembered selection; null means "decide automatically". */
+  defaultChatModel: ModelRef | null;
+  firstRunCompleted: boolean;
+  /** ADR 0006: sent as the first `system` message when non-empty. At most 8000 characters. */
+  systemPrompt: string;
+  /** ADR 0007: summarise older turns when the context fills up. Default true. */
+  autoCompress: boolean;
+  /** ADR 0021: memory profile and budgets for local models. */
+  resources: ResourceSettings;
+}
+
+export type ResourceProfile = "eco" | "balanced" | "performance" | "custom";
+
+/** Budgets apply to the `custom` profile only; null means "as in Balanced". */
+export interface ResourceSettings {
+  profile: ResourceProfile;
+  ramBudgetMib: number | null;
+  vramBudgetMib: number | null;
+  /** 0 keeps models loaded until memory is needed. */
+  idleUnloadSecs: number | null;
+}
+
+export type ResourceCategory =
+  | "backend"
+  | "webView"
+  | "inference"
+  | "speechToText"
+  | "textToSpeech"
+  | "visionOcr"
+  | "embeddings";
+
+export interface ResourceUsage {
+  ramBytes: number;
+  vramBytes: number;
+}
+
+export interface ResourceComponent {
+  reporter: string;
+  id: string;
+  category: ResourceCategory;
+  usage: ResourceUsage;
+  inUse: boolean;
+  unloadable: boolean;
+}
+
+export type Pressure = "normal" | "elevated" | "critical";
+
+export interface ResourceSnapshot {
+  byCategory: Partial<Record<ResourceCategory, ResourceUsage>>;
+  total: ResourceUsage;
+  components: ResourceComponent[];
+  system: { ramTotal: number; ramAvailable: number | null; vramTotal: number | null; vramFree: number | null };
+}
+
+export interface HardwareInfo {
+  os: string;
+  arch: string;
+  cpuModel: string;
+  logicalCores: number;
+  ramTotalMib: number;
+  gpus: { name: string; vramTotalMib: number | null; unifiedMemory: boolean }[];
+}
+
+export interface ResourceLimits {
+  ramBudgetMib: number;
+  vramBudgetMib: number;
+  idleUnloadSecs: number | null;
+  maxLoadedModels: number;
+  contextCap: number;
+  ramAssumed: boolean;
+}
+
+export interface ResourceStatus {
+  /** null while the hardware is being detected. */
+  hardware: HardwareInfo | null;
+  limits: ResourceLimits;
+  /** null until the first measurement. */
+  snapshot: ResourceSnapshot | null;
+}
+
+export type PlanNotice =
+  | { kind: "contextReduced"; requested: number; granted: number }
+  | { kind: "partialOffload"; gpuPercent: number }
+  | { kind: "cpuOnly" }
+  | { kind: "tooLarge"; neededMib: number; budgetMib: number }
+  | { kind: "kvQuantisationWouldHelp"; contextWithQ8: number }
+  | { kind: "ramUnknown" };
+
+export interface ModelPlan {
+  fit: "gpu" | "partial" | "cpu" | "tooLarge";
+  context: number;
+  gpuLayers: number | null;
+  estimatedMib: number;
+  kv: string;
+  /** The estimate uses the model size only; the architecture was unknown. */
+  heuristic: boolean;
+  notices: PlanNotice[];
+}
+
+export type SettingsPatch = Partial<AppSettings>;
+
+export interface ModelDetails {
+  id: string;
+  family: string | null;
+  families: string[];
+  parameterSize: string | null;
+  quantization: string | null;
+  format: string | null;
+  sizeBytes: number | null;
+  /** RFC 3339 as reported by the server. */
+  modifiedAt: string | null;
+  capabilities: ModelCapabilities;
+  /** First 2000 characters of the licence text. */
+  license: string | null;
+  architecture?: ModelArchitecture | null;
+}
+
+export type PullEvent =
+  | {
+      type: "progress";
+      status: string;
+      digest: string | null;
+      total: number | null;
+      completed: number | null;
+    }
+  | { type: "done" };
+
+export type PullOutcome = "completed" | "cancelled";
+
+// --- Chapter 07 part 3: conversation persistence (mirrors the conversations feature in src-tauri) ---
+
+/** Who set a conversation's title: nobody yet, the automatic title request, or the user. */
+export type TitleSource = "none" | "auto" | "user";
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  titleSource: TitleSource;
+  providerId: string | null;
+  model: string | null;
+  pinned: boolean;
+  messageCount: number;
+  /** Unix milliseconds. */
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** An image stored with a message. `data` is base64 without a `data:` prefix. */
+export interface StoredImage {
+  mimeType: string;
+  data: string;
+  /** Small preview (`data:` URL), when one was made at attach time. */
+  thumb?: string;
+}
+
+/** Metadata of a text file whose text is already inlined into the message content. */
+export interface StoredFile {
+  name: string;
+  bytes: number;
+}
+
+export type StoredRole = "system" | "user" | "assistant";
+
+/** `interrupted`: the app ended while the reply was streaming (set when the store opens). */
+export type MessageStatus = "complete" | "streaming" | "cancelled" | "error" | "interrupted";
+
+export interface StoredMessage {
+  id: string;
+  conversationId: string;
+  parentId: string | null;
+  role: StoredRole;
+  content: string;
+  reasoning?: string;
+  files?: StoredFile[];
+  images?: StoredImage[];
+  status: MessageStatus;
+  error?: string;
+  providerId?: string;
+  model?: string;
+  /** Opaque to Rust; the frontend stores `StoredUsage` (see `lib/persist.ts`). */
+  usage?: unknown;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Conversation {
+  summary: ConversationSummary;
+  systemPrompt: string | null;
+  /** Opaque to Rust: the compression summary (`Summary` in `lib/compress.ts`) or null. */
+  contextSummary: unknown;
+  activeLeafId: string | null;
+  /** The whole tree, ordered by `createdAt`. */
+  messages: StoredMessage[];
+}
+
+export interface NewMessage {
+  /** 1 to 64 characters from `[A-Za-z0-9_-]`; generated in Rust when omitted. */
+  id?: string;
+  parentId: string | null;
+  role: StoredRole;
+  content: string;
+  reasoning?: string;
+  files?: StoredFile[];
+  images?: StoredImage[];
+  status: MessageStatus;
+  error?: string;
+  providerId?: string;
+  model?: string;
+  usage?: unknown;
+}
+
+export interface MessagePatch {
+  content?: string;
+  reasoning?: string;
+  status?: MessageStatus;
+  error?: string;
+  usage?: unknown;
+}
+
+/** What deleting all chats removed (R-15: Sky's own database copies are cleaned too). */
+export interface DeleteAllReport {
+  deleted: number;
+  /** Database copies deleted: pre-migration backups, files moved aside, copies set aside by a rollback. */
+  copiesDeleted: number;
+  /** Update snapshots from which the chats were removed. */
+  snapshotsCleaned: number;
+  /** Set when a copy could not be cleaned: history may remain there. */
+  residue: string | null;
+}
+
+export interface SearchHit {
+  conversationId: string;
+  title: string;
+  /** Null when the title matched rather than a message. */
+  messageId: string | null;
+  /** Plain text; the match is wrapped in U+0001 … U+0002 (rendered as `<mark>`, never as HTML). */
+  snippet: string;
+  updatedAt: number;
+}
+
+export type ExportFormat = "markdown" | "json";

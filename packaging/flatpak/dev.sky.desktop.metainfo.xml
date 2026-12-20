@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.sky.desktop</id>
+  <name>Sky</name>
+  <summary>Compact, local-first desktop AI assistant</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="dev.sky">
+    <name>Samuel Rabeder</name>
+  </developer>
+  <description>
+    <p>Sky is a compact desktop AI assistant. It works with local models such as Ollama, LM Studio and llama.cpp and, only with your explicit consent, with hosted providers.</p>
+    <p>No account is required and nothing is sent anywhere by default.</p>
+  </description>
+  <launchable type="desktop-id">dev.sky.desktop.desktop</launchable>
+  <url type="homepage">{{HOMEPAGE}}</url>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="{{VERSION}}" date="{{DATE}}"/>
+  </releases>
+</component>

@@ -1,0 +1,14 @@
+[package]
+name = "sky-resources"
+description = "Resource accounting, profiles, budgets and idle unloading for Sky"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sky-hw.workspace = true

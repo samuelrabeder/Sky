@@ -1,0 +1,202 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint and unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # tauri::generate_context! requires the frontend dist to exist.
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Typecheck frontend
+        working-directory: apps/desktop
+        run: npm run typecheck
+
+      - name: ESLint
+        working-directory: apps/desktop
+        run: npm run lint
+
+      - name: Frontend tests
+        working-directory: apps/desktop
+        run: npm test
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: cargo audit
+        run: cargo audit
+
+      - name: cargo deny (licences, bans, sources)
+        run: cargo deny check licenses bans sources
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm audit
+        working-directory: apps/desktop
+        run: npm audit --audit-level=high
+
+  integration:
+    name: Integration tests (real Ollama)
+    runs-on: ubuntu-24.04
+    env:
+      OLLAMA_VERSION: v0.40.24
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: integration
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ollama ${{ env.OLLAMA_VERSION }}
+        run: |
+          curl -fsSL -o /tmp/ollama.tar.zst \
+            "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
+          mkdir -p "$RUNNER_TEMP/ollama"
+          tar --use-compress-program=unzstd -xf /tmp/ollama.tar.zst -C "$RUNNER_TEMP/ollama"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+
+      - name: Start Ollama and create test model
+        run: |
+          OLLAMA_HOST=127.0.0.1:11434 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          pip install gguf numpy
+          python scripts/ci/make_test_model.py scripts/ci/model.gguf
+          (cd scripts/ci && ollama create sky-ci -f Modelfile)
+
+      - name: Live provider tests
+        env:
+          SKY_OLLAMA_LIVE_MODEL: sky-ci:latest
+        run: cargo test -p sky-providers --test ollama_live -- --nocapture
+
+      - name: Ollama log on failure
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/ollama.log"
+
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: ""
+            run_tests: true
+          - name: windows-x64
+            os: windows-latest
+            target: ""
+            run_tests: true
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            run_tests: true
+          - name: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            run_tests: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Rust tests
+        if: matrix.run_tests
+        run: cargo test --workspace
+
+      - name: Build desktop app
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            npx tauri build --no-bundle --target "${{ matrix.target }}"
+          else
+            npx tauri build --no-bundle
+          fi

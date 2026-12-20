@@ -1,0 +1,4 @@
+FROM ./model.gguf
+TEMPLATE """{{- range .Messages }}{{ .Role }}: {{ .Content }}
+{{ end }}assistant:"""
+PARAMETER num_predict 16

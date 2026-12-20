@@ -1,0 +1,166 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { formatError } from "./errors";
+import type {
+  AuditEntry,
+  Capability,
+  Choice,
+  Mode,
+  PermissionOverview,
+  PromptEvent,
+} from "./permissions";
+import type {
+  AddProviderArgs,
+  AppInfo,
+  AppSettings,
+  ChatEvent,
+  ChatOutcome,
+  ChatRequest,
+  Conversation,
+  ConversationSummary,
+  DeleteAllReport,
+  DiscoveredProvider,
+  ExportFormat,
+  MessagePatch,
+  ModelDetails,
+  ModelInfo,
+  NewMessage,
+  ModelPlan,
+  ProviderEntry,
+  ProviderPreset,
+  ProviderStatus,
+  PullEvent,
+  PullOutcome,
+  SearchHit,
+  ResourceStatus,
+  SettingsPatch,
+  StoredMessage,
+  UpdateProviderArgs,
+} from "./types";
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  listProviders: () => invoke<ProviderEntry[]>("list_providers"),
+  listProviderPresets: () => invoke<ProviderPreset[]>("list_provider_presets"),
+  addProvider: (args: AddProviderArgs) => invoke<ProviderEntry>("add_provider", { ...args }),
+  updateProvider: (args: UpdateProviderArgs) => invoke<ProviderEntry>("update_provider", { ...args }),
+  /** An empty `apiKey` deletes the stored key. */
+  setApiKey: (providerId: string, apiKey: string) =>
+    invoke<ProviderEntry>("set_api_key", { providerId, apiKey }),
+  removeProvider: (providerId: string) => invoke<null>("remove_provider", { providerId }),
+  discoverLocalProviders: () => invoke<DiscoveredProvider[]>("discover_local_providers"),
+  providerStatus: (providerId: string) => invoke<ProviderStatus>("provider_status", { providerId }),
+  listModels: (providerId: string) => invoke<ModelInfo[]>("list_models", { providerId }),
+  cancelChat: (requestId: string) => invoke<boolean>("cancel_chat", { requestId }),
+  getSettings: () => invoke<AppSettings>("get_settings"),
+  /** Returns the stored result. Rejects with `invalidSetting` / `settingFailed`; the old value stays. */
+  updateSettings: (patch: SettingsPatch) => invoke<AppSettings>("update_settings", { patch }),
+  resetSettings: () => invoke<AppSettings>("reset_settings"),
+  modelDetails: (providerId: string, modelId: string) =>
+    invoke<ModelDetails>("model_details", { providerId, modelId }),
+  pullModel(
+    requestId: string,
+    providerId: string,
+    model: string,
+    onEvent: (event: PullEvent) => void,
+  ): Promise<PullOutcome> {
+    const channel = new Channel<PullEvent>();
+    channel.onmessage = onEvent;
+    return invoke<PullOutcome>("pull_model", { requestId, providerId, model, onEvent: channel });
+  },
+  cancelPull: (requestId: string) => invoke<boolean>("cancel_pull", { requestId }),
+  /** ADR 0021: hardware, active budgets and the latest memory measurement. */
+  resourceStatus: () => invoke<ResourceStatus>("resource_status"),
+  /** How a local model would run under the active profile; null when Sky cannot plan it. */
+  modelPlan: (providerId: string, modelId: string) =>
+    invoke<ModelPlan | null>("model_plan", { providerId, modelId }),
+  /** Releases a model from the local server's memory; refused while it answers a chat. */
+  unloadModel: (providerId: string, modelId: string) => invoke<null>("unload_model", { providerId, modelId }),
+  deleteModel: (providerId: string, modelId: string) =>
+    invoke<null>("delete_model", { providerId, modelId }),
+  /**
+   * ADR 0007: opens the native save dialog and writes `content`. Resolves with the saved path, or
+   * null when the user cancelled.
+   */
+  saveTextFile: (suggestedName: string, content: string) =>
+    invoke<string | null>("save_text_file", { suggestedName, content }),
+  chat(
+    requestId: string,
+    providerId: string,
+    request: ChatRequest,
+    onEvent: (event: ChatEvent) => void,
+  ): Promise<ChatOutcome> {
+    const channel = new Channel<ChatEvent>();
+    channel.onmessage = onEvent;
+    return invoke<ChatOutcome>("chat", { requestId, providerId, request, onEvent: channel });
+  },
+
+  // --- Chapter 07 part 3: stored conversations. Temporary chats never reach these commands. ---
+
+  /**
+   * Pinned first, then most recently updated. `before` is an `updatedAt` cursor; `beforeId` (the id
+   * of the last chat of the previous page) breaks ties between chats with the same time.
+   */
+  listConversations: (limit?: number, before?: number, beforeId?: string) =>
+    invoke<ConversationSummary[]>("list_conversations", {
+      ...(limit !== undefined && { limit }),
+      ...(before !== undefined && { before }),
+      ...(before !== undefined && beforeId !== undefined && { beforeId }),
+    }),
+  createConversation: (providerId?: string, model?: string, systemPrompt?: string | null) =>
+    invoke<ConversationSummary>("create_conversation", {
+      ...(providerId !== undefined && { providerId }),
+      ...(model !== undefined && { model }),
+      ...(systemPrompt !== undefined && { systemPrompt }),
+    }),
+  getConversation: (id: string) => invoke<Conversation>("get_conversation", { id }),
+  /** Also makes the new message the conversation's active leaf. */
+  appendMessage: (conversationId: string, message: NewMessage) =>
+    invoke<StoredMessage>("append_message", { conversationId, message }),
+  updateMessage: (id: string, patch: MessagePatch) => invoke<StoredMessage>("update_message", { id, patch }),
+  setActiveLeaf: (conversationId: string, leafId: string) =>
+    invoke<null>("set_active_leaf", { conversationId, leafId }),
+  renameConversation: (id: string, title: string) =>
+    invoke<ConversationSummary>("rename_conversation", { id, title }),
+  /** Leaves a title the user set unchanged. */
+  setAutoTitle: (id: string, title: string) => invoke<ConversationSummary>("set_auto_title", { id, title }),
+  setPinned: (id: string, pinned: boolean) => invoke<ConversationSummary>("set_pinned", { id, pinned }),
+  setContextSummary: (id: string, summary: unknown) => invoke<null>("set_context_summary", { id, summary }),
+  updateConversationModel: (id: string, providerId: string, model: string) =>
+    invoke<ConversationSummary>("update_conversation_model", { id, providerId, model }),
+  deleteConversation: (id: string) => invoke<null>("delete_conversation", { id }),
+  deleteAllConversations: () => invoke<DeleteAllReport>("delete_all_conversations"),
+  searchConversations: (query: string, limit?: number) =>
+    invoke<SearchHit[]>("search_conversations", { query, ...(limit !== undefined && { limit }) }),
+  /** Opens the native save dialog. Resolves with the saved path, or null when the user cancelled. */
+  exportConversation: (id: string, format: ExportFormat) =>
+    invoke<string | null>("export_conversation", { id, format }),
+};
+
+export const errorMessage = formatError;
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const permissionsApi = {
+  /** Subscribes this window to permission questions and emergency-stop changes. */
+  watch(onEvent: (event: PromptEvent) => void): Promise<null> {
+    const channel = new Channel<PromptEvent>();
+    channel.onmessage = onEvent;
+    return invoke<null>("watch_permission_prompts", { onEvent: channel });
+  },
+  overview: () => invoke<PermissionOverview>("permission_overview"),
+  resolve: (promptId: number, choice: Choice) =>
+    invoke<null>("resolve_permission_prompt", { promptId, choice }),
+  set: (capability: Capability, scope: string, mode: Mode) =>
+    invoke<PermissionOverview>("set_permission", { capability, scope, mode }),
+  revoke: (capability: Capability, scope: string) =>
+    invoke<PermissionOverview>("revoke_permission", { capability, scope }),
+  /** Removes every allow; refusals and "always ask" stay. */
+  revokeAll: () => invoke<PermissionOverview>("revoke_all_permissions"),
+  reset: () => invoke<PermissionOverview>("reset_permissions"),
+  audit: (limit?: number) => invoke<AuditEntry[]>("permission_audit", { limit }),
+  clearAudit: () => invoke<null>("clear_permission_audit"),
+  emergencyStop: () => invoke<PermissionOverview>("emergency_stop"),
+  resume: () => invoke<PermissionOverview>("resume_permissions"),
+};

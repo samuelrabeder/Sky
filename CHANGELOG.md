@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Sky are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Sky has not published a release yet; version numbers will follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once releases begin.
+
+## [Unreleased]
+
+### Added
+
+- Phase 0 (interface sprint): feature modules (`src-tauri/src/features/<x>/`) with generated per-feature permission sets ([ADR 0011](docs/adr/0011-feature-modules-and-event-bus.md)); app event bus `sky://event` (`{ topic, payload, ts }`, `onSkyEvent`, listen-only for the WebView) with `pull.started` and `pull.finished`; `AppError` for non-provider commands.
+- Structured logging with `tracing`: redacted `sky.log` in the platform log directory (5 MiB, one backup), `SKY_LOG` filter, panic hook with a stop-hook seam ([ADR 0012](docs/adr/0012-logging-and-panic-handling.md)).
+- Chat content parts: audio, tool calls, `tool` role, `tools` and `responseFormat` in requests, `toolCall` stream event, mapped for Ollama, OpenAI-compatible, Anthropic and Gemini ([ADR 0010](docs/adr/0010-chat-content-parts-tools-structured-output.md)). The chat window still refuses them; `wiremock` tests only.
+- `sky-agent` crate with the tool interface (`ToolSpec`, `ToolRegistry`, JSON-schema subset, validated `Action`s); it never executes tools.
+- Dependencies for logging: `tracing`, `tracing-subscriber`.
+- Documentation: ADRs 0010–0012; planned crate list with owning chapters (AGENTS, ARCHITECTURE); ROADMAP updated for the V2 chapter 07 scope, deviations A2 (conversations in `sky-store`) and A3 (`sky-permissions`), MCP in chapter 13 and dynamic resource management (profiles Eco, Balanced, Performance, Custom; the 150 MB idle figure is an optimisation goal, not a hard cap).
+- Chapter 07 part 2: syntax highlighting, KaTeX formulas (`$$…$$`, `\(…\)`, `\[…\]`), save code as file, context usage meter, automatic context compression (`autoCompress`), pause/resume of the display, image and text-file attachments (picker, paste, drag and drop) with vision input for Ollama, OpenAI-compatible, Anthropic and Gemini. Images are not redacted; a warning is shown for non-local providers. See ADR 0007. Dependencies: highlight.js (BSD-3-Clause), KaTeX (MIT; fonts SIL OFL 1.1), `tauri-plugin-dialog`.
+- Navigation allow-list and drag-and-drop guard in the shell; error code `ioError`.
+- Cargo workspace with the `sky-providers` crate and the `sky-desktop` Tauri 2 shell.
+- `Provider` trait, `ProviderRegistry` and an Ollama provider (status, model list, streaming chat, cancellation) with HTTP mock tests and an opt-in live test.
+- Compact frameless, always-on-top chat window (420×560); hidden from the taskbar on Windows only.
+- Global hotkey `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) to show/hide; `Esc` hides the window; closing the window hides it to the tray.
+- Tray / menu bar icon with **Show / Hide Sky**, **Stop all generation** and **Quit Sky**.
+- React 19 + TypeScript + Tailwind 4 UI: title bar with model picker, streaming message list with tokens-per-second display, composer with stop button, empty and error states, light and dark appearance following the system.
+- `SKY_OLLAMA_URL` environment variable to select the Ollama endpoint.
+- Content Security Policy that blocks network access from the WebView; minimal Tauri capabilities.
+- Vitest tests for the conversation reducer, shortcut formatting, cancel retry, scroll and reload guards.
+- CI workflow: lint (fmt, clippy, typecheck, ESLint), unit tests, dependency audit, integration tests against a real Ollama with a generated test model, and builds for Linux, Windows and macOS (arm64 + x64).
+- Single-instance handling: a second launch focuses the running window.
+- Stream timeouts (first chunk, idle), bounded response reads, redirect refusal, loopback proxy bypass, credential-free endpoint URLs.
+- IPC input validation (request id, message count and size, temperature) and a cap on concurrent chats.
+- Command allow-list (app manifest) and a minimal capability file; stricter CSP.
+- UI: unavailable banner with retry, accurate tokens/s from eval duration, scroll that does not fight the reader, screen-reader status announcements, readable dark-mode selects, reload and context-menu guards in production builds.
+- Providers: LM Studio, llama.cpp server, OpenAI, OpenRouter, DeepSeek, Mistral and custom endpoints (shared OpenAI-compatible module), Anthropic Messages API and Google Gemini, all with streaming, usage reporting and `wiremock` tests.
+- Per-model capability model (vision, audio, tool calling, structured output, reasoning, context window, output limit) from server metadata only; unknown values stay unknown.
+- Error codes `auth`, `rateLimited` (with retry-after), `contextLength`, `timeout`, `interrupted`, `invalidRequest`; limited retries before the first stream event only.
+- Settings panel: add, detect (local loopback only) and remove providers; explicit consent for non-local hosts; API keys in the OS credential store; `providers.json` with versioning, atomic writes and corrupt-file quarantine.
+- Model picker grouped into local and cloud providers, with Cloud/Network and capability badges; startup selection is local-only, and switching a conversation to a non-local provider asks first.
+- Settings stored in SQLite (`sky-store` crate, versioned migrations, corrupt-file recovery, read-only handling of newer databases): theme (system/light/dark), configurable global shortcut with rollback, autostart, always-on-top, default chat model, reset to defaults.
+- Settings panel with General, Providers and Models tabs; editing of provider name and URL, including the built-in Ollama address (`SKY_OLLAMA_URL` still overrides).
+- Ollama model manager: details, download with progress and cancel, delete with confirmation.
+- First-run welcome card.
+- Chat: Markdown rendering (GFM tables, lists, code blocks with Copy) without raw HTML, clickable links or remote images; copy reply; regenerate; edit last message; custom system prompt; context-window estimate that drops the oldest turns with a notice; reasoning shown in a collapsible section.
+- Secret redaction before requests to non-local providers, with a notice of what was removed; warning for unencrypted `http://` connections to other machines.
+- Documentation: ADR 0006 (chat rendering, context, reasoning, redaction), ADR 0005 (settings store and model management), ADR 0004 (capabilities and provider configuration), README, ARCHITECTURE, ROADMAP (20 chapters), PROVIDERS, PRIVACY, TESTING, PERFORMANCE, DEVELOPMENT_STATUS, three ADRs, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, AGENTS guide.
+- Chapter 07 part 3 ([ADR 0013](docs/adr/0013-conversation-persistence.md)): persistent conversations in `sky.db` (migration 3); history panel with full-text search; pin, rename, delete; export as Markdown and JSON; branching through edit and regenerate with a version switcher; temporary chats that are never written; automatic titles; crash recovery that marks interrupted replies; a message is held instead of being sent when the chat's provider differs from the selected one.
+
+### Fixed
+
+- Deleting all chats now also removes Sky's own database copies (pre-migration backups, databases moved aside, chats inside update snapshots), so a rollback does not bring them back (R-15). The history panel has a **Delete all chats** control.
+
+- Duplicate React keys of the message list and the composer left stale message lists in the DOM (found in the chapter 07 part 3 practical test).
+
+### Known limitations
+
+- Chat only; no memory, voice, screen understanding or computer control.
+- Hosted providers are tested against mocks only, not the real services.
+- GitHub Actions has not run since 2026-12-19 (account billing block); phase 0 was verified locally only.
+- Verified on Linux/X11 (Xvfb) only. Tray menu interaction, Wayland, Windows and macOS runtime are not verified.
+- No installers or updates.

@@ -1,0 +1,48 @@
+[package]
+name = "sky-desktop"
+description = "Sky desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "sky_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+futures-util.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sky-hw.workspace = true
+sky-permissions.workspace = true
+sky-providers.workspace = true
+sky-resources.workspace = true
+sky-store.workspace = true
+sky-update.workspace = true
+thiserror.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tokio.workspace = true
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "tracing-log", "smallvec"] }
+url.workspace = true
+dirs = "6"
+semver = "1"
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+base64.workspace = true
+rusqlite.workspace = true
+tauri = { version = "2", features = ["tray-icon", "test"] }
+tempfile.workspace = true

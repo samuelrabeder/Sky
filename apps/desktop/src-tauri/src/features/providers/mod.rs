@@ -1,0 +1,104 @@
+//! Provider configuration, status and model lists.
+
+use sky_providers::{ModelInfo, ProviderError, ProviderPreset, ProviderStatus};
+use tauri::{AppHandle, State};
+
+use super::{blocking, Feature};
+use crate::providers::{DiscoveredProvider, ProviderEntry};
+use crate::resources::{self, ResourcesState};
+use crate::state::AppState;
+
+include!("manifest.rs");
+
+pub const FEATURE: Feature = Feature {
+    manifest: MANIFEST,
+    handler,
+    setup: None,
+};
+
+#[tauri::command]
+pub fn list_providers(state: State<'_, AppState>) -> Vec<ProviderEntry> {
+    state.providers.entries()
+}
+
+#[tauri::command]
+pub fn list_provider_presets() -> Vec<ProviderPreset> {
+    sky_providers::presets()
+}
+
+#[tauri::command]
+pub async fn add_provider(
+    app: AppHandle,
+    preset: String,
+    name: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    confirm_remote: bool,
+) -> Result<ProviderEntry, ProviderError> {
+    blocking(&app, move |s| {
+        s.providers
+            .add(&preset, name, base_url, api_key, confirm_remote)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_provider(
+    app: AppHandle,
+    provider_id: String,
+    name: Option<String>,
+    base_url: Option<String>,
+    confirm_remote: bool,
+) -> Result<ProviderEntry, ProviderError> {
+    blocking(&app, move |s| {
+        s.providers
+            .update(&provider_id, name, base_url, confirm_remote)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_api_key(
+    app: AppHandle,
+    provider_id: String,
+    api_key: String,
+) -> Result<ProviderEntry, ProviderError> {
+    blocking(&app, move |s| {
+        s.providers.set_api_key(&provider_id, &api_key)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_provider(app: AppHandle, provider_id: String) -> Result<(), ProviderError> {
+    blocking(&app, move |s| s.providers.remove(&provider_id)).await
+}
+
+#[tauri::command]
+pub async fn discover_local_providers() -> Vec<DiscoveredProvider> {
+    crate::providers::discover_local().await
+}
+
+#[tauri::command]
+pub async fn provider_status(
+    state: State<'_, AppState>,
+    provider_id: String,
+) -> Result<ProviderStatus, ProviderError> {
+    Ok(state.providers.get(&provider_id)?.status().await)
+}
+
+#[tauri::command]
+pub async fn list_models(
+    state: State<'_, AppState>,
+    resources: State<'_, ResourcesState>,
+    provider_id: String,
+) -> Result<Vec<ModelInfo>, ProviderError> {
+    let provider = state.providers.get(&provider_id)?;
+    let mut models = provider.list_models().await?;
+    // Local models report the context window Sky will request (ADR 0021).
+    if resources::is_managed(provider.as_ref()) {
+        resources.remember_models(&provider_id, &models);
+        resources.adjust_listing(&mut models);
+    }
+    Ok(models)
+}

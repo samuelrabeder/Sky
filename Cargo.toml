@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sky-agent",
+    "crates/sky-bench",
+    "crates/sky-engine",
+    "crates/sky-hw",
+    "crates/sky-memory",
+    "crates/sky-permissions",
+    "crates/sky-providers",
+    "crates/sky-resources",
+    "crates/sky-store",
+    "crates/sky-update",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.90"
+authors = ["Samuel Rabeder"]
+
+[workspace.dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+wiremock = "0.6"
+sky-agent = { path = "crates/sky-agent" }
+sky-permissions = { path = "crates/sky-permissions" }
+sky-providers = { path = "crates/sky-providers" }
+sky-store = { path = "crates/sky-store" }
+sky-engine = { path = "crates/sky-engine" }
+sky-hw = { path = "crates/sky-hw" }
+sky-resources = { path = "crates/sky-resources" }
+sky-update = { path = "crates/sky-update" }
+sky-memory = { path = "crates/sky-memory" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,503 @@
+//! Resolving file paths for automated file access.
+//!
+//! A path handed to Sky by a model is hostile until proven otherwise. Before
+//! any file is read or written on its behalf, the path is resolved with
+//! symlinks followed, must land inside one of the roots the user allowed, and
+//! must not point at a credential store, Sky's own data or a system secret.
+
+use std::ffi::OsStr;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+/// Longest path accepted (bytes of its string form).
+pub const MAX_PATH_LEN: usize = 4096;
+
+/// Why a path was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PathError {
+    #[error("the path is empty, too long or contains a NUL byte")]
+    Malformed,
+    #[error("the path must be absolute")]
+    NotAbsolute,
+    #[error("the path is outside the folders Sky may use")]
+    OutsideRoots,
+    #[error("the path points at protected data ({0})")]
+    Sensitive(&'static str),
+    #[error("the file name is not allowed")]
+    BadFileName,
+    #[error("the path could not be resolved: {0}")]
+    Io(#[from] io::Error),
+}
+
+/// Paths below the user's home directory that hold credentials or other
+/// secrets. Matched by whole components, case-insensitively.
+const SENSITIVE_HOME_DIRS: &[(&str, &str)] = &[
+    (".ssh", "SSH keys"),
+    (".gnupg", "GnuPG keys"),
+    (".aws", "cloud credentials"),
+    (".azure", "cloud credentials"),
+    (".config/gcloud", "cloud credentials"),
+    (".kube", "cluster credentials"),
+    (".docker", "registry credentials"),
+    (".netrc", "network credentials"),
+    (".pgpass", "database credentials"),
+    (".git-credentials", "Git credentials"),
+    (".npmrc", "package registry tokens"),
+    (".pypirc", "package registry tokens"),
+    (".cargo/credentials", "package registry tokens"),
+    (".cargo/credentials.toml", "package registry tokens"),
+    (".password-store", "password store"),
+    (".local/share/keyrings", "the system keyring"),
+    (".local/share/kwalletd", "the system keyring"),
+    (".mozilla", "browser profile"),
+    (".config/google-chrome", "browser profile"),
+    (".config/chromium", "browser profile"),
+    (".config/BraveSoftware", "browser profile"),
+    (".config/microsoft-edge", "browser profile"),
+    (".thunderbird", "mail profile"),
+    ("Library/Keychains", "the system keychain"),
+    ("Library/Cookies", "browser cookies"),
+    (
+        "Library/Application Support/Google/Chrome",
+        "browser profile",
+    ),
+    ("Library/Application Support/Firefox", "browser profile"),
+    ("Library/Safari", "browser profile"),
+    ("Library/Mail", "mail data"),
+    ("Library/Messages", "messages"),
+    (
+        "AppData/Roaming/Microsoft/Credentials",
+        "the system credential store",
+    ),
+    (
+        "AppData/Local/Microsoft/Credentials",
+        "the system credential store",
+    ),
+    (
+        "AppData/Roaming/Microsoft/Protect",
+        "the system credential store",
+    ),
+    ("AppData/Local/Google/Chrome/User Data", "browser profile"),
+    ("AppData/Local/Microsoft/Edge/User Data", "browser profile"),
+    ("AppData/Roaming/Mozilla", "browser profile"),
+];
+
+/// System-wide paths that hold secrets.
+const SENSITIVE_SYSTEM_PATHS: &[(&str, &str)] = &[
+    ("/etc/shadow", "system passwords"),
+    ("/etc/gshadow", "system passwords"),
+    ("/etc/sudoers", "administrator rules"),
+    ("/etc/sudoers.d", "administrator rules"),
+    ("/etc/ssh", "SSH host keys"),
+    ("/root", "the administrator's home"),
+    ("/private/etc/master.passwd", "system passwords"),
+    ("/Library/Keychains", "the system keychain"),
+    ("/proc", "process memory"),
+    ("/sys", "kernel interfaces"),
+    ("/dev", "devices"),
+];
+
+/// File names that usually hold secrets wherever they are.
+const SENSITIVE_FILE_NAMES: &[(&str, &str)] = &[
+    (".env", "environment secrets"),
+    ("id_rsa", "an SSH key"),
+    ("id_ecdsa", "an SSH key"),
+    ("id_ed25519", "an SSH key"),
+    ("id_dsa", "an SSH key"),
+    ("credentials.json", "credentials"),
+    ("service-account.json", "credentials"),
+    ("keychain-2.db", "the system keychain"),
+    ("login.keychain-db", "the system keychain"),
+    ("key4.db", "browser passwords"),
+    ("logins.json", "browser passwords"),
+    ("Login Data", "browser passwords"),
+    ("Cookies", "browser cookies"),
+];
+
+/// File name suffixes that usually hold private keys.
+const SENSITIVE_SUFFIXES: &[(&str, &str)] = &[
+    (".pem", "a key or certificate"),
+    (".key", "a private key"),
+    (".p12", "a key store"),
+    (".pfx", "a key store"),
+    (".kdbx", "a password database"),
+    (".keychain", "the system keychain"),
+    (".ovpn", "a VPN profile"),
+];
+
+/// Where automated file access may happen.
+#[derive(Debug, Clone)]
+pub struct PathPolicy {
+    /// Allowed roots, canonicalised when the policy is built.
+    roots: Vec<PathBuf>,
+    /// The user's home directory, for the home-relative deny list.
+    home: Option<PathBuf>,
+    /// Extra protected directories (Sky's config and data directories).
+    protected: Vec<PathBuf>,
+}
+
+impl PathPolicy {
+    /// Roots that do not exist are skipped; a policy without roots refuses
+    /// everything.
+    pub fn new(roots: &[PathBuf], home: Option<&Path>, protected: &[PathBuf]) -> Self {
+        let canonical = |p: &PathBuf| canonicalize(p).ok();
+        Self {
+            roots: roots.iter().filter_map(canonical).collect(),
+            home: home.map(|h| canonicalize(h).unwrap_or_else(|_| h.to_path_buf())),
+            protected: protected
+                .iter()
+                .map(|p| canonical(p).unwrap_or_else(|| p.clone()))
+                .collect(),
+        }
+    }
+
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
+    /// Resolves an existing file or directory for reading.
+    pub fn resolve_existing(&self, path: &Path) -> Result<PathBuf, PathError> {
+        check_shape(path)?;
+        let resolved = canonicalize(path)?;
+        self.check_resolved(&resolved)?;
+        Ok(resolved)
+    }
+
+    /// Resolves a path for creating or overwriting a file: the parent must
+    /// exist and resolve inside a root; the file name must be a plain name.
+    /// If the file already exists it is resolved like
+    /// [`PathPolicy::resolve_existing`], so a symlink cannot redirect the
+    /// write.
+    pub fn resolve_for_write(&self, path: &Path) -> Result<PathBuf, PathError> {
+        check_shape(path)?;
+        // The name is checked first: on Windows `CON` or `notes.txt.` would
+        // otherwise resolve to a device or to another existing file.
+        let name = path.file_name().ok_or(PathError::BadFileName)?;
+        check_file_name(name)?;
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => return self.resolve_existing(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let parent = path.parent().ok_or(PathError::BadFileName)?;
+        let resolved = canonicalize(parent)?.join(name);
+        self.check_resolved(&resolved)?;
+        Ok(resolved)
+    }
+
+    fn check_resolved(&self, resolved: &Path) -> Result<(), PathError> {
+        if let Some(reason) = self.sensitive(resolved) {
+            return Err(PathError::Sensitive(reason));
+        }
+        if !self.roots.iter().any(|root| resolved.starts_with(root)) {
+            return Err(PathError::OutsideRoots);
+        }
+        Ok(())
+    }
+
+    /// Why `resolved` is protected, if it is. Exposed so other modules (for
+    /// example a file picker) can use the same rules.
+    pub fn sensitive(&self, resolved: &Path) -> Option<&'static str> {
+        if self.protected.iter().any(|p| resolved.starts_with(p)) {
+            return Some("Sky's own data");
+        }
+        if let Some(home) = &self.home {
+            if let Ok(rel) = resolved.strip_prefix(home) {
+                for (dir, reason) in SENSITIVE_HOME_DIRS {
+                    if starts_with_ignore_case(rel, Path::new(dir)) {
+                        return Some(reason);
+                    }
+                }
+            }
+        }
+        for (dir, reason) in SENSITIVE_SYSTEM_PATHS {
+            if resolved.starts_with(dir) {
+                return Some(reason);
+            }
+        }
+        if let Some(name) = resolved.file_name().and_then(OsStr::to_str) {
+            let lower = name.to_ascii_lowercase();
+            for (file, reason) in SENSITIVE_FILE_NAMES {
+                if lower == file.to_ascii_lowercase()
+                    || (*file == ".env" && lower.starts_with(".env."))
+                {
+                    return Some(reason);
+                }
+            }
+            for (suffix, reason) in SENSITIVE_SUFFIXES {
+                if lower.ends_with(suffix) {
+                    return Some(reason);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// [`std::fs::canonicalize`], except that on Windows a plain `\\?\C:\…`
+/// result comes back as `C:\…`, so a resolved path can be handed in again
+/// (inputs with the verbatim prefix are refused). Paths that need the prefix
+/// keep it and are then refused if passed back in, which fails closed.
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    let resolved = std::fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if let Some(plain) = strip_verbatim(&resolved) {
+        return Ok(plain);
+    }
+    Ok(resolved)
+}
+
+#[cfg(any(windows, test))]
+fn strip_verbatim(path: &Path) -> Option<PathBuf> {
+    let rest = path.to_str()?.strip_prefix(r"\\?\")?;
+    let b = rest.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    if !drive || rest.len() >= 260 {
+        return None;
+    }
+    // Components that Win32 would rewrite need the verbatim form.
+    let plain = rest[3..]
+        .split('\\')
+        .filter(|c| !c.is_empty())
+        .all(|c| check_file_name(OsStr::new(c)).is_ok());
+    plain.then(|| PathBuf::from(rest))
+}
+
+fn check_shape(path: &Path) -> Result<(), PathError> {
+    let text = path.as_os_str().to_string_lossy();
+    if text.is_empty() || text.len() > MAX_PATH_LEN || text.contains('\0') {
+        return Err(PathError::Malformed);
+    }
+    if !path.is_absolute() {
+        return Err(PathError::NotAbsolute);
+    }
+    // Windows device and verbatim paths (`\\.\`, `\\?\`) bypass normal path
+    // handling; refuse them on every platform.
+    if text.starts_with(r"\\.\") || text.starts_with(r"\\?\") || text.starts_with("//./") {
+        return Err(PathError::Malformed);
+    }
+    Ok(())
+}
+
+fn check_file_name(name: &OsStr) -> Result<(), PathError> {
+    let name = name.to_str().ok_or(PathError::BadFileName)?;
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    // Trailing dots and spaces are dropped by Windows (`a.txt.` is `a.txt`);
+    // refused everywhere so behaviour does not depend on the platform.
+    if trimmed.len() != name.len() || name.contains(['/', '\\', ':']) {
+        return Err(PathError::BadFileName);
+    }
+    // Reserved device names on Windows, refused everywhere so behaviour does
+    // not depend on the platform.
+    let stem = trimmed.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        return Err(PathError::BadFileName);
+    }
+    Ok(())
+}
+
+fn starts_with_ignore_case(path: &Path, prefix: &Path) -> bool {
+    let mut path = path.components();
+    for want in prefix.components() {
+        match (path.next(), want) {
+            (Some(Component::Normal(a)), Component::Normal(b)) => {
+                if !a
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&b.to_string_lossy())
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Env {
+        _dir: tempfile::TempDir,
+        home: PathBuf,
+        work: PathBuf,
+        data: PathBuf,
+        policy: PathPolicy,
+    }
+
+    fn env() -> Env {
+        let dir = tempfile::tempdir().unwrap();
+        let home = canonicalize(dir.path()).unwrap();
+        let work = home.join("work");
+        let data = home.join(".local/share/sky");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::write(home.join(".ssh/id_ed25519"), "k").unwrap();
+        std::fs::write(work.join("notes.txt"), "n").unwrap();
+        let policy = PathPolicy::new(
+            std::slice::from_ref(&home),
+            Some(&home),
+            std::slice::from_ref(&data),
+        );
+        Env {
+            _dir: dir,
+            home,
+            work,
+            data,
+            policy,
+        }
+    }
+
+    #[test]
+    fn files_inside_a_root_resolve() {
+        let e = env();
+        let p = e
+            .policy
+            .resolve_existing(&e.work.join("notes.txt"))
+            .unwrap();
+        assert_eq!(p, e.work.join("notes.txt"));
+        let new = e.policy.resolve_for_write(&e.work.join("new.md")).unwrap();
+        assert_eq!(new, e.work.join("new.md"));
+    }
+
+    #[test]
+    fn dot_dot_cannot_escape_a_root() {
+        let e = env();
+        let narrow = PathPolicy::new(std::slice::from_ref(&e.work), Some(&e.home), &[]);
+        let escape = e.work.join("../.ssh/id_ed25519");
+        assert!(narrow.resolve_existing(&escape).is_err());
+        let outside = e.work.join("../outside.txt");
+        assert!(matches!(
+            narrow.resolve_for_write(&outside),
+            Err(PathError::OutsideRoots)
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_followed_before_checking() {
+        let e = env();
+        let narrow = PathPolicy::new(std::slice::from_ref(&e.work), Some(&e.home), &[]);
+        let link = e.work.join("innocent.txt");
+        std::os::unix::fs::symlink(e.home.join(".ssh/id_ed25519"), &link).unwrap();
+        assert!(matches!(
+            narrow.resolve_existing(&link),
+            Err(PathError::Sensitive(_))
+        ));
+        // Writing through an existing symlink is checked the same way.
+        assert!(narrow.resolve_for_write(&link).is_err());
+        // A symlinked directory pointing outside the root.
+        let dir_link = e.work.join("up");
+        std::os::unix::fs::symlink(&e.home, &dir_link).unwrap();
+        assert!(matches!(
+            narrow.resolve_for_write(&dir_link.join("x.txt")),
+            Err(PathError::OutsideRoots)
+        ));
+    }
+
+    #[test]
+    fn credential_stores_and_sky_data_are_refused_even_inside_a_root() {
+        let e = env();
+        assert!(matches!(
+            e.policy.resolve_existing(&e.home.join(".ssh/id_ed25519")),
+            Err(PathError::Sensitive("SSH keys"))
+        ));
+        assert!(matches!(
+            e.policy.resolve_for_write(&e.data.join("sky.db")),
+            Err(PathError::Sensitive("Sky's own data"))
+        ));
+        for name in [".env", ".env.local", "server.PEM", "vault.kdbx", "id_rsa"] {
+            assert!(
+                matches!(
+                    e.policy.resolve_for_write(&e.work.join(name)),
+                    Err(PathError::Sensitive(_))
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn sensitive_home_dirs_match_case_insensitively() {
+        let e = env();
+        let p = e.home.join(".SSH").join("config");
+        assert!(e.policy.sensitive(&p).is_some());
+        assert!(e
+            .policy
+            .sensitive(&e.home.join("Library/keychains/x"))
+            .is_some());
+        assert!(e.policy.sensitive(&e.home.join(".sshfoo/x")).is_none());
+    }
+
+    #[test]
+    fn system_secrets_are_refused() {
+        let policy = PathPolicy::new(&[PathBuf::from("/")], None, &[]);
+        assert!(policy.sensitive(Path::new("/etc/shadow")).is_some());
+        assert!(policy.sensitive(Path::new("/proc/1/mem")).is_some());
+        assert!(policy.sensitive(Path::new("/etc/hostname")).is_none());
+    }
+
+    #[test]
+    fn malformed_paths_are_refused() {
+        let e = env();
+        assert!(matches!(
+            e.policy.resolve_existing(Path::new("relative.txt")),
+            Err(PathError::NotAbsolute)
+        ));
+        assert!(matches!(
+            e.policy.resolve_existing(Path::new("")),
+            Err(PathError::Malformed)
+        ));
+        let long = PathBuf::from(format!("/{}", "a".repeat(MAX_PATH_LEN)));
+        assert!(matches!(
+            e.policy.resolve_existing(&long),
+            Err(PathError::Malformed)
+        ));
+        // On Windows `work.join("a:b")` is a drive-relative path, refused as
+        // not absolute; elsewhere it is a bad file name.
+        assert!(e.policy.resolve_for_write(&e.work.join("a:b")).is_err());
+        std::fs::write(e.work.join("x.txt"), "x").unwrap();
+        for name in ["CON", "nul.txt", "COM1", "lpt9.log", "...", "x.txt."] {
+            assert!(
+                matches!(
+                    e.policy.resolve_for_write(&e.work.join(name)),
+                    Err(PathError::BadFileName)
+                ),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn verbatim_prefix_is_removed_only_from_plain_drive_paths() {
+        let strip =
+            |p: &str| strip_verbatim(Path::new(p)).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(
+            strip(r"\\?\C:\Users\a\x.txt").as_deref(),
+            Some(r"C:\Users\a\x.txt")
+        );
+        assert_eq!(strip(r"C:\Users\a"), None);
+        assert_eq!(strip(r"\\?\UNC\server\share"), None);
+        assert_eq!(strip(r"\\?\C:\a\CON"), None);
+        assert_eq!(strip(r"\\?\C:\a\x."), None);
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(strip(&long), None);
+    }
+
+    #[test]
+    fn a_policy_without_roots_refuses_everything() {
+        let e = env();
+        let none = PathPolicy::new(&[e.home.join("does-not-exist")], Some(&e.home), &[]);
+        assert!(none.roots().is_empty());
+        assert!(matches!(
+            none.resolve_existing(&e.work.join("notes.txt")),
+            Err(PathError::OutsideRoots)
+        ));
+    }
+}
