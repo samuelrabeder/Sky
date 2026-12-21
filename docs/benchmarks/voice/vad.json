@@ -1,0 +1,275 @@
+{
+  "benchmark": "vad",
+  "command": [
+    "target/release/sky-voice-bench",
+    "vad",
+    "--models",
+    "/tmp/models/x",
+    "--corpus",
+    "/tmp/corpus/de",
+    "--limit",
+    "10",
+    "--out",
+    "/tmp/results/full/vad.json"
+  ],
+  "corpus": [
+    {
+      "manifest_sha256": "5c4e4bd70b18e6041555197171a8bda964bbf6c1e2d6bd20b2a9b1d430ab5e06",
+      "name": "fleurs-de_de-test-first100-by-sha256",
+      "source": "google/fleurs test split, CC-BY-4.0"
+    }
+  ],
+  "env": {
+    "build": "release",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "git_commit": "6fb691ca66206bae915c1f799a4ac9f726836475",
+    "gpu": "none detected (nvidia-smi not available); GPU numbers not measured",
+    "kernel": "6.18.44-fc-v3140",
+    "logical_cores": 4,
+    "os": "Linux (Ubuntu 24.04)",
+    "ram_total_mb": 16087,
+    "sherpa_onnx": "2.0.4 (CPU, ONNX Runtime, static)",
+    "threads_used": 1
+  },
+  "model": {
+    "file": "silero_vad.onnx",
+    "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+  },
+  "note": "Padding (2 s before and after each clip) is noise only, so any flagged frame there is a false positive. Coverage is the flagged share of the clip frames; natural pauses make 100 % unreachable.",
+  "results": [
+    {
+      "clip_coverage": 0.9562,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.8831,
+      "noise": "babble",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.9686,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 55.5,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.7839,
+      "noise": "babble",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.8615,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.7189,
+      "noise": "babble",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.8871,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 46.2,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.542,
+      "noise": "babble",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.6167,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.3217,
+      "noise": "babble",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.6978,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 42.8,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.2783,
+      "noise": "babble",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.937,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.833,
+      "noise": "babble",
+      "snr_db": 5.0
+    },
+    {
+      "clip_coverage": 0.9406,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 54.1,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.6296,
+      "noise": "babble",
+      "snr_db": 5.0
+    },
+    {
+      "clip_coverage": 0.1051,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0054,
+      "noise": "pink",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.4545,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 39.4,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "pink",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.3859,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0054,
+      "noise": "pink",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.6715,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 42.1,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "pink",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.5083,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0034,
+      "noise": "pink",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.7182,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 44.1,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0014,
+      "noise": "pink",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.2852,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0054,
+      "noise": "pink",
+      "snr_db": 5.0
+    },
+    {
+      "clip_coverage": 0.6369,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 41.0,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "pink",
+      "snr_db": 5.0
+    },
+    {
+      "clip_coverage": 0.5599,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "quiet",
+      "snr_db": null
+    },
+    {
+      "clip_coverage": 0.6762,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 40.4,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "quiet",
+      "snr_db": null
+    },
+    {
+      "clip_coverage": 0.0215,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.2989,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 37.9,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 0.0
+    },
+    {
+      "clip_coverage": 0.3172,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.6773,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 40.6,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 10.0
+    },
+    {
+      "clip_coverage": 0.4585,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.7055,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 42.6,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0014,
+      "noise": "white",
+      "snr_db": 20.0
+    },
+    {
+      "clip_coverage": 0.1405,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 0.2,
+      "detector": "energy",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 5.0
+    },
+    {
+      "clip_coverage": 0.5924,
+      "clips": 10,
+      "cost_us_per_10ms_frame": 38.7,
+      "detector": "silero",
+      "false_positive_rate_in_padding": 0.0,
+      "noise": "white",
+      "snr_db": 5.0
+    }
+  ]
+}

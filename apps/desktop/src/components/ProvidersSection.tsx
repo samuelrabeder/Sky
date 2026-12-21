@@ -109,7 +109,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
         ))}
       </ul>
       {providers.length === 0 && (
-        <p className="text-[12px] text-neutral-600 dark:text-neutral-400">No providers configured.</p>
+        <p className="text-[12px] text-muted">No providers configured.</p>
       )}
       <div className="flex flex-wrap gap-2">
         <button
@@ -138,7 +138,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
         </button>
       </div>
       {presetError && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {presetError}
         </p>
       )}
@@ -155,7 +155,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
       {found && (
         <div role="status" className="flex flex-col gap-2 text-[12px]">
           {candidates.length === 0 ? (
-            <p className="text-neutral-600 dark:text-neutral-400">
+            <p className="text-muted">
               No new local servers found on their default ports.
             </p>
           ) : (
@@ -165,7 +165,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
                 {candidates.map((d) => (
                   <li key={`${d.preset}:${d.baseUrl}`} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 break-all">
-                      {presetName(presets, d.preset)} <span className="text-neutral-600 dark:text-neutral-400">{d.baseUrl}</span>
+                      {presetName(presets, d.preset)} <span className="text-muted">{d.baseUrl}</span>
                     </span>
                     <button
                       type="button"
@@ -184,10 +184,10 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
         </div>
       )}
       <div aria-live="polite" className="empty:hidden">
-        {notice && <p className="text-[12px] text-emerald-700 dark:text-emerald-300">{notice}</p>}
+        {notice && <p className="text-[12px] text-ok">{notice}</p>}
       </div>
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}
@@ -303,19 +303,19 @@ function ProviderRow(props: {
     <li
       aria-label={p.name}
       onKeyDown={escape}
-      className="flex flex-col gap-2 rounded-xl border border-black/10 p-3 dark:border-white/15"
+      className="flex flex-col gap-2 rounded-xl border border-line p-3"
     >
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{p.name}</span>
         {p.kind === "remote" ? (
           <ProviderBadge provider={p} />
         ) : (
-          <span className="rounded-full bg-black/5 px-1.5 py-px text-[10px] leading-4 font-medium dark:bg-white/10">
+          <span className="rounded-full bg-sunken px-1.5 py-px text-[10px] leading-4 font-medium">
             Local
           </span>
         )}
       </div>
-      <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+      <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-muted">
         <dt>Type</dt>
         <dd>{presetName(props.presets, p.preset)}</dd>
         <dt>Endpoint</dt>
@@ -334,7 +334,7 @@ function ProviderRow(props: {
         </p>
       )}
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}
@@ -415,7 +415,7 @@ function ProviderRow(props: {
               type="button"
               disabled={busy}
               onClick={() => void remove()}
-              className="rounded-full bg-rose-700 px-3 py-1 text-[12px] text-white hover:opacity-80 focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:outline-none disabled:opacity-40"
+              className="rounded-full bg-danger px-3 py-1 text-[12px] text-surface hover:opacity-80 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-40"
             >
               Remove
             </button>
@@ -433,7 +433,7 @@ function ProviderRow(props: {
               type="button"
               disabled={busy}
               onClick={() => void saveKey("")}
-              className="rounded-full bg-rose-700 px-3 py-1 text-[12px] text-white hover:opacity-80 focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:outline-none disabled:opacity-40"
+              className="rounded-full bg-danger px-3 py-1 text-[12px] text-surface hover:opacity-80 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-40"
             >
               Clear key
             </button>

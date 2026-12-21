@@ -3,6 +3,9 @@ import type { ModelInfo, ProviderEntry, ProviderStatus } from "../lib/types";
 import { Gear, History, Minus, Plus } from "./icons";
 import { ModelPicker } from "./ModelPicker";
 
+/** Height of the title bar; the slide-over chat list starts below it (`top-14`). */
+export const TITLE_BAR_HEIGHT = "h-14";
+
 interface Props {
   providers: ProviderEntry[];
   providerId: string;
@@ -25,6 +28,8 @@ interface Props {
   historyButton: Ref<HTMLButtonElement>;
   /** Another chat is replying in the background. */
   backgroundActivity: boolean;
+  /** The chat list is docked beside the chat (wide window): its own button collapses it. */
+  railDocked: boolean;
 }
 
 export function TitleBar({
@@ -46,15 +51,16 @@ export function TitleBar({
   historyOpen,
   historyButton,
   backgroundActivity,
+  railDocked,
 }: Props) {
   const provider = providers.find((p) => p.id === providerId);
   const name = provider?.name ?? "provider";
   const dot =
     status === null
-      ? "bg-neutral-400"
+      ? "bg-subtle"
       : status.state === "available"
-        ? "bg-emerald-500"
-        : "bg-rose-500";
+        ? "bg-ok"
+        : "bg-danger";
   const title =
     status === null
       ? `Checking ${name}…`
@@ -65,9 +71,9 @@ export function TitleBar({
   return (
     <header
       data-tauri-drag-region
-      className="relative flex h-11 shrink-0 items-center gap-2 border-b border-black/5 px-3 dark:border-white/10"
+      className={`relative flex ${TITLE_BAR_HEIGHT} shrink-0 items-center gap-0.5 px-2`}
     >
-      {!settingsOpen && (
+      {!railDocked && (
         <span className="relative">
           <IconButton
             label={backgroundActivity ? "Chats (a chat is replying)" : "Chats"}
@@ -82,28 +88,23 @@ export function TitleBar({
           {backgroundActivity && (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-accent motion-safe:animate-pulse"
+              className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent motion-safe:animate-pulse"
             />
           )}
         </span>
       )}
-      <span role="img" className={`size-2 shrink-0 rounded-full ${dot}`} title={title} aria-label={title} />
-      <span data-tauri-drag-region className="text-[13px] font-semibold tracking-tight">
-        Sky
-      </span>
-      {!settingsOpen && (
-        <ModelPicker
-          providers={providers}
-          providerId={providerId}
-          onProviderChange={onProviderChange}
-          status={status}
-          models={models}
-          model={model}
-          onModelChange={onModelChange}
-          disabled={busy}
-          turnCount={turnCount}
-        />
-      )}
+      <span role="img" className={`ml-1 size-2 shrink-0 rounded-full ${dot}`} title={title} aria-label={title} />
+      <ModelPicker
+        providers={providers}
+        providerId={providerId}
+        onProviderChange={onProviderChange}
+        status={status}
+        models={models}
+        model={model}
+        onModelChange={onModelChange}
+        disabled={busy}
+        turnCount={turnCount}
+      />
       <div data-tauri-drag-region className="flex-1 self-stretch" />
       <IconButton
         label="Settings"
@@ -115,10 +116,12 @@ export function TitleBar({
       >
         <Gear />
       </IconButton>
-      {/* A running reply keeps going in its own chat (chapter 07 part 3). */}
-      <IconButton label="New chat" onClick={onNewChat}>
-        <Plus />
-      </IconButton>
+      {/* A running reply keeps going in its own chat (chapter 07 part 3). The docked rail has its own. */}
+      {!railDocked && (
+        <IconButton label="New chat" onClick={onNewChat}>
+          <Plus />
+        </IconButton>
+      )}
       <IconButton label="Hide (Esc)" onClick={onHide}>
         <Minus />
       </IconButton>
@@ -158,7 +161,7 @@ function IconButton({
       aria-controls={expanded ? controls : undefined}
       onClick={onClick}
       disabled={disabled}
-      className="grid size-7 place-items-center rounded-md text-neutral-600 transition-colors hover:bg-black/5 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-white"
+      className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none disabled:opacity-40 aria-pressed:bg-hover aria-pressed:text-fg"
     >
       {children}
     </button>

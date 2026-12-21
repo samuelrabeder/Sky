@@ -57,7 +57,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
   return (
     <form
       aria-label={`Edit ${provider.name}`}
-      className="flex flex-col gap-3 rounded-lg border border-black/10 p-3 dark:border-white/15"
+      className="flex flex-col gap-3 rounded-lg border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -105,7 +105,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
           className={`${inputClass} selectable ${locked ? "opacity-70" : ""}`}
         />
         {locked && (
-          <span id={ids.lock} className="text-[11px] text-neutral-600 dark:text-neutral-400">
+          <span id={ids.lock} className="text-[11px] text-muted">
             Set by SKY_OLLAMA_URL. Unset that variable to change the address here.
           </span>
         )}
@@ -114,7 +114,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
       {validation.consentRequired && (
         <label
           htmlFor={ids.consent}
-          className="flex items-start gap-2 rounded-lg bg-amber-50 p-2 text-[12px] leading-relaxed text-amber-900 dark:bg-amber-400/10 dark:text-amber-200"
+          className="flex items-start gap-2 rounded-lg bg-warn-soft p-2 text-[12px] leading-relaxed text-warn"
         >
           <input
             id={ids.consent}
@@ -130,14 +130,14 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
         </label>
       )}
       {validation.errors.length > 0 && (
-        <ul className="text-[11px] text-rose-700 dark:text-rose-300">
+        <ul className="text-[11px] text-danger">
           {validation.errors.map((message) => (
             <li key={message}>{message}</li>
           ))}
         </ul>
       )}
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}

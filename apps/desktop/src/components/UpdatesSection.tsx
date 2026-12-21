@@ -66,7 +66,7 @@ export function UpdatesSection() {
   };
 
   if (!status) {
-    return <p className="text-[12px] text-neutral-600 dark:text-neutral-400">{error ?? "Loading…"}</p>;
+    return <p className="text-[12px] text-muted">{error ?? "Loading…"}</p>;
   }
 
   const notice = launchNotice(status.launch);
@@ -78,18 +78,18 @@ export function UpdatesSection() {
     <div className="flex flex-col gap-3 text-[12px]">
       <div>
         <div className="font-semibold">Sky {status.currentVersion}</div>
-        <div className="text-neutral-600 dark:text-neutral-400">
+        <div className="text-muted">
           {status.runningChannel} channel build · installed as {status.source}
         </div>
       </div>
 
       {notice && (
-        <p role="status" className="rounded-lg bg-black/5 px-2.5 py-2 dark:bg-white/10">
+        <p role="status" className="rounded-lg bg-sunken px-2.5 py-2">
           {notice}
         </p>
       )}
       {status.warnings.map((w) => (
-        <p key={w} role="status" className="rounded-lg bg-amber-500/10 px-2.5 py-2 text-amber-900 dark:text-amber-200">
+        <p key={w} role="status" className="rounded-lg bg-warn-soft px-2.5 py-2 text-warn">
           {w}
         </p>
       ))}
@@ -105,7 +105,7 @@ export function UpdatesSection() {
           onChange={(e) =>
             void run(() => updatesApi.setPrefs(e.target.value as UpdateChannel, status.autoCheck))
           }
-          className="w-40 rounded-lg border border-black/10 bg-white px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50 dark:border-white/15 dark:bg-neutral-800"
+          className="w-40 rounded-lg border border-line bg-surface px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
         >
           {UPDATE_CHANNELS.map((c) => (
             <option key={c.value} value={c.value}>
@@ -113,11 +113,11 @@ export function UpdatesSection() {
             </option>
           ))}
         </select>
-        {channelHint && <span className="text-neutral-600 dark:text-neutral-400">{channelHint}</span>}
+        {channelHint && <span className="text-muted">{channelHint}</span>}
       </div>
 
       {status.unavailableReason ? (
-        <p className="text-neutral-600 dark:text-neutral-400">{status.unavailableReason}</p>
+        <p className="text-muted">{status.unavailableReason}</p>
       ) : (
         <>
           <label className="flex cursor-pointer items-start gap-2">
@@ -130,7 +130,7 @@ export function UpdatesSection() {
             />
             <span>
               Check for updates once a day
-              <span className="block text-neutral-600 dark:text-neutral-400">
+              <span className="block text-muted">
                 Off by default. A check downloads one small file from the update server and sends no
                 identifier. Sky never installs anything without you.
               </span>
@@ -141,16 +141,16 @@ export function UpdatesSection() {
             <button type="button" className={secondaryButton} disabled={working} onClick={() => void run(updatesApi.check)}>
               Check now
             </button>
-            <span className="text-neutral-600 dark:text-neutral-400">
+            <span className="text-muted">
               Last checked: {formatCheckTime(status.lastCheckAt)}
             </span>
           </div>
 
           {status.available ? (
-            <div className="flex flex-col gap-2 rounded-lg border border-black/10 p-2.5 dark:border-white/15">
+            <div className="flex flex-col gap-2 rounded-lg border border-line p-2.5">
               <div className="font-semibold">Sky {status.available.version} is available</div>
               {status.available.notes && (
-                <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-sans text-neutral-700 dark:text-neutral-300">
+                <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-sans text-muted">
                   {status.available.notes}
                 </pre>
               )}
@@ -167,7 +167,7 @@ export function UpdatesSection() {
                   Install and restart
                 </button>
               </div>
-              <span className="text-neutral-600 dark:text-neutral-400">
+              <span className="text-muted">
                 Your settings are backed up first, so you can go back.
               </span>
             </div>
@@ -183,15 +183,15 @@ export function UpdatesSection() {
         </p>
       )}
       {error && (
-        <p role="alert" className="text-rose-700 dark:text-rose-400">
+        <p role="alert" className="text-danger">
           {error}
         </p>
       )}
 
       {status.rollbackTarget && !status.unavailableReason && (
-        <div className="flex flex-col gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+        <div className="flex flex-col gap-2 border-t border-line pt-3">
           <div className="font-semibold">Go back to {status.rollbackTarget}</div>
-          <p className="text-neutral-600 dark:text-neutral-400">
+          <p className="text-muted">
             Installs {status.rollbackTarget} again and restores the settings saved before the last update. Changes
             made since then are kept as <code>*.before-restore-*</code> files, not deleted.
           </p>
@@ -221,7 +221,7 @@ export function UpdatesSection() {
 
       {status.history.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-neutral-600 dark:text-neutral-400">History</summary>
+          <summary className="cursor-pointer text-muted">History</summary>
           <ul className="mt-1 flex flex-col gap-0.5">
             {[...status.history].reverse().map((h) => (
               <li key={`${h.at}-${h.kind}-${h.to}`}>

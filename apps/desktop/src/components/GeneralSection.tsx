@@ -66,7 +66,7 @@ export function GeneralSection({
 
   if (!settings) {
     return (
-      <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+      <p role="alert" className="selectable text-[12px] break-words text-danger">
         Settings are not available{settingsError ? `: ${settingsError}` : "."}
       </p>
     );
@@ -121,7 +121,7 @@ export function GeneralSection({
             </label>
           ))}
         </div>
-        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+        <p className="text-[11px] text-muted">
           System follows the operating system and changes with it.
         </p>
       </fieldset>
@@ -143,7 +143,7 @@ export function GeneralSection({
             }
           }}
         />
-        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+        <p className="text-[11px] text-muted">
           Shows or hides Sky from any app. It needs Ctrl, Cmd, Alt or Super plus a letter, digit, function or arrow key.
         </p>
       </div>
@@ -172,7 +172,7 @@ export function GeneralSection({
           disabled={pending}
           onChange={(autoCompress) => void save({ autoCompress })}
         />
-        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+        <p className="text-[11px] text-muted">
           Sky asks the same model to summarise the oldest messages before sending. The summary request is a normal
           chat request: with a cloud provider it goes there too. Off: the oldest messages are left out instead.
         </p>
@@ -195,12 +195,12 @@ export function GeneralSection({
       />
 
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+      <div className="flex flex-col gap-2 border-t border-line pt-3">
         {confirmReset ? (
           <div
             role="alertdialog"
@@ -331,7 +331,7 @@ function SystemPromptField(props: {
       <label htmlFor={fieldId} className="text-[12px] font-semibold">
         System prompt
       </label>
-      <p id={`${fieldId}-help`} className="text-[11px] text-neutral-600 dark:text-neutral-400">
+      <p id={`${fieldId}-help`} className="text-[11px] text-muted">
         Instructions Sky sends first with every request, to whichever provider you have selected (including cloud
         providers). Leave it empty to send none.
       </p>
@@ -349,14 +349,14 @@ function SystemPromptField(props: {
         className={`${inputClass} selectable resize-y`}
       />
       {problem && (
-        <p id={`${fieldId}-error`} role="alert" className="selectable text-[11px] break-words text-rose-700 dark:text-rose-300">
+        <p id={`${fieldId}-error`} role="alert" className="selectable text-[11px] break-words text-danger">
           {problem} It is not saved while this is the case.
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
         <span
           id={`${fieldId}-count`}
-          className={`text-[11px] ${length > SYSTEM_PROMPT_MAX ? "text-rose-700 dark:text-rose-300" : "text-neutral-600 dark:text-neutral-400"}`}
+          className={`text-[11px] ${length > SYSTEM_PROMPT_MAX ? "text-danger" : "text-muted"}`}
         >
           {length} / {SYSTEM_PROMPT_MAX} characters{dirty ? " · not saved" : ""}
         </span>
@@ -480,11 +480,11 @@ function DefaultModelPicker(props: {
   return (
     <div className="flex flex-col gap-2">
       <p className="text-[12px] font-semibold">Default chat model</p>
-      <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+      <p className="text-[11px] text-muted">
         Sky starts with this model selected. Without one it picks a local provider and the model you used last.
       </p>
       {value && !exists && (
-        <p role="status" className="text-[11px] text-amber-800 dark:text-amber-300">
+        <p role="status" className="text-[11px] text-warn">
           The saved default ({value.modelId}) belongs to a provider that no longer exists, so Sky ignores it.
           <button
             type="button"
@@ -565,7 +565,7 @@ function DefaultModelPicker(props: {
             </button>
           )}
           {loadForSelected?.error && (
-            <span role="alert" className="selectable flex flex-col items-start gap-1 text-[11px] break-words text-rose-700 dark:text-rose-300">
+            <span role="alert" className="selectable flex flex-col items-start gap-1 text-[11px] break-words text-danger">
               {loadForSelected.error}
               <button
                 type="button"
@@ -580,14 +580,14 @@ function DefaultModelPicker(props: {
             </span>
           )}
           {loadForSelected?.models?.length === 0 && (
-            <span role="status" className="text-[11px] text-neutral-600 dark:text-neutral-400">
+            <span role="status" className="text-[11px] text-muted">
               This provider lists no models.
             </span>
           )}
         </Field>
       )}
       {provider?.kind === "remote" && (
-        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+        <p className="text-[11px] text-warn">
           With this default, Sky starts with {provider.name} selected, and messages you send go to{" "}
           {host ?? "the address you configured"}. You are choosing this explicitly.
         </p>

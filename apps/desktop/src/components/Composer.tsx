@@ -60,7 +60,7 @@ interface Props {
 }
 
 const chip =
-  "inline-flex items-center gap-1 rounded-full border border-black/10 bg-black/5 py-0.5 pr-1 pl-2 text-[11px] dark:border-white/15 dark:bg-white/10";
+  "inline-flex items-center gap-1 rounded-full border border-line bg-sunken py-0.5 pr-1 pl-2 text-[11px]";
 const focusRing = "focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
 
 export function Composer({
@@ -244,7 +244,7 @@ export function Composer({
       : estimateTokens(composeMessage(text, attached.files)) + IMAGE_TOKENS * attached.images.length;
 
   return (
-    <div className="relative shrink-0 p-3 pt-0">
+    <div className="relative shrink-0 px-3 pb-2.5">
       {dragging && (
         <div
           aria-hidden="true"
@@ -260,7 +260,7 @@ export function Composer({
         <div
           role="group"
           aria-label="Editing last message"
-          className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-1 text-[11px] text-amber-900 dark:bg-amber-400/10 dark:text-amber-200"
+          className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-warn-soft px-3 py-1 text-[11px] text-warn"
         >
           <span>
             Editing last message. Sending it replaces that message and the reply after it. Esc cancels.
@@ -268,19 +268,19 @@ export function Composer({
           <button
             type="button"
             onClick={onCancelEdit}
-            className={`shrink-0 rounded-full border border-amber-900/30 px-2.5 py-0.5 hover:bg-amber-900/10 dark:border-amber-200/30 dark:hover:bg-amber-200/10 ${focusRing}`}
+            className={`shrink-0 rounded-full border border-warn/30 px-2.5 py-0.5 hover:bg-warn/10 ${focusRing}`}
           >
             Cancel
           </button>
         </div>
       )}
       {pause?.paused && (
-        <p role="status" className="mb-1.5 px-1 text-[11px] text-amber-800 dark:text-amber-300">
+        <p role="status" className="mb-1.5 px-1 text-[11px] text-warn">
           Paused — the model is still writing. The text appears when you resume.
         </p>
       )}
       {notes.length > 0 && (
-        <div role="alert" className="selectable mb-1.5 flex items-start justify-between gap-2 rounded-lg bg-rose-50 px-3 py-1 text-[11px] text-rose-800 dark:bg-rose-400/10 dark:text-rose-300">
+        <div role="alert" className="selectable mb-1.5 flex items-start justify-between gap-2 rounded-lg bg-danger-soft px-3 py-1 text-[11px] text-danger">
           <ul className="min-w-0 break-words">
             {notes.map((n, i) => (
               <li key={i}>{n}</li>
@@ -291,13 +291,14 @@ export function Composer({
             onClick={() => {
               setNotes([]);
             }}
-            className={`shrink-0 rounded-full px-2 py-0.5 hover:bg-rose-900/10 dark:hover:bg-rose-200/10 ${focusRing}`}
+            className={`shrink-0 rounded-full px-2 py-0.5 hover:bg-danger/10 ${focusRing}`}
           >
             Dismiss
           </button>
         </div>
       )}
-      <div className="flex flex-col gap-1.5 rounded-2xl border border-black/10 bg-white px-3 py-2 shadow-sm focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40 dark:border-white/10 dark:bg-neutral-800 dark:focus-within:border-accent">
+      {/* The V6 composer card: the message on top, its actions in a row below. */}
+      <div className="flex flex-col gap-1 rounded-card border border-line bg-surface px-2 pt-2 pb-1.5 shadow-card focus-within:border-control focus-within:ring-2 focus-within:ring-accent/40">
         {(hasFiles || hasImages) && (
           <ul aria-label="Attachments" className="flex flex-wrap items-center gap-1.5">
             {attached.images.map((image) => (
@@ -310,7 +311,7 @@ export function Composer({
                   onClick={() => {
                     setAttached((prev) => ({ ...prev, images: prev.images.filter((i) => i.id !== image.id) }));
                   }}
-                  className={`absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 ${focusRing}`}
+                  className={`absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-ink text-ink-fg ${focusRing}`}
                 >
                   <Close width={10} height={10} />
                 </button>
@@ -321,7 +322,7 @@ export function Composer({
                 <span className="max-w-[12rem] truncate" title={file.name}>
                   {file.name}
                 </span>
-                <span className="text-neutral-600 dark:text-neutral-400">{formatBytes(file.size)}</span>
+                <span className="text-muted">{formatBytes(file.size)}</span>
                 <button
                   type="button"
                   aria-label={`Remove file ${file.name}`}
@@ -329,7 +330,7 @@ export function Composer({
                   onClick={() => {
                     setAttached((prev) => ({ ...prev, files: prev.files.filter((f) => f.id !== file.id) }));
                   }}
-                  className={`grid size-4 place-items-center rounded-full hover:bg-black/10 dark:hover:bg-white/15 ${focusRing}`}
+                  className={`grid size-4 place-items-center rounded-full hover:bg-hover ${focusRing}`}
                 >
                   <Close width={10} height={10} />
                 </button>
@@ -337,7 +338,36 @@ export function Composer({
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-2">
+        <textarea
+          ref={area}
+          rows={1}
+          aria-label="Message"
+          value={text}
+          disabled={disabled}
+          placeholder={placeholder}
+          onChange={(e) => {
+            const value = e.target.value;
+            setState((prev) => ({ ...prev, text: value }));
+            onInput();
+          }}
+          onPaste={(e) => {
+            // Text wins: copying from some apps puts both text and a picture of it on the clipboard.
+            if (!pasteTakesFiles(e.clipboardData)) return;
+            e.preventDefault();
+            void addFiles(Array.from(e.clipboardData.files));
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey) return;
+            // WebKit reports the Enter that confirms an IME candidate with keyCode 229 after
+            // compositionend, when isComposing is already false.
+            // eslint-disable-next-line @typescript-eslint/no-deprecated -- only signal available
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            submit();
+          }}
+          className="selectable max-h-40 w-full resize-none bg-transparent px-2 py-0.5 text-[15px] leading-6 outline-none placeholder:text-subtle"
+        />
+        <div className="flex items-center gap-1.5">
           <input
             ref={picker}
             type="file"
@@ -357,37 +387,9 @@ export function Composer({
             disabled={disabled}
             onClick={() => picker.current?.click()}
           >
-            <Paperclip width={14} height={14} />
+            <Paperclip width={17} height={17} />
           </RoundButton>
-          <textarea
-            ref={area}
-            rows={1}
-            aria-label="Message"
-            value={text}
-            disabled={disabled}
-            placeholder={placeholder}
-            onChange={(e) => {
-              const value = e.target.value;
-              setState((prev) => ({ ...prev, text: value }));
-              onInput();
-            }}
-            onPaste={(e) => {
-              // Text wins: copying from some apps puts both text and a picture of it on the clipboard.
-              if (!pasteTakesFiles(e.clipboardData)) return;
-              e.preventDefault();
-              void addFiles(Array.from(e.clipboardData.files));
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey) return;
-              // WebKit reports the Enter that confirms an IME candidate with keyCode 229 after
-              // compositionend, when isComposing is already false.
-              // eslint-disable-next-line @typescript-eslint/no-deprecated -- only signal available
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              e.preventDefault();
-              submit();
-            }}
-            className="selectable max-h-40 flex-1 resize-none bg-transparent py-1 text-[13px] leading-relaxed outline-none placeholder:text-neutral-600 dark:placeholder:text-neutral-400"
-          />
+          <div className="flex-1" />
           {busy ? (
             <>
               {pause && (
@@ -401,30 +403,30 @@ export function Composer({
             </>
           ) : (
             <RoundButton label="Send (Enter)" onClick={submit} disabled={!canSend}>
-              <ArrowUp width={14} height={14} />
+              <ArrowUp width={17} height={17} />
             </RoundButton>
           )}
         </div>
       </div>
       <div className="selectable px-1 pt-1 text-[11px] leading-relaxed empty:hidden">
         {blockedByVision && (
-          <p role="alert" className="text-rose-700 dark:text-rose-400">
+          <p role="alert" className="text-danger">
             This model does not accept images. Remove the {attached.images.length === 1 ? "image" : "images"} or
             choose another model.
           </p>
         )}
         {hasImages && vision === null && (
-          <p role="status" className="text-amber-800 dark:text-amber-300">
+          <p role="status" className="text-warn">
             This model may not accept images.
           </p>
         )}
         {hasImages && imageWarning && (
-          <p role="status" className="text-amber-800 dark:text-amber-300">
+          <p role="status" className="text-warn">
             {imageWarning}
           </p>
         )}
         {needsText && !blockedByVision && (
-          <p role="status" className="text-neutral-600 dark:text-neutral-400">
+          <p role="status" className="text-muted">
             Add a message to send with the {attached.images.length === 1 ? "image" : "images"} (at most{" "}
             {MAX_IMAGES} per message).
           </p>
@@ -443,7 +445,7 @@ const Thumb = memo(function Thumb({ image }: { image: DraftImage }) {
       src={url}
       alt={image.name}
       title={image.name}
-      className="size-14 rounded-lg border border-black/10 object-cover dark:border-white/15"
+      className="size-14 rounded-lg border border-line object-cover"
     />
   );
 });
@@ -459,8 +461,8 @@ function RoundButton(props: {
   children: React.ReactNode;
 }) {
   const look = props.subtle
-    ? "border border-black/15 text-neutral-700 dark:border-white/20 dark:text-neutral-200"
-    : "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900";
+    ? "text-muted hover:bg-hover hover:text-fg"
+    : "bg-ink text-ink-fg hover:opacity-85";
   return (
     <button
       type="button"
@@ -469,7 +471,7 @@ function RoundButton(props: {
       onClick={props.onClick}
       disabled={props.disabled}
       {...(props.pressed !== undefined && { "aria-pressed": props.pressed })}
-      className={`mb-0.5 grid size-7 shrink-0 place-items-center rounded-full transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-25 ${look}`}
+      className={`grid size-8 shrink-0 place-items-center rounded-full transition-[opacity,background-color] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:opacity-25 ${look}`}
     >
       {props.children}
     </button>

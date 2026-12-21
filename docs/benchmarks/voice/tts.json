@@ -1,0 +1,108 @@
+{
+  "benchmark": "tts",
+  "command": [
+    "target/release/sky-voice-bench",
+    "tts",
+    "--models",
+    "/tmp/models/x",
+    "--threads",
+    "4",
+    "--out",
+    "/tmp/results/full/tts.json"
+  ],
+  "env": {
+    "build": "release",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "git_commit": "6fb691ca66206bae915c1f799a4ac9f726836475",
+    "gpu": "none detected (nvidia-smi not available); GPU numbers not measured",
+    "kernel": "6.18.44-fc-v3140",
+    "logical_cores": 4,
+    "os": "Linux (Ubuntu 24.04)",
+    "ram_total_mb": 16087,
+    "sherpa_onnx": "2.0.4 (CPU, ONNX Runtime, static)",
+    "threads_used": 4
+  },
+  "espeak_ng": "eSpeak NG text-to-speech: 1.51  Data at: /usr/lib/x86_64-linux-gnu/espeak-ng-data",
+  "note": "RTF = synthesis time / audio duration (lower is faster). WER is a round trip through a recognizer: a proxy for intelligibility, not for naturalness. Mean opinion scores were not measured.",
+  "results": [
+    {
+      "intelligibility_wer": 0.0426,
+      "intelligibility_wer_via": "sherpa-parakeet",
+      "load_ms": 1871,
+      "model_files": [
+        {
+          "file": "de_DE-thorsten-medium.onnx",
+          "sha256": "2d98b40baac55e4206f64114110a3474807e26440b80d465cd202af1e95be5e0"
+        }
+      ],
+      "rss_after_load_mb": 808,
+      "rss_before_load_mb": 807,
+      "rtf_mean": 0.058,
+      "run": {
+        "avg_cores_busy": 3.71,
+        "cpu_seconds": 8.0,
+        "end_rss_mb": 956,
+        "peak_rss_mb": 956,
+        "wall_seconds": 2.15
+      },
+      "sample_rate": 22050,
+      "sentences": 5,
+      "time_to_first_audio_ms_p50": 160.0,
+      "voice": "piper-de"
+    },
+    {
+      "intelligibility_wer": 0.0943,
+      "intelligibility_wer_via": "sherpa-parakeet",
+      "load_ms": 2313,
+      "model_files": [
+        {
+          "file": "en_US-amy-low.onnx",
+          "sha256": "8275b02c37c4ce6483b26a91704807e6de0c3f0bf8068e5d3b3598ab0da4253e"
+        }
+      ],
+      "rss_after_load_mb": 856,
+      "rss_before_load_mb": 856,
+      "rtf_mean": 0.043,
+      "run": {
+        "avg_cores_busy": 3.71,
+        "cpu_seconds": 8.22,
+        "end_rss_mb": 947,
+        "peak_rss_mb": 947,
+        "wall_seconds": 2.21
+      },
+      "sample_rate": 16000,
+      "sentences": 5,
+      "time_to_first_audio_ms_p50": 153.0,
+      "voice": "piper-en"
+    },
+    {
+      "intelligibility_wer": 0.0,
+      "intelligibility_wer_via": "sherpa-parakeet",
+      "load_ms": 6618,
+      "model_files": [
+        {
+          "file": "model.onnx",
+          "sha256": "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+        },
+        {
+          "file": "voices.bin",
+          "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+        }
+      ],
+      "rss_after_load_mb": 1221,
+      "rss_before_load_mb": 880,
+      "rtf_mean": 0.34,
+      "run": {
+        "avg_cores_busy": 3.66,
+        "cpu_seconds": 24.52,
+        "end_rss_mb": 1310,
+        "peak_rss_mb": 1310,
+        "wall_seconds": 6.7
+      },
+      "sample_rate": 24000,
+      "sentences": 5,
+      "time_to_first_audio_ms_p50": 892.0,
+      "voice": "kokoro"
+    }
+  ]
+}

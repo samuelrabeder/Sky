@@ -248,7 +248,7 @@ impl MemoryEngine {
     pub fn grant_folder(&self, path: &Path) -> Result<DocumentFolder> {
         self.require_documents()?;
         self.writable()?;
-        let canonical = std::fs::canonicalize(path)
+        let canonical = sky_permissions::paths::canonicalize(path)
             .map_err(|e| MemoryError::Invalid(format!("the folder cannot be opened: {e}")))?;
         if !canonical.is_dir() {
             return Err(MemoryError::Invalid("that is not a folder".into()));
@@ -423,7 +423,7 @@ impl MemoryEngine {
             .find(|f| f.id == folder_id)
             .ok_or_else(|| MemoryError::NotFound(format!("folder {folder_id}")))?;
         let root = PathBuf::from(&folder.path);
-        match std::fs::canonicalize(&root) {
+        match sky_permissions::paths::canonicalize(&root) {
             Ok(c) if c == root => {}
             Ok(_) => {
                 return Err(MemoryError::Invalid(

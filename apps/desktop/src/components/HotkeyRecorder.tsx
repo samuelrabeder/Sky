@@ -67,7 +67,7 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <kbd
           aria-label={`Current shortcut: ${formatShortcut(value, platform)}`}
-          className="rounded border border-black/10 px-1.5 py-0.5 font-sans text-[12px] dark:border-white/15"
+          className="rounded border border-line px-1.5 py-0.5 font-sans text-[12px]"
         >
           {formatShortcut(value, platform)}
         </kbd>
@@ -104,23 +104,23 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
           {saving ? "Saving…" : recording ? "Press keys…" : "Change shortcut"}
         </button>
       </div>
-      <p id={hintId} role="status" className="text-[11px] text-neutral-600 empty:hidden dark:text-neutral-400">
+      <p id={hintId} role="status" className="text-[11px] text-muted empty:hidden">
         {recording ? hint : null}
       </p>
       {status.kind === "unregistered" && !error && (
-        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+        <p className="text-[11px] text-warn">
           The system did not accept the saved shortcut ({formatShortcut(value, platform)}); another app may use it. No global
           shortcut is active until you pick another one.
         </p>
       )}
       {status.kind === "differs" && !error && (
-        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+        <p className="text-[11px] text-warn">
           The shortcut in use right now is {formatShortcut(status.active, platform)}, not the saved one. Save a shortcut
           again or restart Sky to apply the saved one.
         </p>
       )}
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error} The previous shortcut ({formatShortcut(value, platform)}) is still active.
         </p>
       )}

@@ -106,8 +106,8 @@ for (const scheme of ["light", "dark"] as const) {
     });
     expect(colours).toEqual(
       scheme === "dark"
-        ? { bg: "oklch(0.205 0 none)", fg: "oklch(0.97 0 none)" }
-        : { bg: "oklch(0.985 0 none)", fg: "oklch(0.205 0 none)" },
+        ? { bg: "rgb(23, 23, 23)", fg: "rgb(244, 244, 245)" }
+        : { bg: "rgb(255, 255, 255)", fg: "rgb(25, 25, 27)" },
     );
   });
 }
@@ -133,13 +133,13 @@ test('theme "light" wins over a dark OS, and "dark" over a light OS', async ({ p
       const shell = document.querySelector("#root > div");
       return shell ? getComputedStyle(shell).backgroundColor : "";
     });
-  expect(await bg()).toBe("oklch(0.985 0 none)");
+  expect(await bg()).toBe("rgb(255, 255, 255)");
 
   // Switching in Settings applies at once.
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("radio", { name: "Dark" }).check();
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-  expect(await bg()).toBe("oklch(0.205 0 none)");
+  expect(await bg()).toBe("rgb(23, 23, 23)");
 });
 
 for (const [width, zoom] of [
@@ -180,4 +180,30 @@ test("a Markdown table shows all four outer borders (nothing clipped by its scro
     return out;
   });
   expect(clipped).toEqual([]);
+});
+
+test("a wide window docks the chat list as a rail that collapses and comes back", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await openReady(page);
+  const rail = page.locator("aside#sky-history");
+  await expect(rail).toBeVisible();
+  // Docked, the rail is part of the page: no modal, no focus taken, the chat stays usable.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await composer(page).evaluate((el) => el.closest("[inert]") === null)).toBe(true);
+  await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveCount(0);
+  await expect(rail.getByRole("button", { name: "New chat" })).toBeVisible();
+  expect(await horizontalOverflow(page)).toEqual([]);
+
+  await rail.getByRole("button", { name: "Hide chats" }).click();
+  await expect(rail).toHaveCount(0);
+  const chats = page.getByRole("button", { name: "Chats", exact: true });
+  await expect(chats).toBeFocused();
+  await chats.click();
+  await expect(page.locator("aside#sky-history")).toBeVisible();
+
+  // Narrowing the window turns it back into the slide-over (closed until asked for).
+  await page.setViewportSize({ width: 420, height: 560 });
+  await expect(page.locator("aside#sky-history")).toHaveCount(0);
+  await page.getByRole("button", { name: "Chats", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Chats" })).toBeVisible();
 });

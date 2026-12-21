@@ -1,15 +1,15 @@
 # Design system
 
-Status: **implemented as tokens and primitives, not yet adopted by the app.** The app still uses the Tailwind palette in `apps/desktop/src/styles.css`. The new system lives in `apps/desktop/src/ui/` and is verified in the [UI lab](UI_COMPONENTS.md#ui-lab). Adoption path: [UX_IMPROVEMENTS.md](../qa/UX_IMPROVEMENTS.md#adoption).
+Status: **adopted by the app (Sky v6, V6-1).** `apps/desktop/src/styles.css` imports the tokens; components use token classes only. Primitives live in `apps/desktop/src/ui/` and are verified in the [UI lab](UI_COMPONENTS.md#ui-lab).
 
 ## Identity
 
 Sky is a quiet tool that sits in a corner of the screen. The identity follows from that:
 
 - **Ink, not colour.** The primary action is ink on paper (near-black on light, near-white on dark). The one accent, a deep sky blue, is reserved for focus, selection, progress and links, so it keeps its meaning.
-- **Hairlines, not cards.** Structure comes from 1 px lines, spacing and type weight. Surfaces are flat. Only floating layers (menus, dialogs, tooltips) have a shadow.
+- **Hairlines, not cards.** Structure comes from 1 px lines, spacing and type weight. Surfaces are flat. Only floating layers (menus, dialogs, tooltips) and the composer card have a shadow.
 - **System type.** The platform UI font; no web font to load or to look foreign next to native windows.
-- **No gradients, no glass.** The only gradient is the skeleton shimmer, and it stops under reduced motion.
+- **No gradients, no glass in the window.** The only gradients are the skeleton shimmer (it stops under reduced motion) and, from V6-3, the blue glass Dot in its own window.
 - **Remote is always visible.** Anything that sends data off the machine carries an amber **Cloud** mark. Amber is used for nothing else but warnings.
 
 Design research notes (what was learned from which kind of product, without copying) are in [UX_IMPROVEMENTS.md](../qa/UX_IMPROVEMENTS.md#research-notes). No reference product's assets, colours or layouts are used.
@@ -20,17 +20,20 @@ Source: [`src/ui/tokens.css`](../../apps/desktop/src/ui/tokens.css). Tailwind cl
 
 | Role | Light | Dark | Use |
 |---|---|---|---|
-| canvas [`bg-canvas`] | `#f6f7f9` | `#0e1116` | window background |
-| surface [`bg-surface`] | `#ffffff` | `#151a21` | inputs, menus, dialogs |
-| sunken [`bg-sunken`] | `#edeff3` | `#0a0d11` | hover, selected row, code wells |
-| fg [`text-fg`] | `#12161c` | `#eceff4` | body text |
-| muted [`text-muted`] | `#566070` | `#a2abb9` | secondary text |
-| subtle [`text-subtle`] | `#667082` | `#8791a1` | placeholders, hints (still 4.5:1) |
-| line [`border-line`] | `#e1e4ea` | `#262d38` | decorative separators |
-| control [`border-control`] | `#858d9c` | `#6f7989` | outlines of inputs and buttons (3:1) |
-| ink / ink-fg | `#12161c` / `#ffffff` | `#eceff4` / `#0e1116` | primary button, user bubble |
-| accent / accent-fg / accent-soft | `#0b6e8f` / `#fff` / `#e0f2f8` | `#5bc0e0` / `#04202a` / `#12303b` | focus, selection, progress |
+| canvas [`bg-canvas`] | `#ffffff` | `#171717` | window background |
+| rail [`bg-rail`] | `#f7f7f7` | `#101010` | docked chat list, slide-over |
+| surface [`bg-surface`] | `#ffffff` | `#212121` | composer card, inputs, menus |
+| sunken [`bg-sunken`] | `#f1f3f6` | `#2a2c2f` | user message, code wells, chips |
+| hover [`bg-hover`] | `rgb(21 37 77 / 5%)` | `rgb(255 255 255 / 5.5%)` | hover and pressed states |
+| fg [`text-fg`] | `#19191b` | `#f4f4f5` | body text |
+| muted [`text-muted`] | `#69696f` | `#afafb3` | secondary text |
+| subtle [`text-subtle`] | `#6b6f78` | `#9a9ca3` | placeholders, hints (still 4.5:1) |
+| line [`border-line`] | `#e2e2e5` | `#363638` | decorative separators |
+| control [`border-control`] | `#8a8a90` | `#75757b` | outlines of inputs and buttons (3:1) |
+| ink / ink-fg | `#111318` / `#ffffff` | `#f5f6f7` / `#121318` | primary button (Send, Stop) |
+| accent / accent-fg / accent-soft | `#136cda` / `#fff` / `#edf4fe` | `#75bbff` / `#08243f` / `#172b40` | focus, selection, progress, the Sky dot |
 | danger, warn, ok (+ `-soft`) | `#b42318`, `#8a5a00`, `#067647` | `#ff8a80`, `#f2c05c`, `#5fd3a1` | status text and tinted backgrounds |
+| scrim | `rgb(18 25 40 / 33%)` | `rgb(0 0 0 / 55%)` | behind modal overlays |
 
 Every text pair is checked for WCAG AA contrast (4.5:1) and every outline for 3:1 by `src/ui/tokens.test.ts` in both themes; the test also asserts that the explicit `.dark` block and the OS-dark media block stay identical. That test already caught a failing value (`subtle`, 4.45:1) while writing this system.
 
@@ -56,7 +59,7 @@ Weights: 400 body, 500 labels and buttons, 600 titles. Numbers that change (tok/
 
 ## Spacing and shape
 
-4 px grid (Tailwind spacing). Radii: 6 (chips, kbd), 8 (buttons, fields, menu items), 12 (cards, dialogs), 16 (composer), full (dots, switches). Window padding 12 px, rows 8–12 px, section gap 16 px.
+4 px grid (Tailwind spacing). Radii: 6 (chips, kbd), 8 (buttons, fields, menu items), 12 (cards), 22 (user message), 24 (dialogs, `rounded-dialog`), 29 (composer card, `rounded-card`), full (round buttons, dots, switches). Window padding 12 px, rows 8–12 px, section gap 16 px.
 
 ## Motion
 

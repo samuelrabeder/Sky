@@ -4,12 +4,12 @@ export function ComposerNotices({ contextNote, sendError }: { contextNote: strin
   return (
     <div className="selectable shrink-0 px-4 pb-2 text-[11px] leading-relaxed">
       {sendError && (
-        <p role="alert" className="break-words text-rose-700 dark:text-rose-400">
+        <p role="alert" className="break-words text-danger">
           {sendError}
         </p>
       )}
       {contextNote && (
-        <p role="status" className="break-words text-amber-800 dark:text-amber-300">
+        <p role="status" className="break-words text-warn">
           {contextNote}
         </p>
       )}
@@ -18,7 +18,7 @@ export function ComposerNotices({ contextNote, sendError }: { contextNote: strin
 }
 
 const bannerButton =
-  "rounded-full border border-black/15 px-2.5 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:hover:bg-white/10";
+  "rounded-full border border-control px-2.5 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
 
 /**
  * "This chat was held with X (host). Continue there?" above the composer (H1/H2): shown when a
@@ -40,7 +40,7 @@ export function HeldBanner({
   return (
     <div
       role="status"
-      className="selectable mx-4 mb-2 flex shrink-0 flex-col gap-1.5 rounded-lg border border-amber-700/25 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-300/25 dark:bg-amber-500/10 dark:text-amber-200"
+      className="selectable mx-4 mb-2 flex shrink-0 flex-col gap-1.5 rounded-lg border border-warn/25 bg-warn-soft px-3 py-2 text-[11px] text-warn"
     >
       <p className="break-words">{text}</p>
       <div className="flex flex-wrap gap-1.5">

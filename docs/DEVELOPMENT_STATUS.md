@@ -144,6 +144,30 @@ Scope: feature-module registration split ([ADR 0011](adr/0011-feature-modules-an
 - Gates after the merge: cargo test 940 passed, 0 failed, 2 ignored; clippy `-D warnings` and fmt clean; cargo audit 0 vulnerabilities (7 allowed warnings). The frontend is unchanged by this merge (no app files touched); Vitest, Playwright and the release build were not re-run for it. Not wired into the app yet: memory commands, UI, real embedding model.
 - CI: not run (GitHub Actions blocked by account billing since 2026-12-19).
 
+### V6-1: Sky v6 look and V4 layout (2026-12-20)
+
+Scope (MASTER_PLAN §0 V6-1): visual layer only, every chapter 07 behaviour kept; no CSP, capability or Rust change.
+
+- Tokens (`src/ui/tokens.css`) switched to the V6 palette; new tokens `rail`, `hover`, `scrim`, `shadow-card`, radii `dialog` (24) and `card` (29). `tokens.test.ts` checks WCAG AA for every text pair in both themes (72 checks, all pass; accent on accent-soft is the tightest at 4.53:1).
+- The app imports the tokens; 283 hard-coded palette classes with `dark:` pairs were mapped to tokens by a one-off codemod, the rest by hand. No `dark:` variants remain in `App.tsx` or `components/`.
+- Layout: docked chat rail at ≥ 761 px (`hooks/useMediaQuery.ts`, `HistoryPanel docked`: no focus trap, no scrim, Esc only closes an open row action), slide-over below; centred 720 px column; composer card; Settings as a modal overlay (chat and title bar inert behind it, focus returns to the composer).
+- Deviations from the reference: title bar 56 px instead of 66 px (the default window is 560 px high); settings sections stay horizontal tabs; the blue Dot is not in the main window (V6-3 puts it in its own window).
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit`, ESLint (`src`, `e2e`) | clean |
+| Vitest | 772 passed |
+| Playwright (app + lab + smoke, Chromium) | 243 passed, 6 skipped (opt-in screenshot and live suites) |
+| Screenshots (light/dark, 420×560 and 1280×800) | refreshed in `docs/assets/qa/` (`app-wide-*` new) |
+| Frontend build (`vite build`) | OK |
+| Release build `sky-desktop` (`cargo build --release`) | OK (3 min 26 s) |
+| Rust tests, clippy, audit | not re-run: no Rust file changed since the PR #10 merge run (1038 passed) |
+| WebKitGTK practical test | not run for this step (Chromium only); planned with V6-3 |
+
+### PR #18 merge (2026-12-21)
+
+PR #18 (public export flow, split secret fixtures, per-thread task pool, `sky-bench latency`) merged into `integration/v1` on top of V6-1 without conflicts. Checks: `cargo fmt --check` clean; `cargo +1.100 clippy -p sky-desktop -p sky-providers -p sky-bench --all-targets -D warnings` clean; `cargo test` for those crates all passed (sky-desktop 202 passed, 1 ignored); `split_secrets.py --check` over all tracked `.rs` files lists nothing; `cargo audit`: 0 vulnerabilities, 7 allowed warnings. CI: not run (Actions billing block).
+
 ## Untested platforms and features
 
 Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runtime, keyring and autostart on Windows/macOS, autostart at a real login, real model downloads, real hosted APIs, LM Studio, installers (none exist).

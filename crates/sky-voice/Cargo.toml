@@ -1,0 +1,41 @@
+[package]
+name = "sky-voice"
+description = "Local, modular voice engine for Sky: capture, VAD, STT, TTS, barge-in conversation logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+# Real audio devices (cpal). Needs ALSA headers on Linux.
+audio-io = ["dep:cpal"]
+# sherpa-onnx backend: Silero VAD, Whisper, Parakeet, Piper, Kokoro.
+sherpa = ["dep:sherpa-onnx"]
+# whisper.cpp backend (MIT), compiled from source with CMake.
+whispercpp = ["dep:whisper-rs"]
+# Benchmark helpers (process RSS / CPU sampling).
+bench = ["dep:sysinfo"]
+
+[dependencies]
+nnnoiseless = { version = "0.5", default-features = false }
+rubato = "0.16"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+aec-rs = "1.0"
+cpal = { version = "0.15", optional = true }
+sha2 = "0.10"
+sysinfo = { version = "0.36", default-features = false, features = ["system"], optional = true }
+sherpa-onnx = { version = "2.0.4", optional = true }
+whisper-rs = { version = "0.16", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "sky-voice-bench"
+path = "src/bin/sky-voice-bench.rs"
+required-features = ["sherpa", "bench"]

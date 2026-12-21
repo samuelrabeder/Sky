@@ -78,20 +78,20 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 text-center">
-      <p className="text-[15px] font-semibold tracking-tight">{title}</p>
+    <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-8 pb-[5vh] text-center">
+      <p className="text-[clamp(22px,3.2vw,32px)] leading-tight font-semibold tracking-[-0.04em]">{title}</p>
       {body && (
-        <p className="selectable text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-400">
+        <p className="selectable text-[13px] leading-relaxed text-muted">
           {body}
         </p>
       )}
       {detail && (
-        <p className="selectable max-w-full text-[11px] leading-relaxed break-words text-neutral-600 dark:text-neutral-400">
+        <p className="selectable max-w-full text-[11px] leading-relaxed break-words text-muted">
           {detail}
         </p>
       )}
       {warnings.length > 0 && (
-        <ul className="selectable mt-1 flex max-w-full flex-col gap-1 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+        <ul className="selectable mt-1 flex max-w-full flex-col gap-1 text-[11px] leading-relaxed text-warn">
           {warnings.map((w) => (
             <li key={w} className="break-words">
               {w}
@@ -103,7 +103,7 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
         <button
           type="button"
           onClick={onOpenSettings}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-[12px] hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/15 dark:hover:bg-white/10"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
           Open Settings
         </button>
@@ -112,7 +112,7 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
         <button
           type="button"
           onClick={onRetry}
-          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-[12px] hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/15 dark:hover:bg-white/10"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
           <Refresh width={12} height={12} /> Retry
         </button>
@@ -123,7 +123,7 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="rounded border border-black/10 px-1 font-sans text-[11px] dark:border-white/15">
+    <kbd className="rounded border border-line px-1 font-sans text-[11px]">
       {children}
     </kbd>
   );

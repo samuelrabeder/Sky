@@ -90,6 +90,13 @@ export const History = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+/** The side rail: a window with its left column marked. */
+export const Sidebar = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} strokeWidth={1.75} {...p} aria-hidden="true">
+    <path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16" />
+  </svg>
+);
+
 export const MoreHorizontal = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p} aria-hidden="true">
     <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3} />

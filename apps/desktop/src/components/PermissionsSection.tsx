@@ -18,15 +18,15 @@ import {
 import { stopState } from "../lib/stopState";
 
 const small =
-  "rounded-md px-2 py-0.5 text-[11px] font-medium bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50";
+  "rounded-md px-2 py-0.5 text-[11px] font-medium bg-sunken hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50";
 const select =
-  "rounded-md border border-black/10 bg-white px-1.5 py-0.5 text-[11px] dark:border-white/15 dark:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
+  "rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
 
 const RISK_CLASS: Record<string, string> = {
-  low: "text-neutral-500",
-  medium: "text-neutral-600 dark:text-neutral-300",
-  high: "text-amber-700 dark:text-amber-300",
-  critical: "text-red-700 dark:text-red-300",
+  low: "text-muted",
+  medium: "text-muted",
+  high: "text-warn",
+  critical: "text-danger",
 };
 
 export function PermissionsSection() {
@@ -64,11 +64,11 @@ export function PermissionsSection() {
   };
 
   if (!isTauri()) {
-    return <p className="text-[12px] text-neutral-500">Permissions are only available in the desktop app.</p>;
+    return <p className="text-[12px] text-muted">Permissions are only available in the desktop app.</p>;
   }
   if (!overview) {
     return error ? (
-      <p role="alert" className="text-[12px] text-red-700 dark:text-red-300">
+      <p role="alert" className="text-[12px] text-danger">
         {error}
       </p>
     ) : null;
@@ -90,7 +90,7 @@ export function PermissionsSection() {
         <h2 id="perm-stop" className="font-semibold">
           Emergency stop
         </h2>
-        <p className="text-neutral-500">
+        <p className="text-muted">
           Stops running chats and downloads and refuses every action that needs permission until you resume. Also in the
           tray menu.
         </p>
@@ -104,7 +104,7 @@ export function PermissionsSection() {
               type="button"
               disabled={busy}
               onClick={() => void run(permissionsApi.emergencyStop)}
-              className="rounded-md bg-red-600 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:opacity-50"
+              className="rounded-md bg-danger px-2.5 py-1 text-[12px] font-medium text-surface hover:opacity-85 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-50"
             >
               Emergency stop
             </button>
@@ -116,11 +116,11 @@ export function PermissionsSection() {
         <h2 id="perm-defaults" className="font-semibold">
           What Sky may do
         </h2>
-        <p className="text-neutral-500">
+        <p className="text-muted">
           Sky asks before each of these by default. When it asks you can allow once, for this session or always, or
           deny. Critical actions are confirmed every time.
         </p>
-        <ul className="flex flex-col divide-y divide-black/5 dark:divide-white/10">
+        <ul className="flex flex-col divide-y divide-line">
           {overview.capabilities.map((c) => {
             const current = defaultMode(overview.policies, c.id);
             const id = `perm-default-${c.id}`;
@@ -130,7 +130,7 @@ export function PermissionsSection() {
                   <label htmlFor={id} className="font-medium">
                     {capabilityLabel(c.id)}
                   </label>
-                  <p className="text-[11px] text-neutral-500">
+                  <p className="text-[11px] text-muted">
                     {capabilityDescription(c.id)} <span className={RISK_CLASS[c.risk]}>{RISK_LABEL[c.risk]}</span>
                   </p>
                 </div>
@@ -157,7 +157,7 @@ export function PermissionsSection() {
           Specific permissions
         </h2>
         {groups.length === 0 ? (
-          <p className="text-neutral-500">
+          <p className="text-muted">
             None yet. Answers you give with "for this session" or "always" appear here.
           </p>
         ) : (
@@ -214,7 +214,7 @@ export function PermissionsSection() {
         <h2 id="perm-audit" className="font-semibold">
           Recent decisions
         </h2>
-        <p className="text-neutral-500">
+        <p className="text-muted">
           Stored on this device only: what was asked, for which app, file or server, and the outcome. Never the content.
         </p>
         <div className="flex gap-1.5">
@@ -234,11 +234,11 @@ export function PermissionsSection() {
             Clear
           </button>
         </div>
-        {audit && audit.length === 0 && <p className="text-neutral-500">No decisions recorded.</p>}
+        {audit && audit.length === 0 && <p className="text-muted">No decisions recorded.</p>}
         {audit && audit.length > 0 && (
           <ul className="selectable flex flex-col gap-0.5 text-[11px]">
             {audit.map((e, i) => (
-              <li key={`${e.atMs}-${i}`} className={e.allowed ? "" : "text-red-700 dark:text-red-300"}>
+              <li key={`${e.atMs}-${i}`} className={e.allowed ? "" : "text-danger"}>
                 {new Date(e.atMs).toLocaleString()} · {capabilityLabel(e.capability)} · {describeScope(e.scope)} ·{" "}
                 {reasonLabel(e.reason)}
                 {e.tainted ? " · influenced by untrusted content" : ""}
@@ -249,7 +249,7 @@ export function PermissionsSection() {
       </section>
 
       {error && (
-        <p role="alert" className="text-[12px] text-red-700 dark:text-red-300">
+        <p role="alert" className="text-[12px] text-danger">
           {error}
         </p>
       )}

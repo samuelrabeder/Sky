@@ -48,7 +48,7 @@ const ALLOWED = [
   "span", "svg", "path", "line", ...MATHML_TAGS,
 ];
 
-const muted = "text-neutral-600 dark:text-neutral-400";
+const muted = "text-muted";
 
 function asNode(node: unknown): HastNode | undefined {
   return node as HastNode | undefined;
@@ -137,7 +137,7 @@ const components = {
   },
   code({ children }) {
     return (
-      <code className="rounded bg-black/5 px-1 py-0.5 font-mono text-[12px] break-words dark:bg-white/10">
+      <code className="rounded bg-sunken px-1 py-0.5 font-mono text-[12px] break-words">
         {children}
       </code>
     );
@@ -151,9 +151,9 @@ const components = {
   ),
   li: ({ children }) => <li className="my-0.5">{children}</li>,
   blockquote: ({ children }) => (
-    <blockquote className="my-2 border-l-2 border-black/15 pl-3 dark:border-white/20">{children}</blockquote>
+    <blockquote className="my-2 border-l-2 border-control pl-3">{children}</blockquote>
   ),
-  hr: () => <hr className="my-3 border-black/10 dark:border-white/15" />,
+  hr: () => <hr className="my-3 border-line" />,
   h1: heading(1, "text-[16px]"),
   h2: heading(2, "text-[15px]"),
   h3: heading(3, "text-[14px]"),
@@ -172,12 +172,12 @@ const components = {
     </div>
   ),
   th: ({ children, ...props }) => (
-    <th className={`border border-black/10 px-2 py-1 font-semibold dark:border-white/15 ${alignClass(props)}`}>
+    <th className={`border border-line px-2 py-1 font-semibold ${alignClass(props)}`}>
       {children}
     </th>
   ),
   td: ({ children, ...props }) => (
-    <td className={`border border-black/10 px-2 py-1 dark:border-white/15 ${alignClass(props)}`}>{children}</td>
+    <td className={`border border-line px-2 py-1 ${alignClass(props)}`}>{children}</td>
   ),
   input({ type, checked }) {
     if (type !== "checkbox") return null;
@@ -218,8 +218,8 @@ function CodeBlock({ language, code, tokens }: { language: string | null; code: 
   const [saved, setSaved] = useState<SaveStatus | null>(null);
   const streaming = useContext(StreamingContext);
   return (
-    <div className="my-2 overflow-hidden rounded-lg border border-black/10 dark:border-white/15">
-      <div className="flex items-center justify-between bg-black/5 px-2 py-0.5 dark:bg-white/10">
+    <div className="my-2 overflow-hidden rounded-lg border border-line">
+      <div className="flex items-center justify-between bg-sunken px-2 py-0.5">
         <span className={`text-[11px] ${muted}`}>{name}</span>
         <span className="flex items-center gap-0.5">
           <CopyButton text={code} label={language ? `Copy ${language} code` : "Copy code"} />
@@ -227,10 +227,10 @@ function CodeBlock({ language, code, tokens }: { language: string | null; code: 
         </span>
       </div>
       <div role="status" aria-live="polite" className="selectable px-2 text-[11px] break-all empty:hidden">
-        {saved?.kind === "saved" && <span className="text-emerald-800 dark:text-emerald-300">Saved to {saved.path}</span>}
+        {saved?.kind === "saved" && <span className="text-ok">Saved to {saved.path}</span>}
       </div>
       {saved?.kind === "error" && (
-        <p role="alert" className="selectable px-2 text-[11px] break-words text-rose-700 dark:text-rose-400">
+        <p role="alert" className="selectable px-2 text-[11px] break-words text-danger">
           {saved.message}
         </p>
       )}

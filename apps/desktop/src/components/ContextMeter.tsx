@@ -1,14 +1,14 @@
 import { contextMeter, type MeterLevel } from "../lib/usage";
 
 const TEXT: Record<MeterLevel, string> = {
-  ok: "text-neutral-600 dark:text-neutral-400",
-  warn: "text-amber-800 dark:text-amber-300",
-  danger: "text-rose-700 dark:text-rose-400",
+  ok: "text-muted",
+  warn: "text-warn",
+  danger: "text-danger",
 };
 const BAR: Record<MeterLevel, string> = {
-  ok: "bg-neutral-500 dark:bg-neutral-400",
-  warn: "bg-amber-600 dark:bg-amber-400",
-  danger: "bg-rose-600 dark:bg-rose-400",
+  ok: "bg-muted",
+  warn: "bg-warn",
+  danger: "bg-danger",
 };
 
 /**
@@ -19,7 +19,7 @@ export function ContextMeter({ estimate, contextWindow }: { estimate: number; co
   const meter = contextMeter(estimate, contextWindow);
   const percent = meter.ratio === null ? null : Math.round(meter.ratio * 100);
   return (
-    <div className="flex items-center gap-2 px-1 pb-1 text-[11px]">
+    <div className="flex min-w-0 items-center gap-2 px-2 pb-1 text-[11px] whitespace-nowrap">
       <span
         {...(percent !== null && {
           role: "meter",
@@ -29,13 +29,13 @@ export function ContextMeter({ estimate, contextWindow }: { estimate: number; co
           "aria-valuenow": percent,
           "aria-valuetext": `Context ${meter.label} tokens, about ${percent} percent of the window (estimate)`,
         })}
-        className="inline-flex items-center gap-2"
+        className="inline-flex min-w-0 items-center gap-2"
       >
-        <span className={`tabular-nums ${TEXT[meter.level]}`} title="Estimated tokens of the next request / context window of the model">
+        <span className={`truncate tabular-nums ${TEXT[meter.level]}`} title="Estimated tokens of the next request / context window of the model">
           Context {meter.label}
         </span>
         {percent !== null && (
-          <span aria-hidden="true" className="h-1 w-16 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+          <span aria-hidden="true" className="h-1 w-16 min-w-4 shrink overflow-hidden rounded-full bg-sunken">
             <span className={`block h-full ${BAR[meter.level]}`} style={{ width: `${percent}%` }} />
           </span>
         )}

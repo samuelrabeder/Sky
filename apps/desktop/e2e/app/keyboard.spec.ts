@@ -67,8 +67,9 @@ test("Tab moves through the title bar, the reply actions and the composer in ord
     "button:Edit last message",
     "button:Copy reply",
     "button:Regenerate reply",
-    "button:Attach files",
+    // The V6 composer card: the message first, its actions in the row below.
     "textarea:Message",
+    "button:Attach files",
     "button:Send (Enter)",
   ]);
 });
@@ -103,7 +104,9 @@ test("after Stop the keyboard focus stays in the composer area", async ({ page }
   await expect(replies(page).last()).toContainText("Partial");
   // A keyboard user reaches Stop with Tab from the composer and presses Enter.
   await composer(page).focus();
-  // Pause (chapter 07 part 2) sits between the composer and Stop.
+  // Attach, then Pause (chapter 07 part 2) sit between the message and Stop.
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("button:Attach files");
   await page.keyboard.press("Tab");
   expect(await focused(page)).toBe("button:Pause showing the reply");
   await page.keyboard.press("Tab");
@@ -118,7 +121,9 @@ test("after Stop with text in the composer, focus returns to the composer", asyn
   await openReady(page, { chat: hanging(["Partial"]) });
   await send(page, "Hi");
   await composer(page).fill("next question");
-  // Pause (chapter 07 part 2) sits between the composer and Stop.
+  // Attach, then Pause (chapter 07 part 2) sit between the message and Stop.
+  await page.keyboard.press("Tab");
+  expect(await focused(page)).toBe("button:Attach files");
   await page.keyboard.press("Tab");
   expect(await focused(page)).toBe("button:Pause showing the reply");
   await page.keyboard.press("Tab");
@@ -162,11 +167,13 @@ test("Settings opens and closes with the keyboard; Esc closes it without hiding"
   await expect(composer(page)).toBeFocused();
   expect(await callsOf(page, "plugin:window|hide")).toHaveLength(0);
 
-  // The gear also toggles it closed.
+  // Settings are a modal overlay (V6): the chat behind is inert, its own button closes them.
   await gear.click();
-  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-  await gear.click();
-  await expect(composer(page)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  expect(await gear.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
+  await page.getByRole("button", { name: "Back to chat" }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+  await expect(composer(page)).toBeFocused();
 });
 
 test("the model picker opens, selects and closes with the keyboard", async ({ page }) => {

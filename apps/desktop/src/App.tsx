@@ -105,6 +105,7 @@ import type {
   SettingsPatch,
 } from "./lib/types";
 import { usePull } from "./hooks/usePull";
+import { useMediaQuery, WIDE_WINDOW } from "./hooks/useMediaQuery";
 import { TitleBar } from "./components/TitleBar";
 import { MessageList } from "./components/MessageList";
 import { Composer, type Outgoing } from "./components/Composer";
@@ -221,6 +222,12 @@ export default function App() {
   const [systemPromptDraft, setSystemPromptDraft] = useState<string | null>(null);
   // Chat history (chapter 07 part 3).
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Sky v6 layout: a wide window keeps the chat list docked as a side rail (collapsible); a narrow
+  // one opens it as the modal slide-over (`historyOpen`).
+  const wide = useMediaQuery(WIDE_WINDOW);
+  const [railOpen, setRailOpen] = useState(true);
+  const docked = wide && railOpen;
+  const slideOver = historyOpen && !wide;
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   // The store refuses writes as a whole: new chats are kept in memory only.
@@ -710,6 +717,8 @@ export default function App() {
 
   const closeSettings = useCallback(() => {
     setView("chat");
+    // Settings are an overlay over the chat: the composer takes the keyboard back when usable.
+    setFocusNonce((n) => n + 1);
   }, []);
 
   const cancelEdit = useCallback(() => {
@@ -730,13 +739,25 @@ export default function App() {
   }, [historyFocusNonce]);
 
   const toggleHistory = useCallback(() => {
+    if (wide) {
+      // Only the collapsed rail has a Chats button in the title bar: it docks the rail again.
+      loadConversations();
+      setRailOpen(true);
+      return;
+    }
     if (historyOpen) {
       closeHistory();
       return;
     }
     loadConversations();
     setHistoryOpen(true);
-  }, [historyOpen, closeHistory, loadConversations]);
+  }, [wide, historyOpen, closeHistory, loadConversations]);
+
+  /** Collapses the docked rail; focus moves to the Chats button that takes its place. */
+  const collapseRail = useCallback(() => {
+    setRailOpen(false);
+    setHistoryFocusNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -746,14 +767,14 @@ export default function App() {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       // Settings and the history are views of this window: Esc leaves them before it hides it.
-      if (historyOpen) closeHistory();
-      else if (view === "settings") closeSettings();
+      if (view === "settings") closeSettings();
+      else if (slideOver) closeHistory();
       else if (editing) cancelEdit();
       else hide();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [hide, view, closeSettings, editing, cancelEdit, historyOpen, closeHistory]);
+  }, [hide, view, closeSettings, editing, cancelEdit, slideOver, closeHistory]);
 
   /**
    * Asks the chat's provider for a short title after its first completed reply (in the background;
@@ -1465,7 +1486,7 @@ export default function App() {
       ? `Images are sent to ${endpointHost(provider.endpoint) ?? provider.name} as they are (they are not redacted).`
       : null;
 
-  // Back from Settings: the composer focuses itself when usable; otherwise focus the gear.
+  // Back from Settings: the composer takes focus when usable (closeSettings); otherwise the gear.
   const previousView = useRef(view);
   useEffect(() => {
     if (previousView.current === "settings" && view === "chat" && !ready) settingsButton.current?.focus();
@@ -1528,137 +1549,153 @@ export default function App() {
         ? unsavedNotice(storeError)
         : null;
 
+  const historyPanel = (docked || slideOver) && (
+    <HistoryPanel
+      // Docked and slide-over are different widgets (focus, Escape): switching remounts it.
+      key={docked ? "rail" : "slide-over"}
+      docked={docked}
+      conversations={conversations}
+      listError={listError}
+      storeError={storeError}
+      currentConversationId={current.conversationId}
+      streaming={streamingIds}
+      memoryChats={memoryChats}
+      onClose={docked ? collapseRail : closeHistory}
+      onOpen={openConversation}
+      onOpenSession={openSession}
+      onDiscardSession={discardSession}
+      onNewChat={startFromHistory}
+      onRename={renameConversation}
+      onPin={pinConversation}
+      onDelete={deleteConversation}
+      onDeleteAll={deleteAllConversations}
+      onExport={exportConversation}
+      onSearch={searchConversations}
+      onRetry={loadConversations}
+    />
+  );
+
   return (
-    <div className="relative flex h-full flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
-      <PermissionGate />
-      {/* The title bar is inert while the history panel (a modal slide-over) is open. */}
-      <div className="contents" inert={historyOpen && view === "chat"}>
-        <TitleBar
-          providers={providers}
-          providerId={providerId}
-          status={status}
-          models={models}
-          model={model}
-          onProviderChange={selectProvider}
-          onModelChange={selectModel}
-          onNewChat={newChat}
-          onHide={hide}
-          onToggleSettings={() => {
-            if (view === "settings") setView("chat");
-            else openSettings("general");
-          }}
-          settingsOpen={view === "settings"}
-          settingsButton={settingsButton}
-          busy={busy}
-          turnCount={turns.length}
-          onToggleHistory={toggleHistory}
-          historyOpen={historyOpen}
-          historyButton={historyButton}
-          backgroundActivity={backgroundActivity}
-        />
-      </div>
-      {view === "settings" ? (
-        <SettingsPanel
-          providers={providers}
-          providerId={providerId}
-          settings={settings}
-          settingsError={settingsError}
-          info={info}
-          initialSection={settingsSection}
-          pull={pull}
-          systemPromptDraft={systemPromptDraft}
-          onSystemPromptDraft={setSystemPromptDraft}
-          onSaveSettings={saveSettings}
-          onResetSettings={resetSettings}
-          onChanged={refresh}
-          onRemoved={(id) => selection.forget(id)}
-          onClose={closeSettings}
-        />
-      ) : (
-        <>
-          {/* The chat is inert while the history panel (a modal slide-over) is open. */}
-          <div className="flex min-h-0 flex-1 flex-col" inert={historyOpen}>
-            {(current.temporary || saveNotice) && (
-              <div
-                role="status"
-                className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-black/5 px-4 py-1.5 text-[11px] dark:border-white/10"
-              >
-                {current.temporary && (
-                  <span className="rounded-full border border-black/15 px-2 py-0.5 font-medium dark:border-white/20">
-                    Temporary — not saved
-                  </span>
-                )}
-                {saveNotice && <span className="break-words text-amber-800 dark:text-amber-300">{saveNotice}</span>}
-              </div>
-            )}
-            {current.loading ? (
-              <div role="status" className="flex flex-1 items-center justify-center text-[12px] text-neutral-600 dark:text-neutral-400">
-                Opening chat…
-              </div>
-            ) : current.loadError !== null ? (
-              <div role="alert" className="selectable flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px]">
-                <p className="break-words text-rose-700 dark:text-rose-400">This chat could not be opened: {current.loadError}</p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {current.conversationId !== null && (
-                    <button
-                      type="button"
-                      onClick={retryOpen}
-                      className="rounded-full border border-black/15 px-3 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:hover:bg-white/10"
-                    >
-                      Try again
-                    </button>
-                  )}
+    <div className="relative flex h-full bg-canvas text-fg">
+      {docked && (
+        <div className="contents" inert={view === "settings"}>
+          {historyPanel}
+        </div>
+      )}
+      {/* Not positioned: the slide-over and permission prompts cover the whole window. */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PermissionGate />
+        {/* The title bar and chat are inert under the slide-over and the Settings overlay (modal). */}
+        <div className="contents" inert={slideOver || view === "settings"}>
+          <TitleBar
+            providers={providers}
+            providerId={providerId}
+            status={status}
+            models={models}
+            model={model}
+            onProviderChange={selectProvider}
+            onModelChange={selectModel}
+            onNewChat={newChat}
+            onHide={hide}
+            onToggleSettings={() => {
+              if (view === "settings") setView("chat");
+              else openSettings("general");
+            }}
+            settingsOpen={view === "settings"}
+            settingsButton={settingsButton}
+            busy={busy}
+            turnCount={turns.length}
+            onToggleHistory={toggleHistory}
+            historyOpen={wide ? docked : historyOpen}
+            historyButton={historyButton}
+            backgroundActivity={backgroundActivity}
+            railDocked={docked}
+          />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col" inert={slideOver || view === "settings"}>
+          {(current.temporary || saveNotice) && (
+            <div
+              role="status"
+              className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5 text-[11px]"
+            >
+              {current.temporary && (
+                <span className="rounded-full border border-control px-2 py-0.5 font-medium">
+                  Temporary — not saved
+                </span>
+              )}
+              {saveNotice && <span className="break-words text-warn">{saveNotice}</span>}
+            </div>
+          )}
+          {current.loading ? (
+            <div role="status" className="flex flex-1 items-center justify-center text-[12px] text-muted">
+              Opening chat…
+            </div>
+          ) : current.loadError !== null ? (
+            <div role="alert" className="selectable flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px]">
+              <p className="break-words text-danger">This chat could not be opened: {current.loadError}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {current.conversationId !== null && (
                   <button
                     type="button"
-                    onClick={newChat}
-                    className="rounded-full border border-black/15 px-3 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:hover:bg-white/10"
+                    onClick={retryOpen}
+                    className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
                   >
-                    Start a new chat
+                    Try again
                   </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={newChat}
+                  className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+                >
+                  Start a new chat
+                </button>
               </div>
-            ) : turns.length === 0 && showWelcome(settings, welcomeDismissed) ? (
-              <Welcome
-                providers={providers}
-                info={info}
-                warnings={warnings}
-                onChanged={refresh}
-                onOpenSettings={openSettings}
-                onDone={async () => {
-                  await saveSettings({ firstRunCompleted: true });
-                  setWelcomeDismissed(true);
-                }}
-              />
-            ) : turns.length === 0 ? (
-              <EmptyState
-                provider={provider}
-                status={status}
-                models={models}
-                loadError={loadError}
-                info={info}
-                warnings={warnings}
-                noProvider={noProvider}
-                onRetry={retry}
-                onOpenSettings={() => openSettings("providers")}
-              />
-            ) : (
-              <MessageList
-                // A fresh list per chat: scroll position and "follow" state belong to one chat. The key
-                // must differ from the Composer's (a sibling): duplicate keys leave stale lists in the DOM.
-                key={`list:${current.key}`}
-                turns={turns}
-                busy={busy}
-                canRegenerate={chatUsable && editing === null}
-                editingId={editing?.turnId ?? null}
-                onRegenerate={regenerate}
-                onEdit={editLast}
-                onNewChat={newChat}
-                summary={shownSummary}
-                summarising={active?.phase === "summarising"}
-                branches={branches}
-                onSelectBranch={selectBranch}
-              />
-            )}
+            </div>
+          ) : turns.length === 0 && showWelcome(settings, welcomeDismissed) ? (
+            <Welcome
+              providers={providers}
+              info={info}
+              warnings={warnings}
+              onChanged={refresh}
+              onOpenSettings={openSettings}
+              onDone={async () => {
+                await saveSettings({ firstRunCompleted: true });
+                setWelcomeDismissed(true);
+              }}
+            />
+          ) : turns.length === 0 ? (
+            <EmptyState
+              provider={provider}
+              status={status}
+              models={models}
+              loadError={loadError}
+              info={info}
+              warnings={warnings}
+              noProvider={noProvider}
+              onRetry={retry}
+              onOpenSettings={() => openSettings("providers")}
+            />
+          ) : (
+            <MessageList
+              // A fresh list per chat: scroll position and "follow" state belong to one chat. The key
+              // must differ from the Composer's (a sibling): duplicate keys leave stale lists in the DOM.
+              key={`list:${current.key}`}
+              turns={turns}
+              busy={busy}
+              canRegenerate={chatUsable && editing === null}
+              editingId={editing?.turnId ?? null}
+              onRegenerate={regenerate}
+              onEdit={editLast}
+              onNewChat={newChat}
+              summary={shownSummary}
+              summarising={active?.phase === "summarising"}
+              branches={branches}
+              onSelectBranch={selectBranch}
+            />
+          )}
+          {/* Banners, notices and the composer share the reading column of the messages. */}
+          <div className="mx-auto flex w-full max-w-[46.5rem] shrink-0 flex-col">
             {turns.length > 0 && !busy && unavailableReason && (
               <UnavailableBanner
                 providerName={provider?.name ?? null}
@@ -1703,29 +1740,35 @@ export default function App() {
               pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
             />
           </div>
-          {historyOpen && (
-            <HistoryPanel
-              conversations={conversations}
-              listError={listError}
-              storeError={storeError}
-              currentConversationId={current.conversationId}
-              streaming={streamingIds}
-              memoryChats={memoryChats}
-              onClose={closeHistory}
-              onOpen={openConversation}
-              onOpenSession={openSession}
-              onDiscardSession={discardSession}
-              onNewChat={startFromHistory}
-              onRename={renameConversation}
-              onPin={pinConversation}
-              onDelete={deleteConversation}
-              onDeleteAll={deleteAllConversations}
-              onExport={exportConversation}
-              onSearch={searchConversations}
-              onRetry={loadConversations}
+        </div>
+        {slideOver && historyPanel}
+      </div>
+      {view === "settings" && (
+        <div className="absolute inset-0 z-40 grid place-items-center bg-scrim p-2 min-[761px]:p-8">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+            className="sky-pop flex h-full max-h-[680px] w-full max-w-[770px] flex-col overflow-hidden rounded-dialog border border-line bg-canvas shadow-pop"
+          >
+            <SettingsPanel
+              providers={providers}
+              providerId={providerId}
+              settings={settings}
+              settingsError={settingsError}
+              info={info}
+              initialSection={settingsSection}
+              pull={pull}
+              systemPromptDraft={systemPromptDraft}
+              onSystemPromptDraft={setSystemPromptDraft}
+              onSaveSettings={saveSettings}
+              onResetSettings={resetSettings}
+              onChanged={refresh}
+              onRemoved={(id) => selection.forget(id)}
+              onClose={closeSettings}
             />
-          )}
-        </>
+          </div>
+        </div>
       )}
     </div>
   );

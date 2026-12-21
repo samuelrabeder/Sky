@@ -133,16 +133,16 @@ test.describe("themes and motion", () => {
     const dark = await page.evaluate(() => getComputedStyle(document.body).colorScheme);
     expect(dark).toContain("dark");
     const bg = await page.getByTestId("frame").evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(bg).toBe("rgb(14, 17, 22)");
+    expect(bg).toBe("rgb(23, 23, 23)");
     await page.emulateMedia({ colorScheme: "light" });
     const light = await page.getByTestId("frame").evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(light).toBe("rgb(246, 247, 249)");
+    expect(light).toBe("rgb(255, 255, 255)");
   });
 
   test("a forced theme wins over the OS preference", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await openLab(page, "compact", { theme: "light" });
-    expect(await page.getByTestId("frame").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(246, 247, 249)");
+    expect(await page.getByTestId("frame").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
   });
 
   test("reduced motion disables the entry animation, the skeleton and the spinner", async ({ page }) => {

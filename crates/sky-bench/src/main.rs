@@ -9,6 +9,7 @@
 //! sky-bench power  [--duration 10]
 //! sky-bench ollama --model <name> [--url http://127.0.0.1:11434 --runs 3 --ctx 4096]
 //! sky-bench resources --pid <pid> [--profile eco|balanced|performance]
+//! sky-bench latency --models <a,b,...> [--url http://127.0.0.1:11434 --runs 10 --timeout-secs 120 --out report.json]
 //! ```
 //!
 //! Every command prints a human-readable report and, with `--json`, one JSON
@@ -100,7 +101,7 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = raw.first().cloned() else {
         eprintln!(
-            "usage: sky-bench <hw|engine|stream|mem|launch|power|ollama|resources> [options]"
+            "usage: sky-bench <hw|engine|stream|mem|launch|power|ollama|resources|latency> [options]"
         );
         std::process::exit(2);
     };
@@ -113,6 +114,7 @@ fn main() {
         "power" => cmd_power(&args),
         "ollama" => runtime()?.block_on(cmd_ollama(&args)),
         "resources" => cmd_resources(&args),
+        "latency" => runtime()?.block_on(cmd_latency(&args)),
         other => Err(format!("unknown command '{other}'")),
     });
     if let Err(e) = result {
@@ -815,12 +817,9 @@ async fn post_json(client: &reqwest::Client, url: String, body: Value) -> Res<Va
     r.json().await.map_err(|e| e.to_string())
 }
 
-async fn cmd_ollama(args: &Args) -> Res<()> {
-    let model: String = args.opt("model")?.ok_or("--model is required")?;
-    let url: String = args.get("url", "http://127.0.0.1:11434".to_string())?;
-    let runs: usize = args.get("runs", 3)?;
-    let ctx: u32 = args.get("ctx", 4096)?;
-    let host = reqwest::Url::parse(&url)
+/// Refuses a non-loopback `--url` unless `--allow-remote` is given.
+fn require_loopback(args: &Args, url: &str) -> Res<()> {
+    let host = reqwest::Url::parse(url)
         .map_err(|e| format!("invalid --url: {e}"))?
         .host_str()
         .unwrap_or_default()
@@ -835,6 +834,15 @@ async fn cmd_ollama(args: &Args) -> Res<()> {
             "--url {url} is not a loopback address; pass --allow-remote to benchmark a remote server"
         ));
     }
+    Ok(())
+}
+
+async fn cmd_ollama(args: &Args) -> Res<()> {
+    let model: String = args.opt("model")?.ok_or("--model is required")?;
+    let url: String = args.get("url", "http://127.0.0.1:11434".to_string())?;
+    let runs: usize = args.get("runs", 3)?;
+    let ctx: u32 = args.get("ctx", 4096)?;
+    require_loopback(args, &url)?;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -941,6 +949,240 @@ async fn cmd_ollama(args: &Args) -> Res<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- latency (V6-9)
+
+/// One measured request.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LatencyRun {
+    model: String,
+    run: usize,
+    /// `true` for the first request after the model was unloaded.
+    cold: bool,
+    /// Time from sending the request to the first answer text (ms).
+    first_text_ms: Option<f64>,
+    /// Time to the first reasoning chunk, if the model sent one (ms).
+    first_reasoning_ms: Option<f64>,
+    total_ms: f64,
+    error: Option<String>,
+}
+
+/// Per-model summary: cold start plus warm median/p95, errors counted, never hidden.
+fn summarize_latency(model: &str, runs: &[LatencyRun]) -> Value {
+    let mine: Vec<&LatencyRun> = runs.iter().filter(|r| r.model == model).collect();
+    let warm: Vec<f64> = mine
+        .iter()
+        .filter(|r| !r.cold && r.error.is_none())
+        .filter_map(|r| r.first_text_ms)
+        .collect();
+    let cold = mine
+        .iter()
+        .find(|r| r.cold && r.error.is_none())
+        .and_then(|r| r.first_text_ms);
+    let errors = mine.iter().filter(|r| r.error.is_some()).count();
+    let no_text = mine
+        .iter()
+        .filter(|r| r.error.is_none() && r.first_text_ms.is_none())
+        .count();
+    json!({
+        "model": model,
+        "requests": mine.len(),
+        "coldFirstTextMs": cold,
+        "warmFirstTextMs": stats::summarize(&warm),
+        "errors": errors,
+        "noText": no_text,
+    })
+}
+
+async fn measure_once(
+    provider: &OllamaProvider,
+    model: &str,
+    run: usize,
+    cold: bool,
+    timeout: Duration,
+) -> LatencyRun {
+    let req = ChatRequest {
+        model: model.to_owned(),
+        messages: vec![ChatMessage::new(
+            Role::User,
+            "Write three sentences about the sea.",
+        )],
+        temperature: Some(0.0),
+        max_tokens: Some(64),
+        think: None,
+        tools: Vec::new(),
+        response_format: None,
+        runtime: None,
+    };
+    let t0 = Instant::now();
+    let ms = |t0: Instant| t0.elapsed().as_secs_f64() * 1e3;
+    let (mut first_text, mut first_reasoning) = (None, None);
+    let outcome = tokio::time::timeout(timeout, async {
+        let mut s = provider.chat(req).await.map_err(|e| e.to_string())?;
+        while let Some(ev) = s.next().await {
+            match ev.map_err(|e| e.to_string())? {
+                ChatEvent::Delta { content } if !content.is_empty() => {
+                    first_text.get_or_insert_with(|| ms(t0));
+                }
+                ChatEvent::Reasoning { content } if !content.is_empty() => {
+                    first_reasoning.get_or_insert_with(|| ms(t0));
+                }
+                _ => {}
+            }
+        }
+        Ok::<(), String>(())
+    })
+    .await;
+    let error = match outcome {
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => Some(e),
+        Err(_) => Some(format!("timeout after {} s", timeout.as_secs())),
+    };
+    LatencyRun {
+        model: model.to_owned(),
+        run,
+        cold,
+        first_text_ms: first_text,
+        first_reasoning_ms: first_reasoning,
+        total_ms: ms(t0),
+        error,
+    }
+}
+
+async fn cmd_latency(args: &Args) -> Res<()> {
+    let models: Vec<String> = args
+        .opt::<String>("models")?
+        .ok_or("--models is required (comma-separated)")?
+        .split(',')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if models.is_empty() {
+        return Err("--models is empty".into());
+    }
+    let url: String = args.get("url", "http://127.0.0.1:11434".to_string())?;
+    let runs: usize = args.get("runs", 10)?;
+    if runs == 0 {
+        return Err("--runs must be at least 1".into());
+    }
+    let timeout = Duration::from_secs(args.get("timeout-secs", 120)?);
+    let out: Option<String> = args.opt("out")?;
+    require_loopback(args, &url)?;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let provider = OllamaProvider::new(&url).map_err(|e| e.to_string())?;
+    let version = client
+        .get(format!("{url}/api/version"))
+        .send()
+        .await
+        .ok()
+        .and_then(|r| r.status().is_success().then_some(r));
+    let version = match version {
+        Some(r) => r
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|v| v.get("version").and_then(Value::as_str).map(str::to_owned)),
+        None => None,
+    };
+    println!(
+        "first text = request sent -> first non-empty answer chunk at the provider layer; excludes WebView rendering"
+    );
+    println!(
+        "server {url} (Ollama {})",
+        version.as_deref().unwrap_or("unknown")
+    );
+
+    let mut all = Vec::new();
+    for model in &models {
+        // Cold start: ask the server to release the model first. A failed unload is reported, not hidden.
+        let unloaded = post_json(
+            &client,
+            format!("{url}/api/generate"),
+            json!({"model": model, "keep_alive": 0}),
+        )
+        .await;
+        if let Err(e) = &unloaded {
+            println!("{model}: unload before the cold run failed ({e}); run 0 may be warm");
+        }
+        for i in 0..=runs {
+            let r = measure_once(&provider, model, i, i == 0 && unloaded.is_ok(), timeout).await;
+            println!(
+                "{model} run {i}{}: first text {}, total {:.0} ms{}",
+                if r.cold { " (cold)" } else { "" },
+                r.first_text_ms
+                    .map_or("n/a".into(), |t| format!("{t:.0} ms")),
+                r.total_ms,
+                r.error
+                    .as_deref()
+                    .map_or(String::new(), |e| format!(", error: {e}"))
+            );
+            all.push(r);
+        }
+    }
+
+    println!(
+        "\n{:<28} {:>9} {:>11} {:>11} {:>7} {:>7}",
+        "model", "cold ms", "median ms", "p95 ms", "n warm", "errors"
+    );
+    let mut summaries = Vec::new();
+    for model in &models {
+        let s = summarize_latency(model, &all);
+        let warm = s.get("warmFirstTextMs");
+        let f = |k: &str| {
+            warm.and_then(|w| w.get(k))
+                .and_then(Value::as_f64)
+                .map_or("n/a".to_string(), |v| format!("{v:.0}"))
+        };
+        println!(
+            "{:<28} {:>9} {:>11} {:>11} {:>7} {:>7}",
+            model,
+            s["coldFirstTextMs"]
+                .as_f64()
+                .map_or("n/a".into(), |v| format!("{v:.0}")),
+            f("median"),
+            f("p95"),
+            warm.and_then(|w| w.get("n"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            s["errors"].as_u64().unwrap_or(0)
+        );
+        summaries.push(s);
+    }
+    let hw = hardware::detect();
+    let report = json!({
+        "scenario": "first-text",
+        "url": url,
+        "ollamaVersion": version,
+        "runsPerModel": runs,
+        "timeoutSecs": timeout.as_secs(),
+        "hardware": {
+            "os": hw.os,
+            "arch": hw.arch,
+            "cpu": hw.cpu.model,
+            "logicalCores": hw.cpu.logical_cores,
+            "ramTotalBytes": hw.ram_total_bytes,
+            "gpu": hw.best_gpu().map(|g| g.name.clone()),
+        },
+        "summary": summaries,
+        "raw": all,
+    });
+    if let Some(path) = out {
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("cannot write {path}: {e}"))?;
+        println!("raw data written to {path}");
+    }
+    emit(args, &report);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- resources
 
 fn cmd_resources(args: &Args) -> Res<()> {
@@ -976,4 +1218,49 @@ fn cmd_resources(args: &Args) -> Res<()> {
     }
     emit(args, &json!(events));
     Ok(())
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+
+    fn run(model: &str, cold: bool, ms: Option<f64>, error: Option<&str>) -> LatencyRun {
+        LatencyRun {
+            model: model.into(),
+            run: 0,
+            cold,
+            first_text_ms: ms,
+            first_reasoning_ms: None,
+            total_ms: ms.unwrap_or(0.0),
+            error: error.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn summary_separates_cold_warm_and_errors() {
+        let runs = vec![
+            run("a", true, Some(900.0), None),
+            run("a", false, Some(100.0), None),
+            run("a", false, Some(120.0), None),
+            run("a", false, None, Some("timeout after 1 s")),
+            run("a", false, None, None),
+            run("b", false, Some(5.0), None),
+        ];
+        let s = summarize_latency("a", &runs);
+        assert_eq!(s["coldFirstTextMs"], 900.0);
+        assert_eq!(s["warmFirstTextMs"]["n"], 2);
+        assert_eq!(s["warmFirstTextMs"]["median"], 120.0);
+        assert_eq!(s["errors"], 1);
+        assert_eq!(s["noText"], 1);
+        assert_eq!(s["requests"], 5);
+    }
+
+    #[test]
+    fn failed_cold_run_is_not_reported_as_cold_time() {
+        let runs = vec![run("a", true, None, Some("HTTP 404"))];
+        let s = summarize_latency("a", &runs);
+        assert!(s["coldFirstTextMs"].is_null());
+        assert!(s["warmFirstTextMs"].is_null());
+        assert_eq!(s["errors"], 1);
+    }
 }

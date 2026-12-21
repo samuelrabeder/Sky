@@ -1,0 +1,115 @@
+# Voice engine
+
+Status: **work in progress** on branch `feature/voice-engine` (chapter 09). What exists, what was measured and what is open is listed in [progress/voice.md](progress/voice.md). Nothing here is wired into the desktop app yet.
+
+## What exists
+
+| Module | Purpose | Verified how |
+|---|---|---|
+| `audio` | f32/i16 conversion, mono downmix, streaming resampler, gain, pre-roll buffer that is zeroed on drop | unit tests |
+| `denoise` | RNNoise noise suppression (`nnnoiseless`, BSD-3-Clause) on 10 ms frames | unit test: stationary noise attenuated by more than 10 dB |
+| `aec` | Echo cancellation (SpeexDSP via `aec-rs`) with a bounded reference queue | unit test with a simulated two-path echo: more than 15 dB reduction after convergence |
+| `vad` | `Vad` trait, adaptive `EnergyVad`; Silero through the `sherpa` feature | unit tests; Silero on real speech (`tests/sherpa_models.rs`) |
+| `endpoint` | utterance start/end, adaptive pause from the partial transcript ("und" or a trailing comma wait longer); a full stop does **not** shorten the pause by default (see "Endpoint tuning") | unit tests |
+| `stt` | `Recognizer` trait, `StreamingTranscriber` (partials every 500 ms, final on the whole utterance), hallucination filter for silence | unit tests |
+| `tts` | `Synthesizer` trait, voices, speed clamp, external eSpeak NG phonemizer | unit tests; real `espeak-ng` when installed |
+| `chunker` | streamed answer to speakable sentences: Markdown stripped, code blocks and URLs not read aloud, abbreviations kept | unit tests |
+| `commands` | offline voice commands, German and English | unit tests (every phrase) |
+| `session` | conversation state machine: push-to-talk, hands-free, barge-in, stop, repeat, timeouts, latency trace | 18 unit tests |
+| `engine` | threads for capture, recognition, synthesis and control around the session | `tests/engine_fake.rs`: 5 tests with scripted models and virtual devices, repeated runs stable |
+| `io`, `devices` | virtual devices; real devices through `cpal` (`audio-io` feature) | virtual: tests. Real: only error paths, **no audio hardware was available** |
+| `sherpa` | Whisper, Parakeet, Silero VAD, Piper, Kokoro through sherpa-onnx | `tests/sherpa_models.rs` with real models (opt-in) |
+| `whispercpp` | whisper.cpp through `whisper-rs` | builds; see "Known problems" |
+
+Features: `sherpa`, `whispercpp`, `audio-io`, `bench`. The default build has none of them.
+
+## Behaviour
+
+* **Push-to-talk:** the microphone stream is opened on key press and closed about 120 ms after release. Audio outside the key press is not analysed and not kept.
+* **Hands-free (opt-in):** the VAD starts an utterance (120 ms of speech), the pause that ends it adapts to the text so far (finished sentence: 70 % of the base pause but at least 350 ms; trailing "und", "äh", comma: 160 % up to 1.5 s). Echo cancellation and RNNoise run only in this mode.
+* **Interrupting Sky:** in hands-free mode 250 ms of continuous speech stops playback, aborts the answer and starts listening, with the speech so far as pre-roll. In push-to-talk mode the key does the same. The stop button works in every state.
+* **Streaming output:** the answer is cut into sentences as tokens arrive and each sentence goes to synthesis immediately; a long first sentence is split at a comma after about 110 characters.
+* **Local commands:** "Stopp", "Abbrechen", "Nochmal", "Lauter/Leiser", "Schneller/Langsamer", "Mikrofon aus" and English equivalents are executed locally and not sent to the model.
+* **No audio storage:** buffers are bounded in memory. The crate never opens a file for writing.
+
+## Models, licences and hardware
+
+"Checked" means the licence text or model card was fetched in this session; "not checked" means it is stated from general knowledge and must be verified before shipping.
+
+| Component | Role | Licence | Status | Size / hardware (measured here unless marked) |
+|---|---|---|---|---|
+| sherpa-onnx 2.0.4 | runtime | Apache-2.0 | checked | static CPU build; no eSpeak NG symbols in the libraries |
+| ONNX Runtime | inference | MIT | not checked | inside sherpa-onnx |
+| Whisper tiny / base / small (int8, ONNX) | STT, 99 languages | MIT (repository LICENSE) | checked | files 103 / 160 / 375 MB; see results |
+| whisper.cpp | STT runtime | MIT | checked | `ggml-tiny/base/small` 78 / 148 / 488 MB; builds with CMake |
+| faster-whisper | STT runtime | MIT | checked | **not integrated and not measured**: needs CTranslate2 and Python or a C++ build |
+| Parakeet TDT 0.6b v3 (int8) | STT, 25 European languages incl. German, English | CC-BY-4.0 (model card in the package): attribution required | checked | 672 MB on disk; measured on the benchmark host: 876 MB RSS after load, 1384 MB peak (see benchmarks/voice/RESULTS.md) |
+| Silero VAD | VAD | MIT | checked | 0.6 MB |
+| Piper voices (sherpa-onnx packages) | TTS | **per voice**. `de_DE-thorsten-medium`: dataset CC0, but fine-tuned from the US English "lessac" voice; `en_US-amy-low`: dataset licence "see URL" | thorsten card checked; lessac and amy datasets **not checked** | 63 MB (thorsten) |
+| Piper engine | TTS runtime | original repository archived (licence page not reachable); successor is GPL-3.0 | successor checked | not used: sherpa-onnx runs the model files |
+| eSpeak NG | phonemes for Piper | GPL-3.0-or-later | checked | **not linked**; user-installed program, separate process |
+| Kokoro 82M multi-lang v1.0 | TTS, English voices used | Apache-2.0 | checked (package LICENSE) | 330 MB; German is **not** available |
+| RNNoise / `nnnoiseless` | denoise | BSD-3-Clause | checked | negligible |
+| SpeexDSP / `aec-rs` | echo cancellation | BSD-3-Clause (library), MIT (wrapper) | wrapper checked | negligible |
+| `cpal`, `rubato`, `sha2`, `sysinfo`, `whisper-rs` | I/O, resampling, hashing, measurement, binding | Apache-2.0, MIT, MIT/Apache-2.0, MIT, Unlicense | checked in crate metadata | |
+| Moonshine | STT, English and streaming models | MIT; legacy non-English models non-commercial | checked | **evaluated by licence only, not integrated** |
+| Canary, SenseVoice, Vosk, XTTS, F5-TTS and others | | | **not evaluated** | |
+
+Wake word: **not implemented.** A neural keyword spotter needs a model for the chosen phrase; the plan is a VAD-gated tiny recognizer (any language, any phrase, local) as an opt-in. Neither is built.
+
+Voice management: voices are described by `tts::Voice` (id, name, language, model, speaker index) and the engine switches speaker per sentence. Kokoro exposes 28 English voices (American and British). There is no settings UI and no voice installer yet.
+
+Austrian German: the German acoustic models are used unchanged (`Language::GermanAustria` only affects phrase lists). **Recognition quality on Austrian speech is unknown**; the FLEURS German test set is standard German and no open Austrian speech set was found.
+
+## Fetching models
+
+The sherpa-onnx packages are release assets of the upstream project (`asr-models`, `tts-models`). Their tags are mutable, so every file is pinned by SHA-256 below and must be verified after download. (The shared verified downloader `sky-assets` is not written yet; use `curl` and `sha256sum` until then.)
+
+| File | SHA-256 |
+|---|---|
+| `sherpa-onnx-whisper-tiny.tar.bz2` | `c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1` |
+| `sherpa-onnx-whisper-base.tar.bz2` | `911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de` |
+| `sherpa-onnx-whisper-small.tar.bz2` | `486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6` |
+| `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2` | `a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1` |
+| `vits-piper-de_DE-thorsten-medium.tar.bz2` | `50487d9c95fdf2191f31d2588569381063ba1591dcd4c7d4bdd30f12b2191714` |
+| `vits-piper-en_US-amy-low.tar.bz2` | `c70f5284a09a7fd4ed203b39b2ff51cac1432b422b852eb647b481dade3cf639` |
+| `kokoro-multi-lang-v1_0.tar.bz2` | `60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4` |
+| `silero_vad.onnx` | `9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6` |
+| `ggml-tiny.bin` / `ggml-base.bin` / `ggml-small.bin` (whisper.cpp) | `be07e048…1b21` / `60ed5bc3…2efe` / `1be3a9b2…987b` (full values in `docs/benchmarks/voice/SHA256SUMS`) |
+| `sherpa-onnx-v2.0.4-linux-x64-static-lib.tar.bz2` | `26b2dcc7d07885bf3d0662c656bd6f8bdd24f83dad024fead68b1571aba052ed` |
+
+The sherpa-onnx build script downloads its native library itself. Behind a TLS-intercepting proxy this fails; download the archive manually and set `SHERPA_ONNX_ARCHIVE_DIR` to its folder (this is how it was built here).
+
+## Reproducing the benchmarks
+
+1. Download and extract the model packages into one folder `MODELS` (plus `silero_vad.onnx` in it).
+2. Fetch the FLEURS German and English test sets (`google/fleurs`, CC-BY-4.0, files `data/<lang>/test.tsv` and `data/<lang>/audio/test.tar.gz`) and build the subsets: `python3 -I scripts/voice/build_fleurs_subset.py --lang de_de --tsv test.tsv --tar test.tar.gz --n 100 --out CORPUS/de` (same for `en_us` into `CORPUS/en`). The subset is the first 100 utterances ordered by SHA-256 of the file name: no randomness.
+3. `MODELS=… CORPUS=… OUT=… scripts/voice/run_benchmarks.sh` (optional `LIMIT`, `THREADS`).
+4. Every result file records the commit, CPU, core count, build profile, thread count, the SHA-256 of the model files and manifests, and the command line. Word error rate is pooled (total errors over total reference words) after lower-casing, removing punctuation and folding umlauts.
+
+GPU: no GPU was available. `nvidia-smi` is queried and recorded when present; **no GPU measurement exists**.
+
+## Endpoint tuning (hands-free)
+
+`EndpointConfig` (in `SessionConfig.endpoint`): `end_silence_ms` (600), `terminal_pause_pct` (100), `continuation_pause_pct` (160), `max_end_silence_ms` (1500), `reevaluate_during_pause` (true).
+
+**Why a full stop no longer shortens the pause.** The recognizer re-decodes the growing utterance and Parakeet puts a full stop into partial results at natural pauses inside a sentence ("Sechs Geiseln, darunter die Kinder." while the sentence goes on). The old rule treated that as a finished sentence and shortened the pause to 420 ms. `terminal_pause_pct < 100` is still available for recognizers whose partials are reliable.
+
+**Re-evaluation.** The partial that is current when a pause begins describes audio from before the pause. With `reevaluate_during_pause` the pause is recomputed whenever a newer partial arrives while the silence runs.
+
+**Measurement** (`sky-voice-bench e2e`, Parakeet TDT 0.6B v3 int8 + Piper, 20 FLEURS German clips, 4 CPU cores, no GPU, real-time feed, 1 run per clip; raw files `docs/benchmarks/voice/e2e-endpoint-*.json`). Speech end is the last frame the VAD flags in the clip. FLEURS clips contain several sentences, so a turn that ends at a sentence end of the reference counts as correct ("split"); a turn boundary anywhere else counts as a mid-sentence cut (boundary within 2 words of a sentence end of the reference is tolerated).
+
+| Setting | mid-sentence cuts (of 20) | split at sentence end | speech end → submit, same 10 clips, p50 / p95 | mean WER |
+|---|---|---|---|---|
+| old: 600 ms, full stop 70 %, no re-evaluation | 5 | 3 | 945 / 1093 ms | 0.062 |
+| new default: 600 ms, full stop 100 %, re-evaluation | 2 | 3 | 1115 / 2119 ms | 0.057 |
+| 800 ms | 2 | 1 | 1503 / 2881 ms | 0.050 |
+| 500 ms | 3 | 3 | not compared (other clip set) | 0.056 |
+
+Reading: the change roughly halves the mid-sentence cuts here (5 → 2) and costs about 170 ms at p50 and more at p95 on the clips that all runs handled alone. 800 ms is slower without fewer cuts; some FLEURS clips have pauses of more than a second inside a sentence, which no pause setting below turn-taking latency would survive. **Limits:** 20 clips, one run each, read speech (not conversational), one recognizer, one machine, no real microphone; differences of one turn are within noise. Latency includes recognizer decode time, which grows with utterance length. The 600 ms default is kept; revisit with real microphone recordings.
+
+**Correction to the earlier report.** The first end-to-end run reported "8 of 10 turns cut mid-sentence". That count measured against the end of the audio file (which has trailing silence) and used only the last submit; it overstated the problem. The numbers above replace it.
+
+## Known problems and open work
+
+See [progress/voice.md](progress/voice.md).

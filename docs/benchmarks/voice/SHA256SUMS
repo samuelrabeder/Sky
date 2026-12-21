@@ -1,0 +1,12 @@
+60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4  kokoro-multi-lang-v1_0.tar.bz2
+a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1  sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
+911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de  sherpa-onnx-whisper-base.tar.bz2
+486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6  sherpa-onnx-whisper-small.tar.bz2
+c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1  sherpa-onnx-whisper-tiny.tar.bz2
+50487d9c95fdf2191f31d2588569381063ba1591dcd4c7d4bdd30f12b2191714  vits-piper-de_DE-thorsten-medium.tar.bz2
+c70f5284a09a7fd4ed203b39b2ff51cac1432b422b852eb647b481dade3cf639  vits-piper-en_US-amy-low.tar.bz2
+9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  silero_vad.onnx
+26b2dcc7d07885bf3d0662c656bd6f8bdd24f83dad024fead68b1571aba052ed  /tmp/sherpa-archive/sherpa-onnx-v2.0.4-linux-x64-static-lib.tar.bz2
+60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /tmp/ggml/ggml-base.bin
+1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b  /tmp/ggml/ggml-small.bin
+be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  /tmp/ggml/ggml-tiny.bin

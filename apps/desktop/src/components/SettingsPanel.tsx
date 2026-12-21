@@ -8,7 +8,7 @@ import { PermissionsSection } from "./PermissionsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ResourcesSection } from "./ResourcesSection";
 import { UpdatesSection } from "./UpdatesSection";
-import { ArrowLeft } from "./icons";
+import { Close } from "./icons";
 
 export type SettingsSection = "general" | "providers" | "models" | "resources" | "permissions" | "updates";
 
@@ -83,29 +83,29 @@ export function SettingsPanel({
 
   return (
     <section aria-labelledby="settings-title" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-black/5 px-3 py-2 dark:border-white/10">
+      <div className="flex shrink-0 items-center gap-2 px-5 pt-4 pb-2">
+        <h1
+          id="settings-title"
+          ref={heading}
+          tabIndex={-1}
+          className="flex-1 text-[19px] font-semibold tracking-[-0.03em] outline-none"
+        >
+          Settings
+        </h1>
         <button
           type="button"
           onClick={onClose}
           title="Back to chat (Esc)"
           aria-label="Back to chat"
-          className="grid size-7 place-items-center rounded-md text-neutral-600 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-400 dark:hover:bg-white/10"
+          className="grid size-8 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
-          <ArrowLeft />
+          <Close />
         </button>
-        <h1
-          id="settings-title"
-          ref={heading}
-          tabIndex={-1}
-          className="text-[13px] font-semibold tracking-tight outline-none"
-        >
-          Settings
-        </h1>
       </div>
       <div
         role="tablist"
         aria-label="Settings sections"
-        className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-black/5 px-2 [scrollbar-width:none] dark:border-white/10"
+        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]"
       >
         {SECTIONS.map((s, index) => {
           const selected = s.id === section;
@@ -123,10 +123,10 @@ export function SettingsPanel({
               tabIndex={selected ? 0 : -1}
               onClick={() => setSection(s.id)}
               onKeyDown={(e) => onTabKeyDown(e, index)}
-              className={`-mb-px shrink-0 border-b-2 px-1.5 py-1.5 text-[12px] whitespace-nowrap focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
+              className={`-mb-px shrink-0 border-b-2 px-2 py-2 text-[13px] whitespace-nowrap focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${
                 selected
                   ? "border-accent font-semibold"
-                  : "border-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
+                  : "border-transparent text-muted hover:text-fg"
               }`}
             >
               {s.label}
@@ -139,7 +139,7 @@ export function SettingsPanel({
         id={panelId(section)}
         aria-labelledby={tabId(section)}
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none focus-visible:ring-inset"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none focus-visible:ring-inset"
       >
         {section === "general" && (
           <GeneralSection

@@ -59,7 +59,7 @@ export function ModelsSection({ providers, currentProviderId, pull, onChanged }:
 
   if (!active) {
     return (
-      <p className="text-[12px] text-neutral-600 dark:text-neutral-400">
+      <p className="text-[12px] text-muted">
         None of your providers can manage models. Ollama can: add it in the Providers section to pull and delete models
         here.
       </p>
@@ -189,9 +189,9 @@ function PullPanel({
             className={`${inputClass} selectable aria-disabled:opacity-50`}
           />
         </Field>
-        <p id={hintId} className="text-[11px] text-neutral-600 dark:text-neutral-400">
+        <p id={hintId} className="text-[11px] text-muted">
           Downloads the model with {provider.name}, which fetches it from its own model library over the network.
-          {showProblem && <span className="block text-rose-700 dark:text-rose-300">{problem}</span>}
+          {showProblem && <span className="block text-danger">{problem}</span>}
         </p>
         <div>
           <button type="submit" disabled={running || name.trim() === "" || problem !== null} className={primaryButton}>
@@ -201,7 +201,7 @@ function PullPanel({
       </form>
 
       {state && !here && (
-        <div className="flex flex-col gap-1.5 rounded-lg border border-black/10 p-2 dark:border-white/15">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
           <p role="status" className="selectable text-[12px] break-words">
             {describeOtherPull(state.phase, state.model, otherName)}
           </p>
@@ -215,7 +215,7 @@ function PullPanel({
         </div>
       )}
       {state && here && (
-        <div className="flex flex-col gap-1.5 rounded-lg border border-black/10 p-2 dark:border-white/15">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
           <p className="selectable text-[12px] font-medium break-all">{state.model}</p>
           {running && (
             <>
@@ -226,14 +226,14 @@ function PullPanel({
                 aria-valuemax={100}
                 aria-valuenow={percent ?? undefined}
                 aria-valuetext={percent === null ? state.progress.status : `${percent} percent`}
-                className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/15"
+                className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
               >
                 <div
                   className={`h-full rounded-full bg-accent transition-[width] ${percent === null ? "w-1/3 animate-pulse" : ""}`}
                   style={percent === null ? undefined : { width: `${percent}%` }}
                 />
               </div>
-              <p className="selectable text-[11px] break-words text-neutral-600 dark:text-neutral-400">
+              <p className="selectable text-[11px] break-words text-muted">
                 {state.progress.status}
                 {percent !== null && ` · ${percent}%`}
                 {totals && ` · ${formatBytes(totals.completed) ?? ""} / ${formatBytes(totals.total) ?? ""}`}
@@ -246,11 +246,11 @@ function PullPanel({
             </>
           )}
           {state.phase === "completed" && (
-            <p className="text-[12px] text-emerald-700 dark:text-emerald-300">Downloaded {state.model}.</p>
+            <p className="text-[12px] text-ok">Downloaded {state.model}.</p>
           )}
           {state.phase === "cancelled" && <p className="text-[12px]">Download cancelled.</p>}
           {state.phase === "failed" && (
-            <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+            <p role="alert" className="selectable text-[12px] break-words text-danger">
               {state.error ?? "The download failed."}
             </p>
           )}
@@ -367,17 +367,17 @@ function InstalledModels(props: {
         </button>
       </div>
       {listing === null && (
-        <p role="status" className="text-[12px] text-neutral-600 dark:text-neutral-400">
+        <p role="status" className="text-[12px] text-muted">
           Loading models…
         </p>
       )}
       {listing?.error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           Could not list the models of {provider.name}: {listing.error}
         </p>
       )}
       {listing?.models?.length === 0 && (
-        <p className="text-[12px] text-neutral-600 dark:text-neutral-400">No models installed yet.</p>
+        <p className="text-[12px] text-muted">No models installed yet.</p>
       )}
       {listing?.models && listing.models.length > 0 && (
         <ul aria-label={`Models of ${provider.name}`} className="flex flex-col gap-2">
@@ -395,19 +395,19 @@ function InstalledModels(props: {
                     else setDetails(null);
                   }
                 }}
-                className="flex flex-col gap-2 rounded-xl border border-black/10 p-3 dark:border-white/15"
+                className="flex flex-col gap-2 rounded-xl border border-line p-3"
               >
                 <div className="flex items-center gap-2">
                   <span className="selectable min-w-0 flex-1 truncate text-[13px] font-medium" title={m.id}>
                     {m.displayName}
                   </span>
                   {m.sizeBytes !== null && (
-                    <span className="shrink-0 text-[11px] text-neutral-600 dark:text-neutral-400">
+                    <span className="shrink-0 text-[11px] text-muted">
                       {formatBytes(m.sizeBytes)}
                     </span>
                   )}
                 </div>
-                {traits && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{traits}</p>}
+                {traits && <p className="text-[11px] text-muted">{traits}</p>}
                 <CapabilityBadges capabilities={m.capabilities} />
                 {open && <DetailsView state={details} />}
                 {open && details.status === "ready" && <ModelPlanView providerId={provider.id} modelId={m.id} />}
@@ -482,10 +482,10 @@ function InstalledModels(props: {
         </ul>
       )}
       <div aria-live="polite" className="empty:hidden">
-        {notice && <p className="text-[12px] text-emerald-700 dark:text-emerald-300">{notice}</p>}
+        {notice && <p className="text-[12px] text-ok">{notice}</p>}
       </div>
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}
@@ -497,14 +497,14 @@ function DetailsView({ state }: { state: DetailsState | null }) {
   if (!state) return null;
   if (state.status === "loading") {
     return (
-      <p role="status" className="text-[12px] text-neutral-600 dark:text-neutral-400">
+      <p role="status" className="text-[12px] text-muted">
         Loading details…
       </p>
     );
   }
   if (state.status === "error") {
     return (
-      <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+      <p role="alert" className="selectable text-[12px] break-words text-danger">
         {state.message}
       </p>
     );
@@ -521,7 +521,7 @@ function DetailsView({ state }: { state: DetailsState | null }) {
   ];
   return (
     <div className="flex flex-col gap-2">
-      <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+      <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-muted">
         {rows.map(([label, value]) =>
           value ? (
             <div key={label} className="contents">
@@ -537,7 +537,7 @@ function DetailsView({ state }: { state: DetailsState | null }) {
           <summary className="cursor-pointer focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
             Licence
           </summary>
-          <pre className="selectable mt-1 max-h-40 overflow-y-auto font-sans break-words whitespace-pre-wrap text-neutral-600 dark:text-neutral-400">
+          <pre className="selectable mt-1 max-h-40 overflow-y-auto font-sans break-words whitespace-pre-wrap text-muted">
             {d.license}
           </pre>
         </details>

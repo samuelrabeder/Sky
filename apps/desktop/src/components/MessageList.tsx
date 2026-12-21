@@ -87,14 +87,14 @@ export function MessageList({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="flex-1 overflow-y-auto px-4 py-3"
+        className="flex-1 overflow-y-auto px-4 py-4"
         role="log"
         aria-label="Conversation"
         // Streaming rewrites the last message dozens of times a second; announce only when done.
         aria-live={streaming ? "off" : "polite"}
         aria-busy={streaming}
       >
-        <div className="flex flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-[45rem] flex-col gap-4">
           {turns.map((t) => (
             <Fragment key={t.id}>
               <Message
@@ -168,7 +168,7 @@ function BranchSwitcher({
     if (id !== null) onSelect?.(id);
   };
   const button =
-    "grid h-5 min-w-5 place-items-center rounded px-1 text-[12px] leading-none text-neutral-600 hover:bg-black/5 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-white";
+    "grid h-5 min-w-5 place-items-center rounded px-1 text-[12px] leading-none text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40";
   const why = busy ? "Wait for the reply to finish" : null;
   return (
     <span role="group" aria-label={`${noun} versions`} className="inline-flex items-center gap-0.5">
@@ -182,7 +182,7 @@ function BranchSwitcher({
       >
         <span aria-hidden="true">‹</span>
       </button>
-      <span className="text-[11px] tabular-nums text-neutral-600 dark:text-neutral-400" aria-live="polite">
+      <span className="text-[11px] tabular-nums text-muted" aria-live="polite">
         <span className="sr-only">Version </span>
         {branch.position}
         <span aria-hidden="true">/</span>
@@ -206,8 +206,8 @@ function BranchSwitcher({
 /** The collapsible note that older messages were replaced by a summary in requests. */
 function SummaryItem({ text }: { text: string }) {
   return (
-    <details className="group self-stretch rounded-lg border border-black/10 px-3 py-1.5 text-[12px] dark:border-white/15">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-neutral-600 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-400 dark:hover:text-neutral-100">
+    <details className="group self-stretch rounded-lg border border-line px-3 py-1.5 text-[12px]">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
         <span aria-hidden="true" className="transition-transform group-open:rotate-90">
           ›
         </span>
@@ -217,11 +217,11 @@ function SummaryItem({ text }: { text: string }) {
         tabIndex={0}
         role="region"
         aria-label="Summary of earlier messages"
-        className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-neutral-700 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-300"
+        className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
       >
         {text}
       </div>
-      <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
+      <p className="mt-1 text-[11px] text-muted">
         The messages above stay here. For the next requests the model gets this summary instead of them.
       </p>
     </details>
@@ -236,7 +236,7 @@ const Thumbnail = memo(function Thumbnail({ image }: { image: TurnImage }) {
       src={url}
       alt={image.name}
       title={image.name}
-      className="size-16 rounded-lg border border-white/20 object-cover dark:border-black/20"
+      className="size-16 rounded-lg border border-line object-cover"
     />
   );
 });
@@ -260,8 +260,8 @@ const Message = memo(function Message(props: MessageProps) {
     return (
       <article aria-label="Your message" className="animate-in flex flex-col items-end gap-0.5 self-end max-w-[85%]">
         <div
-          className={`selectable whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-neutral-900 px-3 py-2 text-[13px] leading-relaxed text-white dark:bg-white dark:text-neutral-900 ${
-            turn.id === editingId ? "ring-2 ring-amber-500" : ""
+          className={`selectable whitespace-pre-wrap break-words rounded-[22px] bg-sunken px-4 py-2.5 text-[14px] leading-relaxed text-fg ${
+            turn.id === editingId ? "ring-2 ring-accent" : ""
           }`}
         >
           {turn.attachments && (
@@ -274,7 +274,7 @@ const Message = memo(function Message(props: MessageProps) {
               {turn.attachments.files.map((file, i) => (
                 <li
                   key={i}
-                  className="max-w-[14rem] truncate rounded-full border border-white/30 px-2 py-0.5 text-[11px] dark:border-black/30"
+                  className="max-w-[14rem] truncate rounded-full border border-line bg-surface px-2 py-0.5 text-[11px]"
                   title={file.name}
                 >
                   {file.name}
@@ -326,7 +326,7 @@ const Message = memo(function Message(props: MessageProps) {
       {turn.redacted && <Meta>{redactionNotice(turn.redacted.count, turn.redacted.kinds)}</Meta>}
       {turn.reasoning && (
         <details className="group text-[12px]">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-neutral-600 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-400 dark:hover:text-neutral-100">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">
               ›
             </span>
@@ -336,15 +336,15 @@ const Message = memo(function Message(props: MessageProps) {
             tabIndex={0}
             role="region"
             aria-label="Reasoning text"
-            className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-black/15 pl-3 text-[12px] leading-relaxed text-neutral-600 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/20 dark:text-neutral-400"
+            className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-control pl-3 text-[12px] leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
             {turn.reasoning}
           </div>
         </details>
       )}
-      <div className="selectable break-words text-[13px] leading-relaxed">
+      <div className="selectable break-words text-[14px] leading-relaxed">
         {waiting ? (
-          <span className="text-neutral-600 dark:text-neutral-400">
+          <span className="text-muted">
             {summarising ? "Summarising earlier messages…" : "Thinking…"}
           </span>
         ) : (
@@ -360,13 +360,13 @@ const Message = memo(function Message(props: MessageProps) {
       {turn.status === "cancelled" && <Meta>Stopped</Meta>}
       {turn.status === "interrupted" && <Meta>Interrupted — Sky closed before this reply finished</Meta>}
       {turn.status === "error" && (
-        <div role="alert" className="selectable flex flex-col items-start gap-1 text-[12px] text-rose-700 dark:text-rose-400">
+        <div role="alert" className="selectable flex flex-col items-start gap-1 text-[12px] text-danger">
           <p>{turn.error}</p>
           {turn.errorCode === "contextLength" && (
             <button
               type="button"
               onClick={onNewChat}
-              className="rounded-full border border-rose-700/40 px-3 py-0.5 hover:bg-rose-700/10 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-rose-400/40 dark:hover:bg-rose-400/10"
+              className="rounded-full border border-danger/40 px-3 py-0.5 hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
             >
               Start a new chat
             </button>
@@ -397,5 +397,5 @@ const Message = memo(function Message(props: MessageProps) {
 /** A muted note under a message; nothing at all when there is no text (no empty element). */
 function Meta({ children }: { children: React.ReactNode }) {
   if (children === null || children === undefined || children === false || children === "") return null;
-  return <span className="text-[11px] text-neutral-600 dark:text-neutral-400">{children}</span>;
+  return <span className="text-[11px] text-muted">{children}</span>;
 }

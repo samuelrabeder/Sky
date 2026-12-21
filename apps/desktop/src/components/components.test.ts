@@ -165,9 +165,9 @@ describe("ContextMeter", () => {
   });
   it("warns from 70 % and at 90 %", () => {
     expect(meter(5600, 8000)).toContain("Filling up");
-    expect(meter(5600, 8000)).toContain("text-amber-800");
+    expect(meter(5600, 8000)).toContain("text-warn");
     expect(meter(7300, 8000)).toContain("Almost full");
-    expect(meter(7300, 8000)).toContain("text-rose-700");
+    expect(meter(7300, 8000)).toContain("text-danger");
   });
 });
 

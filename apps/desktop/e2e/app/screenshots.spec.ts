@@ -40,6 +40,23 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 for (const scheme of ["light", "dark"] as const) {
+  test(`wide window screenshots (${scheme})`, async ({ page }) => {
+    // Sky v6 layout in a full-size window: chat list docked as a rail, a centred reading column.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await openReady(page, { providers: PROVIDERS, chat: stream(REPLY, 30, 120) });
+    await shoot(page, `app-wide-empty-${scheme}`);
+    await send(page, "Write a clamp function in TypeScript");
+    await expect(replies(page).last().getByRole("button", { name: "Copy reply" })).toBeEnabled();
+    await page.locator("main, body").first().click({ position: { x: 700, y: 120 } });
+    await shoot(page, `app-wide-chat-${scheme}`);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await shoot(page, `app-wide-settings-${scheme}`);
+  });
+}
+
+for (const scheme of ["light", "dark"] as const) {
   test(`screenshots (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openReady(page, {

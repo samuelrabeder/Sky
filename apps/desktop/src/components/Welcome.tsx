@@ -132,7 +132,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
       <h1 className="text-[15px] font-semibold tracking-tight">Welcome to Sky</h1>
-      <p className="selectable max-w-sm text-[12px] leading-relaxed text-neutral-600 dark:text-neutral-400">
+      <p className="selectable max-w-sm text-[12px] leading-relaxed text-muted">
         Sky chats with models running on this computer. Nothing is sent anywhere unless you add a cloud provider and choose
         it yourself.
       </p>
@@ -140,9 +140,9 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
         {ollamaLine}
       </p>
       {info?.shortcutRegistered && (
-        <p className="text-[12px] text-neutral-600 dark:text-neutral-400">
+        <p className="text-[12px] text-muted">
           Press{" "}
-          <kbd className="rounded border border-black/10 px-1 font-sans text-[11px] dark:border-white/15">
+          <kbd className="rounded border border-line px-1 font-sans text-[11px]">
             {formatShortcut(info.shortcut, navigator.platform)}
           </kbd>{" "}
           anywhere to show or hide Sky.
@@ -151,7 +151,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
       {found && (
         <div role="status" className="flex max-w-sm flex-col gap-1.5 text-[12px]">
           {candidates.length === 0 ? (
-            <p className="text-neutral-600 dark:text-neutral-400">No new local servers found on their default ports.</p>
+            <p className="text-muted">No new local servers found on their default ports.</p>
           ) : (
             <>
               <p className="font-medium">Found local servers:</p>
@@ -160,7 +160,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
                   <li key={`${d.preset}:${d.baseUrl}`} className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 text-left break-all">
                       {presetName(presets, d.preset)}{" "}
-                      <span className="text-neutral-600 dark:text-neutral-400">{d.baseUrl}</span>
+                      <span className="text-muted">{d.baseUrl}</span>
                     </span>
                     <button
                       type="button"
@@ -179,7 +179,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
         </div>
       )}
       {warnings.length > 0 && (
-        <ul className="selectable flex max-w-sm flex-col gap-1 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+        <ul className="selectable flex max-w-sm flex-col gap-1 text-[11px] leading-relaxed text-warn">
           {warnings.map((w) => (
             <li key={w} className="break-words">
               {w}
@@ -188,7 +188,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
         </ul>
       )}
       {error && (
-        <p role="alert" className="selectable max-w-sm text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable max-w-sm text-[12px] break-words text-danger">
           {error}
         </p>
       )}

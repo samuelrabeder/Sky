@@ -113,7 +113,7 @@ export function ModelPicker({
   return (
     <div
       ref={root}
-      className="ml-1 min-w-0"
+      className="ml-0.5 min-w-10"
       onKeyDown={(e) => {
         if (!open) return;
         if (e.key === "Escape") {
@@ -136,11 +136,17 @@ export function ModelPicker({
         aria-label={`Provider and model: ${label}${provider?.kind === "remote" ? ", remote provider" : ""}`}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className="flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-neutral-600 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-white/10"
+        className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[15px] tracking-[-0.02em] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none disabled:opacity-50"
       >
         {provider && <ProviderBadge provider={provider} />}
-        <span className="truncate">{label}</span>
-        <ChevronDown width={12} height={12} className="shrink-0" />
+        {/* The model is what the user reads first; the provider is the quieter prefix. */}
+        <span className="truncate">
+          {provider && <span className="text-muted">{provider.name} · </span>}
+          <span className="font-semibold">
+            {provider ? (current?.displayName ?? (models.length === 0 ? "no models" : "choose a model")) : label}
+          </span>
+        </span>
+        <ChevronDown width={13} height={13} className="shrink-0 text-muted" />
       </button>
       {open && (
         <div
@@ -148,11 +154,11 @@ export function ModelPicker({
           id={panelId}
           role="dialog"
           aria-label="Choose provider and model"
-          className="absolute top-full right-3 left-3 z-20 mt-1 flex max-h-[min(24rem,70vh)] flex-col gap-3 overflow-y-auto rounded-xl border border-black/10 bg-white p-3 text-[12px] shadow-lg dark:border-white/15 dark:bg-neutral-800"
+          className="absolute top-full right-3 left-3 z-20 mt-1 flex max-h-[min(24rem,70vh)] max-w-[26rem] flex-col gap-3 overflow-y-auto rounded-2xl border border-line bg-surface p-3 text-[12px] shadow-pop"
         >
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 font-semibold">Provider</legend>
-            {providers.length === 0 && <p className="text-neutral-600 dark:text-neutral-400">No providers found.</p>}
+            {providers.length === 0 && <p className="text-muted">No providers found.</p>}
             <ProviderGroup title="Local" providers={groups.local} providerId={providerId} onChoose={choose} />
             <ProviderGroup title="Remote" providers={groups.remote} providerId={providerId} onChoose={choose} />
             {provider?.insecureTransport && <InsecureTransportWarning host={endpointHost(provider.endpoint)} />}
@@ -160,7 +166,7 @@ export function ModelPicker({
               <div
                 role="alertdialog"
                 aria-label={`Switch to ${pendingProvider.name}`}
-                className="flex flex-col gap-2 rounded-lg bg-amber-50 p-2 text-amber-900 dark:bg-amber-400/10 dark:text-amber-200"
+                className="flex flex-col gap-2 rounded-lg bg-warn-soft p-2 text-warn"
               >
                 <p>Switching to {pendingProvider.name} starts a new chat. Earlier messages stay on this device.</p>
                 <div className="flex justify-end gap-2">
@@ -168,14 +174,14 @@ export function ModelPicker({
                     ref={cancelSwitch}
                     type="button"
                     onClick={() => setPendingSwitch(null)}
-                    className="rounded-full border border-black/10 px-3 py-1 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/15 dark:hover:bg-white/10"
+                    className="rounded-full border border-line px-3 py-1 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={confirmSwitch}
-                    className="rounded-full bg-neutral-900 px-3 py-1 text-white hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:bg-white dark:text-neutral-900"
+                    className="rounded-full bg-ink px-3 py-1 text-ink-fg hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
                   >
                     Switch
                   </button>
@@ -211,13 +217,13 @@ function ProviderGroup(props: {
   if (props.providers.length === 0) return null;
   return (
     <div role="group" aria-labelledby={headingId} className="flex flex-col gap-0.5">
-      <p id={headingId} className="text-[10px] font-semibold tracking-wide text-neutral-600 uppercase dark:text-neutral-400">
+      <p id={headingId} className="text-[10px] font-semibold tracking-wide text-muted uppercase">
         {props.title}
       </p>
       {props.providers.map((p) => (
         <label
           key={p.id}
-          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-black/5 has-[:checked]:bg-accent/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60 dark:hover:bg-white/10"
+          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-hover has-[:checked]:bg-accent/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60"
         >
           <input
             type="radio"
@@ -248,7 +254,7 @@ function ProviderGroup(props: {
           {p.insecureTransport && (
             <span
               title={insecureTransportMessage(endpointHost(p.endpoint))}
-              className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[10px] leading-4 font-medium text-amber-900 dark:bg-amber-400/20 dark:text-amber-200"
+              className="shrink-0 rounded-full bg-warn-soft px-1.5 py-px text-[10px] leading-4 font-medium text-warn"
             >
               HTTP
             </span>
@@ -269,24 +275,24 @@ function ModelList(props: {
 }) {
   const { status, models } = props;
   if (status === null) {
-    return <p role="status" className="text-neutral-600 dark:text-neutral-400">Loading models…</p>;
+    return <p role="status" className="text-muted">Loading models…</p>;
   }
   if (status.state === "unavailable") {
     return (
-      <p role="status" className="break-words text-rose-700 dark:text-rose-300">
+      <p role="status" className="break-words text-danger">
         Provider unavailable: {status.reason}
       </p>
     );
   }
   if (models.length === 0) {
-    return <p role="status" className="text-neutral-600 dark:text-neutral-400">This provider lists no models.</p>;
+    return <p role="status" className="text-muted">This provider lists no models.</p>;
   }
   return (
     <div className="flex flex-col gap-0.5">
       {models.map((m) => (
         <label
           key={m.id}
-          className="flex cursor-pointer flex-col gap-1 rounded-md px-2 py-1 hover:bg-black/5 has-[:checked]:bg-accent/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60 dark:hover:bg-white/10"
+          className="flex cursor-pointer flex-col gap-1 rounded-md px-2 py-1 hover:bg-hover has-[:checked]:bg-accent/10 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/60"
         >
           <span className="flex items-center gap-2">
             <input
@@ -302,7 +308,7 @@ function ModelList(props: {
               className="size-3 accent-accent focus:outline-none"
             />
             <span className="min-w-0 flex-1 truncate">{m.displayName}</span>
-            {m.parameterSize && <span className="shrink-0 text-neutral-600 dark:text-neutral-400">{m.parameterSize}</span>}
+            {m.parameterSize && <span className="shrink-0 text-muted">{m.parameterSize}</span>}
           </span>
           <span className="pl-5 empty:hidden">
             <CapabilityBadges capabilities={m.capabilities} />

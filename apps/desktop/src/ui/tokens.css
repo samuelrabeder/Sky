@@ -9,24 +9,26 @@
  */
 
 :root {
-  /* Surfaces */
-  --sky-canvas: #f6f7f9;
+  /* Surfaces: white window, a faint grey side rail, grey wells (Sky v6 "Clean Edition"). */
+  --sky-canvas: #ffffff;
+  --sky-rail: #f7f7f7;
   --sky-surface: #ffffff;
-  --sky-sunken: #edeff3;
+  --sky-sunken: #f1f3f6;
+  --sky-hover: rgb(21 37 77 / 0.05);
   /* Text */
-  --sky-fg: #12161c;
-  --sky-muted: #566070;
-  --sky-subtle: #667082;
+  --sky-fg: #19191b;
+  --sky-muted: #69696f;
+  --sky-subtle: #6b6f78;
   /* Lines: `line` is decorative, `control` outlines inputs and buttons (3:1 against surface). */
-  --sky-line: #e1e4ea;
-  --sky-control: #858d9c;
+  --sky-line: #e2e2e5;
+  --sky-control: #8a8a90;
   /* Primary action: ink on paper, not a colour. */
-  --sky-ink: #12161c;
+  --sky-ink: #111318;
   --sky-ink-fg: #ffffff;
-  /* The one accent: focus, selection, links, progress. */
-  --sky-accent: #0b6e8f;
+  /* The one accent, blue: focus, selection, links, progress, the Sky dot. */
+  --sky-accent: #136cda;
   --sky-accent-fg: #ffffff;
-  --sky-accent-soft: #e0f2f8;
+  --sky-accent-soft: #edf4fe;
   /* Status */
   --sky-danger: #b42318;
   --sky-danger-soft: #fdecea;
@@ -35,57 +37,64 @@
   --sky-ok: #067647;
   --sky-ok-soft: #e1f4ea;
 
-  --sky-shadow-pop: 0 8px 28px rgb(18 22 28 / 0.14), 0 1px 3px rgb(18 22 28 / 0.1);
-  --sky-scrim: rgb(18 22 28 / 0.4);
+  --sky-shadow-pop: 0 10px 38px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.08);
+  --sky-shadow-card: 0 3px 14px rgb(0 0 0 / 0.055);
+  --sky-scrim: rgb(18 25 40 / 0.33);
 }
 
 :root.dark {
-  --sky-canvas: #0e1116;
-  --sky-surface: #151a21;
-  --sky-sunken: #0a0d11;
-  --sky-fg: #eceff4;
-  --sky-muted: #a2abb9;
-  --sky-subtle: #8791a1;
-  --sky-line: #262d38;
-  --sky-control: #6f7989;
-  --sky-ink: #eceff4;
-  --sky-ink-fg: #0e1116;
-  --sky-accent: #5bc0e0;
-  --sky-accent-fg: #04202a;
-  --sky-accent-soft: #12303b;
+  --sky-canvas: #171717;
+  --sky-rail: #101010;
+  --sky-surface: #212121;
+  --sky-sunken: #2a2c2f;
+  --sky-hover: rgb(255 255 255 / 0.055);
+  --sky-fg: #f4f4f5;
+  --sky-muted: #afafb3;
+  --sky-subtle: #9a9ca3;
+  --sky-line: #363638;
+  --sky-control: #75757b;
+  --sky-ink: #f5f6f7;
+  --sky-ink-fg: #121318;
+  --sky-accent: #75bbff;
+  --sky-accent-fg: #08243f;
+  --sky-accent-soft: #172b40;
   --sky-danger: #ff8a80;
   --sky-danger-soft: #3a1815;
   --sky-warn: #f2c05c;
   --sky-warn-soft: #35280a;
   --sky-ok: #5fd3a1;
   --sky-ok-soft: #0f2e22;
-  --sky-shadow-pop: 0 8px 28px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
-  --sky-scrim: rgb(0 0 0 / 0.6);
+  --sky-shadow-pop: 0 12px 40px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  --sky-shadow-card: 0 3px 16px rgb(0 0 0 / 0.13);
+  --sky-scrim: rgb(0 0 0 / 0.55);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --sky-canvas: #0e1116;
-    --sky-surface: #151a21;
-    --sky-sunken: #0a0d11;
-    --sky-fg: #eceff4;
-    --sky-muted: #a2abb9;
-    --sky-subtle: #8791a1;
-    --sky-line: #262d38;
-    --sky-control: #6f7989;
-    --sky-ink: #eceff4;
-    --sky-ink-fg: #0e1116;
-    --sky-accent: #5bc0e0;
-    --sky-accent-fg: #04202a;
-    --sky-accent-soft: #12303b;
+    --sky-canvas: #171717;
+    --sky-rail: #101010;
+    --sky-surface: #212121;
+    --sky-sunken: #2a2c2f;
+    --sky-hover: rgb(255 255 255 / 0.055);
+    --sky-fg: #f4f4f5;
+    --sky-muted: #afafb3;
+    --sky-subtle: #9a9ca3;
+    --sky-line: #363638;
+    --sky-control: #75757b;
+    --sky-ink: #f5f6f7;
+    --sky-ink-fg: #121318;
+    --sky-accent: #75bbff;
+    --sky-accent-fg: #08243f;
+    --sky-accent-soft: #172b40;
     --sky-danger: #ff8a80;
     --sky-danger-soft: #3a1815;
     --sky-warn: #f2c05c;
     --sky-warn-soft: #35280a;
     --sky-ok: #5fd3a1;
     --sky-ok-soft: #0f2e22;
-    --sky-shadow-pop: 0 8px 28px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
-    --sky-scrim: rgb(0 0 0 / 0.6);
+    --sky-shadow-pop: 0 12px 40px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+    --sky-shadow-card: 0 3px 16px rgb(0 0 0 / 0.13);
+    --sky-scrim: rgb(0 0 0 / 0.55);
   }
 }
 
@@ -95,6 +104,9 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
   --color-canvas: var(--sky-canvas);
+  --color-rail: var(--sky-rail);
+  --color-hover: var(--sky-hover);
+  --color-scrim: var(--sky-scrim);
   --color-surface: var(--sky-surface);
   --color-sunken: var(--sky-sunken);
   --color-fg: var(--sky-fg);
@@ -118,8 +130,13 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
+  /* V6 shapes: dialogs 24, the composer card 29, pills and round buttons full. */
+  --radius-2xl: 22px;
+  --radius-dialog: 24px;
+  --radius-card: 29px;
 
   --shadow-pop: var(--sky-shadow-pop);
+  --shadow-card: var(--sky-shadow-card);
 
   --text-2xs: 11px;
   --text-xs: 12px;

@@ -11,6 +11,7 @@ members = [
     "crates/sky-resources",
     "crates/sky-store",
     "crates/sky-update",
+    "crates/sky-voice",
     "apps/desktop/src-tauri",
 ]
 

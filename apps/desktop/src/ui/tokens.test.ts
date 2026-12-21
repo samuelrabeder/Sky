@@ -37,6 +37,8 @@ describe("tokens", () => {
     ["fg", "canvas"],
     ["fg", "surface"],
     ["fg", "sunken"],
+    ["fg", "rail"],
+    ["muted", "rail"],
     ["muted", "canvas"],
     ["muted", "surface"],
     ["muted", "sunken"],

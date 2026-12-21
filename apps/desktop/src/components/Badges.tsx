@@ -10,7 +10,7 @@ export function RemoteBadge({ label, title }: { label: "Cloud" | "Network"; titl
   return (
     <span
       title={title}
-      className={`${chip} bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200`}
+      className={`${chip} bg-warn-soft text-warn`}
     >
       {label}
     </span>
@@ -22,7 +22,7 @@ export function InsecureTransportWarning({ host, className = "" }: { host: strin
   return (
     <p
       role="status"
-      className={`selectable text-[11px] leading-relaxed break-words text-amber-800 dark:text-amber-300 ${className}`}
+      className={`selectable text-[11px] leading-relaxed break-words text-warn ${className}`}
     >
       <span aria-hidden="true">⚠ </span>
       {insecureTransportMessage(host)}
@@ -46,7 +46,7 @@ export function CapabilityBadges({ capabilities }: { capabilities: ModelCapabili
         <li
           key={b.key}
           title={b.title}
-          className={`${chip} bg-black/5 text-neutral-700 dark:bg-white/10 dark:text-neutral-300`}
+          className={`${chip} bg-sunken text-muted`}
         >
           {b.label}
         </li>

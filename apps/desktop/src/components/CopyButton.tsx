@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { copyButtonName, copyButtonText, copyText, type CopyState } from "../lib/clipboard";
 
 export const actionButton =
-  "rounded px-1.5 py-0.5 text-[11px] text-neutral-600 hover:bg-black/5 hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100";
+  "rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** Copies `text` and says what happened: "Copied" only when the clipboard accepted it. */
 export function CopyButton(props: { text: string; label: string; disabled?: boolean; className?: string }) {

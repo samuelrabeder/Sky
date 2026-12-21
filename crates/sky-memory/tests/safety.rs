@@ -282,7 +282,9 @@ fn crash_child() {
     };
     let engine = MemoryEngine::open(std::path::Path::new(&dir)).engine;
     engine.update_config(patch_on()).unwrap();
-    for i in 0.. {
+    // Runs until the parent kills it.
+    let mut i: u64 = 0;
+    loop {
         engine
             .add(NewMemory::new(
                 MemoryKind::LongTerm,
@@ -293,6 +295,7 @@ fn crash_child() {
             engine.create_backup().unwrap();
         }
         println!("committed {i}");
+        i += 1;
     }
 }
 

@@ -857,7 +857,6 @@ mod tests {
             concat!("AI", "zaSyA-0123456789abcdefghijklmnopqrstuv"),
             concat!("gl", "pat-abcdefghij0123456789"),
             concat!("sk", "_live_0123456789abcdefABCDEF"),
-            // Split so secret scanners do not flag this fake fixture.
             concat!("hf", "_abcdefghijklmnopqrstuvwxyzABCDEFGH"),
         ];
         for token in cases {
@@ -1476,7 +1475,8 @@ mod tests {
             mime_type: "image/png".into(),
             data: concat!(
                 "AK",
-                "IAABCDEFGHIJKLMNOP0123456789ghp_abcdefghijklmnopqrstuvwxyz0123456789"
+                "IAABCDEFGHIJKLMNOP0123456789gh",
+                "p_abcdefghijklmnopqrstuvwxyz0123456789"
             )
             .into(),
         }];

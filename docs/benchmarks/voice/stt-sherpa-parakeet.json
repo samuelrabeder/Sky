@@ -1,0 +1,568 @@
+{
+  "benchmark": "stt",
+  "command": [
+    "target/release/sky-voice-bench",
+    "stt",
+    "--engine",
+    "sherpa-parakeet",
+    "--models",
+    "/tmp/models/x",
+    "--corpus",
+    "/tmp/corpus/de,/tmp/corpus/en",
+    "--limit",
+    "30",
+    "--threads",
+    "4",
+    "--out",
+    "/tmp/results/full/stt-sherpa-parakeet.json"
+  ],
+  "corpus": [
+    {
+      "manifest_sha256": "5c4e4bd70b18e6041555197171a8bda964bbf6c1e2d6bd20b2a9b1d430ab5e06",
+      "name": "fleurs-de_de-test-first100-by-sha256",
+      "source": "google/fleurs test split, CC-BY-4.0"
+    },
+    {
+      "manifest_sha256": "52e7c2c2eb29cfc2fbedb21dbd0142a2c32eb82f9ea5a9a91350b333c25535ae",
+      "name": "fleurs-en_us-test-first100-by-sha256",
+      "source": "google/fleurs test split, CC-BY-4.0"
+    }
+  ],
+  "decode_run": {
+    "avg_cores_busy": 3.96,
+    "cpu_seconds": 191.4,
+    "end_rss_mb": 1384,
+    "peak_rss_mb": 1384,
+    "wall_seconds": 48.33
+  },
+  "details": [
+    {
+      "audio_ms": 6840,
+      "decode_ms": 602,
+      "errors": 0,
+      "file": "2898985736467661787.wav",
+      "hyp": "Sechs Geiseln, darunter die Kinder und Ältere wurden wie auch die philippinischen Fotografen frühzeitig freigelassen.",
+      "ref_words": 15
+    },
+    {
+      "audio_ms": 30240,
+      "decode_ms": 2047,
+      "errors": 0,
+      "file": "13598528500304921206.wav",
+      "hyp": "USA Gymnastics unterstützt den Brief des Olympischen Komitees der Vereinigten Staaten und akzeptiert es als absolute Notwendigkeit, dass sich die olympische Familie für ein sicheres Umfeld für alle unsere Sportler einsetzt.",
+      "ref_words": 31
+    },
+    {
+      "audio_ms": 26160,
+      "decode_ms": 1697,
+      "errors": 0,
+      "file": "7519616025250741852.wav",
+      "hyp": "Aristoteles, ein Philosoph, stellte die Theorie auf, dass alle Dinge aus einer Mischung aus einem oder mehreren von vier Elementen bestehen. Dabei handelte es sich um Erde, Wasser, Luft und Feuer.",
+      "ref_words": 31
+    },
+    {
+      "audio_ms": 11400,
+      "decode_ms": 675,
+      "errors": 0,
+      "file": "781298712249931542.wav",
+      "hyp": "Für die Springboks endete eine fünf Spiele lange Verlustserie.",
+      "ref_words": 9
+    },
+    {
+      "audio_ms": 18960,
+      "decode_ms": 1145,
+      "errors": 2,
+      "file": "1230554609171138786.wav",
+      "hyp": "Im Norden ist die Region von der Sahel-Zone begrenzt und im Süden und Westen vom Atlantischen Ozean.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 15420,
+      "decode_ms": 997,
+      "errors": 1,
+      "file": "15231653817964823262.wav",
+      "hyp": "Genau wie der Mond die Erde anzieht und die Gezeiten verursacht, übt auch die Milchstraße Anziehungskräfte auf die Sagitarius Galaxie aus.",
+      "ref_words": 21
+    },
+    {
+      "audio_ms": 11640,
+      "decode_ms": 833,
+      "errors": 0,
+      "file": "16664585007179141407.wav",
+      "hyp": "Sie besagt, dass der Kreuzungspunkt der Linien, die ein Bild vertikal und horizontal dritteln, der effektivste Platz für das Hauptmotiv ist. Siehe Beispiel",
+      "ref_words": 23
+    },
+    {
+      "audio_ms": 9480,
+      "decode_ms": 751,
+      "errors": 3,
+      "file": "17247279665084969441.wav",
+      "hyp": "Tatsächlich ist die Ganzen gar nicht einfach zu finden, auch wenn man weiß, dass sie existiert. Sobald man sich in der Höhle befindet, ist man vollkommen isoliert.",
+      "ref_words": 28
+    },
+    {
+      "audio_ms": 9180,
+      "decode_ms": 725,
+      "errors": 0,
+      "file": "13178896418285412993.wav",
+      "hyp": "Ein Curry ist ein Gericht, das auf Kräutern und Gewürzen basiert, zusammen mit entweder Fleisch oder Gemüse.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 4800,
+      "decode_ms": 446,
+      "errors": 0,
+      "file": "13619903763102250854.wav",
+      "hyp": "Es hat uns die Eisenbahn, das Auto und viele andere Transportmittel gebracht.",
+      "ref_words": 12
+    },
+    {
+      "audio_ms": 23940,
+      "decode_ms": 1526,
+      "errors": 0,
+      "file": "7939949797809362208.wav",
+      "hyp": "Es gibt natürlich christlich-theologische Erklärungen für diese Tradition, aber es könnte sich durchaus auch um ein vorchristliches Frühlings- und Fruchtbarkeitsritual handeln.",
+      "ref_words": 22
+    },
+    {
+      "audio_ms": 7500,
+      "decode_ms": 538,
+      "errors": 4,
+      "file": "15703599681428731412.wav",
+      "hyp": "Rissströmungen sind in der zurückkehrenden Strom von am Strand gebrochenen Wellen, häufig bei Riffen oder ähnlichem.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 22560,
+      "decode_ms": 1894,
+      "errors": 0,
+      "file": "8082507892744590125.wav",
+      "hyp": "Perry erklärte, er werde nach Texas zurückkehren, um das Ergebnis der Vorwahl von heute Abend auszuwerten und zu entscheiden, ob es in diesem Rennen einen weiterführenden Weg für mich gibt, aber sagte später, er werde im Rennen bleiben und bei den Vorwahlen in South Carolina am 21. Januar antreten.",
+      "ref_words": 49
+    },
+    {
+      "audio_ms": 9960,
+      "decode_ms": 636,
+      "errors": 4,
+      "file": "12408906154111618341.wav",
+      "hyp": "Der Mossosaurus war der größte Raubtier seiner Zeit, somit fürchtete er sich von nichts außer anderen Mossauriern.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 22020,
+      "decode_ms": 1365,
+      "errors": 1,
+      "file": "8144671235209175366.wav",
+      "hyp": "Die Kreuzfahrten nach St. Petersburg bieten auch Zeit für einen Aufenthalt in der Stadt. Kreuzfahrtpassagiere sind von der Visumpflicht befreit. Siehe Bedingungen.",
+      "ref_words": 22
+    },
+    {
+      "audio_ms": 17760,
+      "decode_ms": 1050,
+      "errors": 2,
+      "file": "11382001736352097343.wav",
+      "hyp": "Berichten zufolge war er in seinen Zwanziger Jahren in einer Stellungnahme sagte Bieber: Obwohl ich bei diesem tragischen Unfall weder anwesend noch direkt an ihm beteiligt war, sind meine Gedanken und Gerete bei der Familie des Opfers.",
+      "ref_words": 37
+    },
+    {
+      "audio_ms": 7800,
+      "decode_ms": 558,
+      "errors": 0,
+      "file": "14773722935832990560.wav",
+      "hyp": "Die Wissenschaftler kamen zu dem Schluss, dass die dunkle Materie auf andere dunkle Materie in der gleichen Weise wirkt wie normale Materie.",
+      "ref_words": 22
+    },
+    {
+      "audio_ms": 13380,
+      "decode_ms": 762,
+      "errors": 1,
+      "file": "12776449081388495774.wav",
+      "hyp": "Die Kommission war Martillis Antwort auf die weitverbreiteten regimekritischen Proteste, die im Oktober begannen.",
+      "ref_words": 14
+    },
+    {
+      "audio_ms": 12000,
+      "decode_ms": 827,
+      "errors": 1,
+      "file": "17743281006726942718.wav",
+      "hyp": "Die meisten Gebäude an den Rändern des Komplexes wurden wieder aufgebaut, um den Touristen einen besseren Eindruck davon zu vermitteln, wie sie ursprünglich aussehen.",
+      "ref_words": 24
+    },
+    {
+      "audio_ms": 13680,
+      "decode_ms": 760,
+      "errors": 3,
+      "file": "3193521992132875601.wav",
+      "hyp": "Auf der Nahen Seite könnte es mehr Maria geben, da die Kruste dünner ist. Es war einfacher für die Larva an die Oberfläche aufzusteigen.",
+      "ref_words": 23
+    },
+    {
+      "audio_ms": 10200,
+      "decode_ms": 602,
+      "errors": 1,
+      "file": "9900611883450917327.wav",
+      "hyp": "Die Klang- und Lichtschuh bei den Pyramiden ist eine der interessantesten Attraktionen für Kinder in der Gegend.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 13560,
+      "decode_ms": 942,
+      "errors": 5,
+      "file": "13340325550442074798.wav",
+      "hyp": "Da die Lichtverschmutzung während ihrer Hochphase nicht das Problem darstellt, das es heute ist, befinden sie sich in der Regel in Städten oder auf Universitätsgelände, die leichter zu erreichen sind als die neueren Zeit errichteten.x",
+      "ref_words": 36
+    },
+    {
+      "audio_ms": 17700,
+      "decode_ms": 1035,
+      "errors": 0,
+      "file": "6929877932503939126.wav",
+      "hyp": "Weitere Themen auf der Tagesordnung in Bali sind die Rettung der noch verbliebenen Wälder der Welt und die gemeinsame Nutzung von Technologien, die den Entwicklungsländern helfen sollen, auf weniger umweltschädliche Weise zu wachsen.",
+      "ref_words": 33
+    },
+    {
+      "audio_ms": 15600,
+      "decode_ms": 842,
+      "errors": 0,
+      "file": "5395409816123967672.wav",
+      "hyp": "Im warmen Klima des Mittleren Ostens kamen Häusern keine so große Bedeutung zu.",
+      "ref_words": 13
+    },
+    {
+      "audio_ms": 16020,
+      "decode_ms": 983,
+      "errors": 0,
+      "file": "2657886852505727674.wav",
+      "hyp": "Die Szenen werden auf den Pyramiden dargestellt, wobei die verschiedenen Pyramiden beleuchtet werden.",
+      "ref_words": 13
+    },
+    {
+      "audio_ms": 6180,
+      "decode_ms": 365,
+      "errors": 1,
+      "file": "6612618187864261311.wav",
+      "hyp": "Er bezeichnete die Gerüchte als politisches Geschwätz und Albenheit.",
+      "ref_words": 9
+    },
+    {
+      "audio_ms": 4560,
+      "decode_ms": 347,
+      "errors": 0,
+      "file": "15465639271971157415.wav",
+      "hyp": "Diese Paare können sich für einen Adoptionsplan für ihr Baby entscheiden.",
+      "ref_words": 11
+    },
+    {
+      "audio_ms": 26220,
+      "decode_ms": 1554,
+      "errors": 1,
+      "file": "16429321293940476178.wav",
+      "hyp": "Die am leichtesten zugänglichen Pflanzenressourcen wären die Proteine in Blättern und Fülsenfrüchten gewesen, doch diese sind für Primaten wie uns schwer verdaulich, es sei denn, sie werden gekocht.",
+      "ref_words": 28
+    },
+    {
+      "audio_ms": 9000,
+      "decode_ms": 539,
+      "errors": 1,
+      "file": "10920563566316038231.wav",
+      "hyp": "Für die Archipelie und Seen brauchen Sie nicht unbedingt eine Yacht.",
+      "ref_words": 11
+    },
+    {
+      "audio_ms": 10860,
+      "decode_ms": 660,
+      "errors": 0,
+      "file": "322566282770044812.wav",
+      "hyp": "Die Teilnehmerzahl war so groß, dass es nicht allen möglich war, Zugang zur Bestattung auf dem Petersplatz zu erhalten.",
+      "ref_words": 19
+    },
+    {
+      "audio_ms": 9720,
+      "decode_ms": 602,
+      "errors": 3,
+      "file": "2074231104398719826.wav",
+      "hyp": "These are sometimes crowded family beaches with a good range of shops aligning the shore, swinging safe.",
+      "ref_words": 18
+    },
+    {
+      "audio_ms": 19560,
+      "decode_ms": 1274,
+      "errors": 4,
+      "file": "1722118868151836971.wav",
+      "hyp": "Current Senator and Argentine First Lady Cristas de Kreiner announced her presidential candidacy yesterday evening in La Plata, a city 50 km 31 miles away from Buenos Aires.",
+      "ref_words": 29
+    },
+    {
+      "audio_ms": 9900,
+      "decode_ms": 731,
+      "errors": 0,
+      "file": "2133693849393745219.wav",
+      "hyp": "It is related to, but usually not involving alpine style ski touring or mountaineering, the latter ones done in steep terrain and requiring much stiffer skis and boots.",
+      "ref_words": 28
+    },
+    {
+      "audio_ms": 10380,
+      "decode_ms": 639,
+      "errors": 2,
+      "file": "2782797728435367637.wav",
+      "hyp": "In 2002, Goma was destroyed by lava from the Naruton volcano which buried most of the town's streets, particularly the town center.",
+      "ref_words": 22
+    },
+    {
+      "audio_ms": 10440,
+      "decode_ms": 666,
+      "errors": 1,
+      "file": "1803816418609037922.wav",
+      "hyp": "Many German baked goods feature almonds, hazelnuts, and other tree nuts. Popular cakes often pair particularly well with a cup of strong coffee.",
+      "ref_words": 24
+    },
+    {
+      "audio_ms": 11880,
+      "decode_ms": 780,
+      "errors": 1,
+      "file": "13070914954918539330.wav",
+      "hyp": "The composition of these crystals matches those found in urine of affected pets when compared by infrared spectroscopy FTIR.",
+      "ref_words": 20
+    },
+    {
+      "audio_ms": 7500,
+      "decode_ms": 452,
+      "errors": 1,
+      "file": "5381110210154713971.wav",
+      "hyp": "He was initially hospitalised in the James Paget Hospital in Great Yarth.",
+      "ref_words": 12
+    },
+    {
+      "audio_ms": 5640,
+      "decode_ms": 415,
+      "errors": 0,
+      "file": "3562415917464695718.wav",
+      "hyp": "The smaller the Rossby number, the less active the star with respect to magnetic reversals.",
+      "ref_words": 15
+    },
+    {
+      "audio_ms": 12420,
+      "decode_ms": 818,
+      "errors": 0,
+      "file": "5904418145588789259.wav",
+      "hyp": "Congress began funding the Obscenity Initiative in fiscal 2005 and specified that the FBI must devote 10 agents to adult pornography.",
+      "ref_words": 21
+    },
+    {
+      "audio_ms": 6360,
+      "decode_ms": 417,
+      "errors": 0,
+      "file": "15004506730396162914.wav",
+      "hyp": "He has been unable to take the drugs needed to overcome his pain as they are banned from the games.",
+      "ref_words": 20
+    },
+    {
+      "audio_ms": 7520,
+      "decode_ms": 504,
+      "errors": 0,
+      "file": "16702780028313283623.wav",
+      "hyp": "Everything in the universe is made of matter. All matter is made of tiny particles called atoms.",
+      "ref_words": 17
+    },
+    {
+      "audio_ms": 12780,
+      "decode_ms": 761,
+      "errors": 2,
+      "file": "11426556553252626005.wav",
+      "hyp": "The harbour was the site of an infamous naval standoff in 1889 when seven ships from Germany, the US, and Britain refused to leave the harbour.",
+      "ref_words": 26
+    },
+    {
+      "audio_ms": 17460,
+      "decode_ms": 1020,
+      "errors": 2,
+      "file": "11766033532714442721.wav",
+      "hyp": "Since 1966, the Sundarbans have been a wildlife sanctuary and it is estimated there are now 400 royal Bangal tigers and about 30,000 spotted deer in the area.",
+      "ref_words": 30
+    },
+    {
+      "audio_ms": 10560,
+      "decode_ms": 614,
+      "errors": 1,
+      "file": "1003119935936341070.wav",
+      "hyp": "However, due to the slow communication channels, styles in the west could lag behind by 25 to 30 years.",
+      "ref_words": 19
+    },
+    {
+      "audio_ms": 14040,
+      "decode_ms": 788,
+      "errors": 5,
+      "file": "17722393517246760407.wav",
+      "hyp": "He was greeted by Singapore's Deputy Prime Minister Wang Kang Singh and discussed trade and terrorism issues with the Singapore Prime Minister Lee Hasen Long.",
+      "ref_words": 25
+    },
+    {
+      "audio_ms": 10680,
+      "decode_ms": 650,
+      "errors": 2,
+      "file": "8148321977143490493.wav",
+      "hyp": "The Pittvice Lakes National Park is heavily forest mainly with beech, spruce, and fir trees, and features a mixture of alpine and Mediterranean vegetation.",
+      "ref_words": 24
+    },
+    {
+      "audio_ms": 10680,
+      "decode_ms": 719,
+      "errors": 1,
+      "file": "2939761992885557861.wav",
+      "hyp": "During the Revolutionary War, the thirteen states first formed a weak central government, with Congress being its only component under the Articles of Confederation.",
+      "ref_words": 25
+    },
+    {
+      "audio_ms": 10020,
+      "decode_ms": 578,
+      "errors": 0,
+      "file": "12784232275162817860.wav",
+      "hyp": "Congress began funding the Obscenity Initiative in fiscal 2005 and specified that the FBI must devote 10 agents to adult pornography.",
+      "ref_words": 21
+    },
+    {
+      "audio_ms": 7680,
+      "decode_ms": 497,
+      "errors": 1,
+      "file": "14210445503617137582.wav",
+      "hyp": "Traffic flow is a study of the movement of individual drivers and vehicles between two points and the interactions they make with one another.",
+      "ref_words": 24
+    },
+    {
+      "audio_ms": 6900,
+      "decode_ms": 476,
+      "errors": 1,
+      "file": "14146977097620621690.wav",
+      "hyp": "To get the best views of Hong Kong, leave the island and head for the Kulloon waterfront opposite.",
+      "ref_words": 18
+    },
+    {
+      "audio_ms": 7800,
+      "decode_ms": 506,
+      "errors": 0,
+      "file": "8582392026322819617.wav",
+      "hyp": "Regional and seasonal severe weather phenomena include blizzards, snowstorms, ice storms, and dust storms.",
+      "ref_words": 14
+    },
+    {
+      "audio_ms": 4860,
+      "decode_ms": 386,
+      "errors": 0,
+      "file": "12820699144181559822.wav",
+      "hyp": "It has brought us the train, the car and many other transportation devices.",
+      "ref_words": 13
+    },
+    {
+      "audio_ms": 6600,
+      "decode_ms": 446,
+      "errors": 0,
+      "file": "6351367445025505944.wav",
+      "hyp": "Lions are the most social cats living in large groups called prides.",
+      "ref_words": 12
+    },
+    {
+      "audio_ms": 7920,
+      "decode_ms": 493,
+      "errors": 1,
+      "file": "837008417921522673.wav",
+      "hyp": "Some people thought he was right, but many people believed the opposite, that the solar system moved around the earth, including the sun and even other stars.",
+      "ref_words": 28
+    },
+    {
+      "audio_ms": 19800,
+      "decode_ms": 1198,
+      "errors": 2,
+      "file": "6263891810431071444.wav",
+      "hyp": "Their thermal behavior is not as steady as large caves on Earth that often maintain a fairly constant temperature but it is consistent with these being deep holes in the ground, said Glyn Cushing of the United States Geological Survey USGS astrology team and of Northern Arizona University located in Flagstaff, Arizona.",
+      "ref_words": 52
+    },
+    {
+      "audio_ms": 12000,
+      "decode_ms": 647,
+      "errors": 3,
+      "file": "8613346643514615014.wav",
+      "hyp": "It is one of the main attractions of South Africa and is considered the flagship of South African National Parks Sans Parks.",
+      "ref_words": 22
+    },
+    {
+      "audio_ms": 19660,
+      "decode_ms": 1021,
+      "errors": 1,
+      "file": "13542330409815692480.wav",
+      "hyp": "We agree with the USOC's statement that the interests of our athletes and clubs and their sport may be better served by moving forward with meaningful change within our organization rather than desertification.",
+      "ref_words": 33
+    },
+    {
+      "audio_ms": 12600,
+      "decode_ms": 748,
+      "errors": 1,
+      "file": "1963592535181342965.wav",
+      "hyp": "The other nominations include Best Picture, Director, Cinematography, Costume Design, Film Editing, Origin score, Production Design, sound editing, sound mixing, and original screenplay.",
+      "ref_words": 23
+    },
+    {
+      "audio_ms": 15360,
+      "decode_ms": 956,
+      "errors": 1,
+      "file": "9622275213947999273.wav",
+      "hyp": "The job of navies has traditionally been to ensure that your country maintains the ability to move your people and goods while at the same time interfering with your enemy's abilities to move his people and goods.",
+      "ref_words": 37
+    },
+    {
+      "audio_ms": 12120,
+      "decode_ms": 754,
+      "errors": 6,
+      "file": "15820671163473629623.wav",
+      "hyp": "Buses depart the interdistrict bus station across the river throughout the day, though most especially those heading to the east in Jakar Bhutan, leave between 6:30 and 7:30.",
+      "ref_words": 31
+    }
+  ],
+  "engine": "sherpa-parakeet",
+  "env": {
+    "build": "release",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "git_commit": "6fb691ca66206bae915c1f799a4ac9f726836475",
+    "gpu": "none detected (nvidia-smi not available); GPU numbers not measured",
+    "kernel": "6.18.44-fc-v3140",
+    "logical_cores": 4,
+    "os": "Linux (Ubuntu 24.04)",
+    "ram_total_mb": 16087,
+    "sherpa_onnx": "2.0.4 (CPU, ONNX Runtime, static)",
+    "threads_used": 4
+  },
+  "load_ms": 10214,
+  "model_files": [
+    {
+      "file": "encoder.int8.onnx",
+      "sha256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"
+    },
+    {
+      "file": "decoder.int8.onnx",
+      "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+    },
+    {
+      "file": "joiner.int8.onnx",
+      "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+    }
+  ],
+  "per_language": {
+    "de": {
+      "audio_minutes": 7.1,
+      "rtf_p50": 0.064,
+      "rtf_p95": 0.086,
+      "rtf_total": 0.065,
+      "utterances": 30,
+      "wer_pooled": 0.0484
+    },
+    "en": {
+      "audio_minutes": 5.5,
+      "rtf_p50": 0.062,
+      "rtf_p95": 0.074,
+      "rtf_total": 0.062,
+      "utterances": 30,
+      "wer_pooled": 0.0597
+    }
+  },
+  "rss_after_load_mb": 876,
+  "rss_before_load_mb": 67
+}

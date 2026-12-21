@@ -1,0 +1,222 @@
+{
+  "hardware": {
+    "arch": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "gpu": null,
+    "logicalCores": 4,
+    "os": "linux",
+    "ramTotalBytes": 16868483072
+  },
+  "ollamaVersion": "0.40.24",
+  "raw": [
+    {
+      "cold": true,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 263.654568,
+      "model": "sky-ci:latest",
+      "run": 0,
+      "totalMs": 279.826226
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 5.5372829999999995,
+      "model": "sky-ci:latest",
+      "run": 1,
+      "totalMs": 22.174169
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 4.708702000000001,
+      "model": "sky-ci:latest",
+      "run": 2,
+      "totalMs": 18.107964
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 4.257741,
+      "model": "sky-ci:latest",
+      "run": 3,
+      "totalMs": 17.317651
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.935114,
+      "model": "sky-ci:latest",
+      "run": 4,
+      "totalMs": 18.649339
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.444417,
+      "model": "sky-ci:latest",
+      "run": 5,
+      "totalMs": 15.639291
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.91963,
+      "model": "sky-ci:latest",
+      "run": 6,
+      "totalMs": 17.004189
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.834558,
+      "model": "sky-ci:latest",
+      "run": 7,
+      "totalMs": 15.102310000000001
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.726389,
+      "model": "sky-ci:latest",
+      "run": 8,
+      "totalMs": 15.565764
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 2.983248,
+      "model": "sky-ci:latest",
+      "run": 9,
+      "totalMs": 15.916005
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 6.198391999999999,
+      "model": "sky-ci:latest",
+      "run": 10,
+      "totalMs": 16.629914
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.942267,
+      "model": "sky-ci:latest",
+      "run": 11,
+      "totalMs": 17.808249
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.763315,
+      "model": "sky-ci:latest",
+      "run": 12,
+      "totalMs": 16.834355
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 4.338667,
+      "model": "sky-ci:latest",
+      "run": 13,
+      "totalMs": 16.647581000000002
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.997176,
+      "model": "sky-ci:latest",
+      "run": 14,
+      "totalMs": 14.982038
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 2.943874,
+      "model": "sky-ci:latest",
+      "run": 15,
+      "totalMs": 17.23691
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 2.9838109999999998,
+      "model": "sky-ci:latest",
+      "run": 16,
+      "totalMs": 16.687532
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 6.032993,
+      "model": "sky-ci:latest",
+      "run": 17,
+      "totalMs": 19.648896
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.3087329999999997,
+      "model": "sky-ci:latest",
+      "run": 18,
+      "totalMs": 14.530538
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 3.5486079999999998,
+      "model": "sky-ci:latest",
+      "run": 19,
+      "totalMs": 15.869692
+    },
+    {
+      "cold": false,
+      "error": null,
+      "firstReasoningMs": null,
+      "firstTextMs": 4.197854,
+      "model": "sky-ci:latest",
+      "run": 20,
+      "totalMs": 13.264779
+    }
+  ],
+  "runsPerModel": 20,
+  "scenario": "first-text",
+  "summary": [
+    {
+      "coldFirstTextMs": 263.654568,
+      "errors": 0,
+      "model": "sky-ci:latest",
+      "noText": 0,
+      "requests": 21,
+      "warmFirstTextMs": {
+        "max": 6.198391999999999,
+        "median": 3.935114,
+        "min": 2.943874,
+        "n": 20,
+        "p95": 6.032993
+      }
+    }
+  ],
+  "timeoutSecs": 60,
+  "url": "http://127.0.0.1:11434"
+}

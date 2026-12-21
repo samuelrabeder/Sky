@@ -13,7 +13,7 @@ import {
 } from "../lib/history";
 import type { ConversationSummary, DeleteAllReport, ExportFormat, SearchHit } from "../lib/types";
 import { actionButton } from "./CopyButton";
-import { Close, MoreHorizontal, Pin, Plus } from "./icons";
+import { Close, MoreHorizontal, Pin, Plus, Sidebar } from "./icons";
 
 /** An open chat that exists only in memory (temporary, or not saved). */
 export interface MemoryChat {
@@ -50,23 +50,30 @@ interface Props {
   onExport: (id: string, format: ExportFormat) => Promise<string | null>;
   onSearch: (query: string) => Promise<SearchHit[]>;
   onRetry: () => void;
+  /**
+   * Docked as a side rail in a wide window (Sky v6 layout): part of the page instead of a modal
+   * slide-over. It takes no focus when it appears, keeps no focus trap and has no scrim; Escape
+   * only leaves an open rename or delete confirmation, and `onClose` collapses the rail.
+   */
+  docked?: boolean;
 }
 
 type RowMode = "actions" | "rename" | "delete";
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const rowButton =
-  "min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:hover:bg-white/10";
+  "min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
 const smallButton =
-  "rounded-full border border-black/10 px-2.5 py-0.5 text-[11px] hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10";
+  "rounded-full border border-line px-2.5 py-0.5 text-[11px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40";
 
 /**
  * Chat history (chapter 07 part 3): a slide-over from the left inside the compact window. A modal
- * dialog: focus stays inside, Escape closes it (an open rename or delete confirmation first).
+ * dialog: focus stays inside, Escape closes it (an open rename or delete confirmation first). In a
+ * wide window it is docked as the side rail instead (`docked`).
  */
 export function HistoryPanel(props: Props) {
-  const { conversations, listError, storeError, onClose, onNewChat, onRetry } = props;
-  const panel = useRef<HTMLDivElement>(null);
+  const { conversations, listError, storeError, onClose, onNewChat, onRetry, docked = false } = props;
+  const panel = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const newChatButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -79,7 +86,10 @@ export function HistoryPanel(props: Props) {
   const query = searchQuery(input);
 
   // Focus starts in the search box; when searching is off (the store is unusable) on "New chat".
+  // The docked rail is part of the page and does not take focus when it appears.
+  const dockedAtMount = useRef(docked);
   useLayoutEffect(() => {
+    if (dockedAtMount.current) return;
     const search = searchInput.current;
     if (search && !search.disabled) search.focus();
     else newChatButton.current?.focus();
@@ -106,24 +116,26 @@ export function HistoryPanel(props: Props) {
   }, [query, onSearch]);
 
   const onKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
+    (e: KeyboardEvent<HTMLElement>) => {
       if (e.key === "Escape") {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- keyCode 229: IME composition in WebKit
         if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
+        // Docked, Escape with nothing open in the rail is the window's (it hides Sky).
+        if (docked && !row) return;
         e.preventDefault();
         if (row && row.mode !== "actions") setRow({ id: row.id, mode: "actions" });
         else if (row) setRow(null);
         else onClose();
         return;
       }
-      if (e.key !== "Tab" || !panel.current) return;
+      if (docked || e.key !== "Tab" || !panel.current) return;
       const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const target = trapFocusIndex(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey);
       if (target === null) return;
       e.preventDefault();
       items[target]?.focus();
     },
-    [row, onClose],
+    [row, onClose, docked],
   );
 
   /** Runs a row action and reports its failure in the panel. */
@@ -148,29 +160,21 @@ export function HistoryPanel(props: Props) {
   const searching = query !== null;
   const shownResults = results && results.query === query ? results : null;
 
-  return (
-    <div className="absolute inset-x-0 top-11 bottom-0 z-30 flex">
-      <div
-        ref={panel}
-        id="sky-history"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={onKeyDown}
-        className="animate-slide-in flex w-[min(20rem,88%)] flex-col border-r border-black/10 bg-neutral-50 shadow-xl dark:border-white/10 dark:bg-neutral-900"
-      >
-        <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5">
+  const body = (
+    <>
+        <div className={`flex items-center gap-2 px-3 ${docked ? "h-14 shrink-0" : "pt-2.5 pb-1.5"}`}>
           <h2 id={titleId} className="flex-1 text-[13px] font-semibold tracking-tight">
-            Chats
+            {docked ? <span className="text-[17px] tracking-[-0.03em]">Sky</span> : "Chats"}
+            {docked && <span className="sr-only"> chats</span>}
           </h2>
           <button
             type="button"
-            aria-label="Close chats"
-            title="Close (Esc)"
+            aria-label={docked ? "Hide chats" : "Close chats"}
+            title={docked ? "Hide chats" : "Close (Esc)"}
             onClick={onClose}
-            className="grid size-7 place-items-center rounded-md text-neutral-600 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-400 dark:hover:bg-white/10"
+            className="grid size-8 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
-            <Close />
+            {docked ? <Sidebar /> : <Close />}
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5 px-3 pb-2">
@@ -202,11 +206,11 @@ export function HistoryPanel(props: Props) {
             placeholder="Search chats"
             aria-label="Search chats"
             disabled={storeError !== null}
-            className="w-full rounded-md border border-black/10 bg-white px-2.5 py-1.5 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50 dark:border-white/15 dark:bg-neutral-800"
+            className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50"
           />
         </div>
         {(storeError || listError) && (
-          <div role="alert" className="selectable mx-3 mb-2 flex flex-col items-start gap-1 text-[11px] text-amber-800 dark:text-amber-300">
+          <div role="alert" className="selectable mx-3 mb-2 flex flex-col items-start gap-1 text-[11px] text-warn">
             <p className="break-words">
               {storeError
                 ? `Chats are not being saved: ${storeError} New chats are kept in memory only until Sky closes.`
@@ -221,7 +225,7 @@ export function HistoryPanel(props: Props) {
           <p
             role={notice.error ? "alert" : "status"}
             className={`selectable mx-3 mb-2 break-words text-[11px] ${
-              notice.error ? "text-rose-700 dark:text-rose-400" : "text-neutral-600 dark:text-neutral-400"
+              notice.error ? "text-danger" : "text-muted"
             }`}
           >
             {notice.text}
@@ -256,7 +260,7 @@ export function HistoryPanel(props: Props) {
                 </Section>
               )}
               {groups === null && storeError === null && listError === null && (
-                <p role="status" className="px-2 py-1 text-[12px] text-neutral-600 dark:text-neutral-400">
+                <p role="status" className="px-2 py-1 text-[12px] text-muted">
                   Loading chats…
                 </p>
               )}
@@ -275,7 +279,7 @@ export function HistoryPanel(props: Props) {
                 </Section>
               )}
               {groups && groups.pinned.length + groups.recent.length === 0 && (
-                <p className="px-2 py-1 text-[12px] text-neutral-600 dark:text-neutral-400">No saved chats yet.</p>
+                <p className="px-2 py-1 text-[12px] text-muted">No saved chats yet.</p>
               )}
             </>
           )}
@@ -296,9 +300,39 @@ export function HistoryPanel(props: Props) {
             }}
           />
         )}
+    </>
+  );
+
+  if (docked) {
+    return (
+      <aside
+        ref={panel}
+        id="sky-history"
+        aria-labelledby={titleId}
+        onKeyDown={onKeyDown}
+        className="flex w-64 shrink-0 flex-col border-r border-line bg-rail"
+      >
+        {body}
+      </aside>
+    );
+  }
+  return (
+    <div className="absolute inset-x-0 top-14 bottom-0 z-30 flex">
+      <div
+        ref={(el) => {
+          panel.current = el;
+        }}
+        id="sky-history"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={onKeyDown}
+        className="animate-slide-in flex w-[min(20rem,88%)] flex-col border-r border-line bg-rail shadow-pop"
+      >
+        {body}
       </div>
       {/* The dimmed rest of the window closes the panel on click (keyboard users have Esc). */}
-      <div aria-hidden="true" className="flex-1 bg-black/20" onClick={onClose} />
+      <div aria-hidden="true" className="flex-1 bg-scrim" onClick={onClose} />
     </div>
   );
 }
@@ -310,10 +344,10 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
   const textId = useId();
   if (!confirming) {
     return (
-      <div className="border-t border-black/5 px-3 py-2 dark:border-white/10">
+      <div className="border-t border-line px-3 py-2">
         <button
           type="button"
-          className={`${smallButton} text-rose-700 dark:text-rose-400`}
+          className={`${smallButton} text-danger`}
           disabled={running}
           title={running ? "Stop the running replies first" : undefined}
           onClick={() => setConfirming(true)}
@@ -324,8 +358,8 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
     );
   }
   return (
-    <div role="group" aria-labelledby={textId} className="flex flex-col gap-1.5 border-t border-black/5 px-3 py-2 dark:border-white/10">
-      <p id={textId} className="text-[11px] text-neutral-700 dark:text-neutral-300">
+    <div role="group" aria-labelledby={textId} className="flex flex-col gap-1.5 border-t border-line px-3 py-2">
+      <p id={textId} className="text-[11px] text-muted">
         Delete all {count === 1 ? "1 saved chat" : `${count} saved chats`}? This cannot be undone. Sky also cleans its own
         backup copies of the database, so restoring an earlier version after an update does not bring them back.
       </p>
@@ -334,7 +368,7 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
           type="button"
           // The confirmation replaces the button that opened it, so focus moves here.
           autoFocus
-          className={`${smallButton} border-rose-600/40 text-rose-700 dark:text-rose-400`}
+          className={`${smallButton} border-danger/40 text-danger`}
           disabled={busy || running}
           onClick={() => {
             setBusy(true);
@@ -390,7 +424,7 @@ function MemoryRow({
       <div className="flex items-center">
         <button type="button" className={rowButton} onClick={() => onOpen(chat.key)}>
           <RowTitle title={chat.title} streaming={chat.streaming} />
-          <span className="ml-1 text-[10px] text-neutral-600 dark:text-neutral-400">
+          <span className="ml-1 text-[10px] text-muted">
             {chat.temporary ? "Temporary" : "Not saved"}
           </span>
         </button>
@@ -426,7 +460,7 @@ function MemoryRow({
             <button
               ref={confirmButton}
               type="button"
-              className={`${smallButton} border-rose-700/40 text-rose-700 dark:border-rose-400/40 dark:text-rose-400`}
+              className={`${smallButton} border-danger/40 text-danger`}
               onClick={() => {
                 setRow(null);
                 onDiscard(chat.key);
@@ -456,7 +490,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const id = useId();
   return (
     <section aria-labelledby={id} className="mt-1">
-      <h3 id={id} className="px-2 pt-2 pb-1 text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+      <h3 id={id} className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted">
         {title}
       </h3>
       <ul className="flex flex-col">{children}</ul>
@@ -487,21 +521,21 @@ export function SearchResults({
 }) {
   if (results === null) {
     return (
-      <p role="status" className="px-2 py-1 text-[12px] text-neutral-600 dark:text-neutral-400">
+      <p role="status" className="px-2 py-1 text-[12px] text-muted">
         Searching…
       </p>
     );
   }
   if ("error" in results) {
     return (
-      <p role="alert" className="selectable px-2 py-1 text-[12px] text-rose-700 dark:text-rose-400">
+      <p role="alert" className="selectable px-2 py-1 text-[12px] text-danger">
         {results.error}
       </p>
     );
   }
   if (results.hits.length === 0) {
     return (
-      <p role="status" className="px-2 py-1 text-[12px] text-neutral-600 dark:text-neutral-400">
+      <p role="status" className="px-2 py-1 text-[12px] text-muted">
         No matching chats.
       </p>
     );
@@ -514,15 +548,15 @@ export function SearchResults({
             type="button"
             aria-current={hit.conversationId === currentConversationId ? "true" : undefined}
             onClick={() => onOpen(hit.conversationId)}
-            className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:hover:bg-white/10"
+            className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
             <span className="w-full truncate text-[12px] font-medium">{displayTitle(hit.title)}</span>
             {hit.snippet !== "" && (
-              <span className="line-clamp-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+              <span className="line-clamp-2 text-[11px] text-muted">
                 {/* Text nodes only: the snippet is never parsed as HTML. */}
                 {snippetParts(hit.snippet).map((part, j) =>
                   part.mark ? (
-                    <mark key={j} className="rounded-sm bg-amber-200 px-0.5 text-inherit dark:bg-amber-500/40">
+                    <mark key={j} className="rounded-sm bg-warn-soft px-0.5 text-inherit">
                       {part.text}
                     </mark>
                   ) : (
@@ -575,7 +609,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
       <div className="flex items-center">
         <button
           type="button"
-          className={`${rowButton} ${c.id === currentConversationId ? "bg-black/5 font-medium dark:bg-white/10" : ""}`}
+          className={`${rowButton} ${c.id === currentConversationId ? "bg-sunken font-medium" : ""}`}
           aria-current={c.id === currentConversationId ? "true" : undefined}
           title={title}
           onClick={() => onOpen(c.id)}
@@ -591,7 +625,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
           onClick={() => {
             setRow(mode === null ? { id: c.id, mode: "actions" } : null);
           }}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-neutral-600 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:text-neutral-400 dark:hover:bg-white/10"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
           <MoreHorizontal />
         </button>
@@ -636,7 +670,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
           </button>
           <button
             type="button"
-            className={`${actionButton} text-rose-700 dark:text-rose-400`}
+            className={`${actionButton} text-danger`}
             disabled={running}
             title={running ? "Stop the reply first" : undefined}
             onClick={() => setRow({ id: c.id, mode: "delete" })}
@@ -679,7 +713,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
                 back();
               }
             }}
-            className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-2 py-1 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:border-white/15 dark:bg-neutral-800"
+            className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           />
           <button type="submit" className={smallButton}>
             Save
@@ -696,7 +730,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
             <button
               ref={confirmButton}
               type="button"
-              className={`${smallButton} border-rose-700/40 text-rose-700 dark:border-rose-400/40 dark:text-rose-400`}
+              className={`${smallButton} border-danger/40 text-danger`}
               onClick={() => void act(async () => {
                 await onDelete(c.id);
                 return "Chat deleted.";

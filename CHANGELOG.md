@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Sky v6 look (V6-1): black, white and grey with one blue accent (`#136cda` light, `#75bbff` dark); the app now uses the design tokens in `src/ui/tokens.css` everywhere (no per-component `dark:` colours). In windows at least 761 px wide the chat list is docked as a collapsible side rail; narrower windows keep the slide-over. Messages and the composer share a centred 720 px reading column; the composer is a rounded card with the message on top and its actions below (Tab order: message, Attach, Pause/Stop or Send). Settings open as a centred modal overlay over the chat instead of replacing it. Title bar 56 px with the model as its main label.
+
 ### Added
 
 - Phase 0 (interface sprint): feature modules (`src-tauri/src/features/<x>/`) with generated per-feature permission sets ([ADR 0011](docs/adr/0011-feature-modules-and-event-bus.md)); app event bus `sky://event` (`{ topic, payload, ts }`, `onSkyEvent`, listen-only for the WebView) with `pull.started` and `pull.finished`; `AppError` for non-provider commands.

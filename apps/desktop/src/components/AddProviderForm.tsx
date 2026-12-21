@@ -36,7 +36,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
   }, []);
 
   if (!preset) {
-    return <p className="text-[12px] text-neutral-600 dark:text-neutral-400">No provider presets available.</p>;
+    return <p className="text-[12px] text-muted">No provider presets available.</p>;
   }
 
   const validation = validateAddForm(preset, form);
@@ -63,7 +63,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
   return (
     <form
       aria-label="Add provider"
-      className="flex flex-col gap-3 rounded-xl border border-black/10 p-3 dark:border-white/15"
+      className="flex flex-col gap-3 rounded-xl border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -145,7 +145,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
             onChange={(e) => patch({ apiKey: e.target.value })}
             className={`${inputClass} selectable`}
           />
-          <span id={ids.hint} className="text-[11px] text-neutral-600 dark:text-neutral-400">
+          <span id={ids.hint} className="text-[11px] text-muted">
             Stored in the operating system's credential store. Sky never shows it again.
           </span>
         </Field>
@@ -153,7 +153,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
       {validation.consentRequired && (
         <label
           htmlFor={ids.consent}
-          className="flex items-start gap-2 rounded-lg bg-amber-50 p-2 text-[12px] leading-relaxed text-amber-900 dark:bg-amber-400/10 dark:text-amber-200"
+          className="flex items-start gap-2 rounded-lg bg-warn-soft p-2 text-[12px] leading-relaxed text-warn"
         >
           <input
             id={ids.consent}
@@ -167,14 +167,14 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
         </label>
       )}
       {form.baseUrl.trim() !== "" && validation.errors.length > 0 && (
-        <ul className="text-[11px] text-rose-700 dark:text-rose-300">
+        <ul className="text-[11px] text-danger">
           {validation.errors.map((message) => (
             <li key={message}>{message}</li>
           ))}
         </ul>
       )}
       {error && (
-        <p role="alert" className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300">
+        <p role="alert" className="selectable text-[12px] break-words text-danger">
           {error}
         </p>
       )}
@@ -204,10 +204,10 @@ export function Field(props: { id: string; label: string; children: React.ReactN
 }
 
 export const inputClass =
-  "rounded-lg border border-black/10 bg-white px-2 py-1.5 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50 dark:border-white/15 dark:bg-neutral-800";
+  "rounded-lg border border-line bg-surface px-2 py-1.5 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50";
 export const secondaryButton =
-  "rounded-full border border-black/10 px-3 py-1 text-[12px] hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10";
+  "rounded-full border border-line px-3 py-1 text-[12px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40";
 export const primaryButton =
-  "rounded-full bg-neutral-900 px-3 py-1 text-[12px] text-white hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-30 dark:bg-white dark:text-neutral-900";
+  "rounded-full bg-ink px-3 py-1 text-[12px] text-ink-fg hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:outline-none disabled:opacity-30";
 export const dangerButton =
-  "rounded-full bg-rose-700 px-3 py-1 text-[12px] text-white hover:opacity-80 focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:outline-none disabled:opacity-40";
+  "rounded-full bg-danger px-3 py-1 text-[12px] text-surface hover:opacity-80 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-40";

@@ -1,0 +1,181 @@
+{
+  "benchmark": "end-to-end",
+  "command": [
+    "target/release/sky-voice-bench",
+    "e2e",
+    "--models",
+    "/tmp/models/x",
+    "--corpus",
+    "/tmp/corpus/de",
+    "--stt",
+    "sherpa-parakeet",
+    "--tts",
+    "piper-de",
+    "--runs",
+    "10",
+    "--clips",
+    "5",
+    "--llm-first-token-ms",
+    "0",
+    "--llm-tps",
+    "30",
+    "--threads",
+    "4",
+    "--out",
+    "/tmp/results/full/e2e-parakeet-piper.json"
+  ],
+  "complete_turns": 2,
+  "corpus": [
+    {
+      "manifest_sha256": "5c4e4bd70b18e6041555197171a8bda964bbf6c1e2d6bd20b2a9b1d430ab5e06",
+      "name": "fleurs-de_de-test-first100-by-sha256",
+      "source": "google/fleurs test split, CC-BY-4.0"
+    }
+  ],
+  "description": "Microphone frames are paced in real time into the engine (hands-free mode, Silero VAD, endpoint pause 600 ms base); the language model is a stand-in with the stated first-token delay and speed; speaker is a virtual device. Latency is measured on the wall clock from the last sample of the user's speech to the first audio sample reaching the speaker queue consumer.",
+  "end_of_speech_to_first_audio_ms": {
+    "max": 1150.0,
+    "min": 969.0,
+    "p50": 1059.5,
+    "p95": 1140.95
+  },
+  "end_of_speech_to_submit_ms": {
+    "p50": 776.0,
+    "p95": 846.2
+  },
+  "env": {
+    "build": "release",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "git_commit": "6fb691ca66206bae915c1f799a4ac9f726836475",
+    "gpu": "none detected (nvidia-smi not available); GPU numbers not measured",
+    "kernel": "6.18.44-fc-v3140",
+    "logical_cores": 4,
+    "os": "Linux (Ubuntu 24.04)",
+    "ram_total_mb": 16087,
+    "sherpa_onnx": "2.0.4 (CPU, ONNX Runtime, static)",
+    "threads_used": 4
+  },
+  "espeak_available": true,
+  "llm_standin": {
+    "first_token_ms": 0,
+    "tokens_per_second_words": 30.0
+  },
+  "resources": {
+    "avg_cores_busy": 1.65,
+    "cpu_seconds": 488.92,
+    "end_rss_mb": 1182,
+    "peak_rss_mb": 1183,
+    "wall_seconds": 296.07
+  },
+  "runs": 10,
+  "stt": "sherpa-parakeet",
+  "tts": "piper-de",
+  "turns": [
+    {
+      "clip": "2898985736467661787.wav",
+      "end_of_speech_to_first_audio_ms": 1150,
+      "end_of_speech_to_submit_ms": 854,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1079,
+        "first_sentence_ms": 954,
+        "first_token_ms": 786,
+        "transcript_ms": 783
+      },
+      "transcript": "Sechs Geiseln, darunter die Kinder und Ältere, wurden wie auch die philippinischen Fotografen frühzeitig freigelassen.",
+      "wer": 0.0
+    },
+    {
+      "clip": "13598528500304921206.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -3037,
+      "engine_view_from_vad_end": null,
+      "transcript": "Unsere Sportler einsetzt.",
+      "wer": 0.903
+    },
+    {
+      "clip": "7519616025250741852.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -2065,
+      "engine_view_from_vad_end": null,
+      "transcript": "Dabei handelte es sich um Erde, Wasser, Luft und Feuer.",
+      "wer": 0.677
+    },
+    {
+      "clip": "781298712249931542.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -302,
+      "engine_view_from_vad_end": null,
+      "transcript": "Für die Springboks endete eine fünf Spiele lange Verlustserie.",
+      "wer": 0.0
+    },
+    {
+      "clip": "1230554609171138786.wav",
+      "end_of_speech_to_first_audio_ms": -471,
+      "end_of_speech_to_submit_ms": -736,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1449,
+        "first_sentence_ms": 1354,
+        "first_token_ms": 1187,
+        "transcript_ms": 1183
+      },
+      "transcript": "Im Norden ist die Region von der Sahelzone begrenzt und im Süden und Westen vom Atlantischen Ozean.",
+      "wer": 0.0
+    },
+    {
+      "clip": "2898985736467661787.wav",
+      "end_of_speech_to_first_audio_ms": 969,
+      "end_of_speech_to_submit_ms": 698,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 910,
+        "first_sentence_ms": 806,
+        "first_token_ms": 639,
+        "transcript_ms": 639
+      },
+      "transcript": "Sechs Geiseln, darunter die Kinder und Ältere, wurden wie auch die philippinischen Fotografen frühzeitig freigelassen.",
+      "wer": 0.0
+    },
+    {
+      "clip": "13598528500304921206.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -3129,
+      "engine_view_from_vad_end": null,
+      "transcript": "Sportler einsetzt.",
+      "wer": 0.935
+    },
+    {
+      "clip": "7519616025250741852.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -2536,
+      "engine_view_from_vad_end": null,
+      "transcript": "Und Feuer.",
+      "wer": 0.935
+    },
+    {
+      "clip": "781298712249931542.wav",
+      "end_of_speech_to_first_audio_ms": -189,
+      "end_of_speech_to_submit_ms": -480,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 980,
+        "first_sentence_ms": 857,
+        "first_token_ms": 690,
+        "transcript_ms": 689
+      },
+      "transcript": "Für die Springboks endete eine fünf Spiele lange Verlustserie.",
+      "wer": 0.0
+    },
+    {
+      "clip": "1230554609171138786.wav",
+      "end_of_speech_to_first_audio_ms": -297,
+      "end_of_speech_to_submit_ms": -570,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1254,
+        "first_sentence_ms": 1150,
+        "first_token_ms": 983,
+        "transcript_ms": 980
+      },
+      "transcript": "Im Norden ist die Region von der Sahel Zone begrenzt und im Süden und Westen vom Atlantischen Ozean.",
+      "wer": 0.118
+    }
+  ],
+  "turns_cut_off_by_pause_inside_sentence": 8
+}

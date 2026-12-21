@@ -60,7 +60,7 @@ export function PermissionGate() {
       {stopped && (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-red-300 bg-red-50 px-3 py-1.5 text-[12px] text-red-900 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100"
+          className="flex shrink-0 items-center gap-2 border-b border-danger/40 bg-danger-soft px-3 py-1.5 text-[12px] text-danger"
         >
           <span className="flex-1">Emergency stop is on. Sky refuses every action that needs permission.</span>
           <button
@@ -72,7 +72,7 @@ export function PermissionGate() {
                 .then((o) => stopState.set(o.stopped))
                 .catch((err: unknown) => setResumeError(errorMessage(err)));
             }}
-            className="rounded-md bg-white/70 px-2 py-0.5 font-medium hover:bg-white focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none dark:bg-white/10 dark:hover:bg-white/20"
+            className="rounded-md bg-surface/70 px-2 py-0.5 font-medium hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
             Resume
           </button>

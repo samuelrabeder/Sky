@@ -1,0 +1,425 @@
+{
+  "benchmark": "end-to-end",
+  "command": [
+    "target/release/sky-voice-bench",
+    "e2e",
+    "--models",
+    "/tmp/voice/models",
+    "--corpus",
+    "/tmp/voice/corpus/de",
+    "--stt",
+    "sherpa-parakeet",
+    "--tts",
+    "piper-de",
+    "--runs",
+    "20",
+    "--clips",
+    "20",
+    "--threads",
+    "4",
+    "--out",
+    "/tmp/voice/n-B-new600.json",
+    "--end-silence-ms",
+    "600",
+    "--terminal-pause-pct",
+    "100",
+    "--reevaluate",
+    "1"
+  ],
+  "complete_turns": 15,
+  "corpus": [
+    {
+      "manifest_sha256": "5c4e4bd70b18e6041555197171a8bda964bbf6c1e2d6bd20b2a9b1d430ab5e06",
+      "name": "fleurs-de_de-test-first100-by-sha256",
+      "source": "google/fleurs test split, CC-BY-4.0"
+    }
+  ],
+  "description": "Microphone frames are paced in real time into the engine (hands-free mode, Silero VAD, endpoint pause as recorded under \"endpoint\"); the language model is a stand-in with the stated first-token delay and speed; speaker is a virtual device. Latency is measured on the wall clock from the last frame the VAD flags as speech in the clip (the file's trailing silence is not counted) to the first audio sample reaching the speaker queue consumer.",
+  "end_of_speech_to_first_audio_ms": {
+    "max": 2377.0,
+    "min": 700.0,
+    "p50": 1441.0,
+    "p95": 2225.1
+  },
+  "end_of_speech_to_submit_ms": {
+    "p50": 1201.0,
+    "p95": 1973.3999999999999
+  },
+  "endpoint": {
+    "end_silence_ms": 600,
+    "reevaluate_during_pause": true,
+    "terminal_pause_pct": 100
+  },
+  "env": {
+    "build": "release",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "git_commit": "52febf12076a518d5dddbe4d7aadc6f4ae786b6a",
+    "gpu": "none detected (nvidia-smi not available); GPU numbers not measured",
+    "kernel": "6.18.44-fc-v3140",
+    "logical_cores": 4,
+    "os": "Linux (Ubuntu 24.04)",
+    "ram_total_mb": 16087,
+    "sherpa_onnx": "2.0.4 (CPU, ONNX Runtime, static)",
+    "threads_used": 4
+  },
+  "espeak_available": true,
+  "llm_standin": {
+    "first_token_ms": 0,
+    "tokens_per_second_words": 30.0
+  },
+  "resources": {
+    "avg_cores_busy": 1.38,
+    "cpu_seconds": 663.89,
+    "end_rss_mb": 1404,
+    "peak_rss_mb": 1405,
+    "wall_seconds": 481.19
+  },
+  "runs": 20,
+  "stt": "sherpa-parakeet",
+  "tts": "piper-de",
+  "turns": [
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "2898985736467661787.wav",
+      "end_of_speech_to_first_audio_ms": 1248,
+      "end_of_speech_to_submit_ms": 971,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 620,
+        "first_sentence_ms": 509,
+        "first_token_ms": 342,
+        "transcript_ms": 341
+      },
+      "submit_texts": [
+        "Sechs Geiseln, darunter die Kinder und Ältere, wurden wie auch die philippinischen Fotografen frühzeitig freigelassen."
+      ],
+      "submits": 1,
+      "transcript": "Sechs Geiseln, darunter die Kinder und Ältere, wurden wie auch die philippinischen Fotografen frühzeitig freigelassen.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "13598528500304921206.wav",
+      "end_of_speech_to_first_audio_ms": 2106,
+      "end_of_speech_to_submit_ms": 1866,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1450,
+        "first_sentence_ms": 1374,
+        "first_token_ms": 1206,
+        "transcript_ms": 1206
+      },
+      "submit_texts": [
+        "USA Gymnastics unterstützt den Brief des Olympischen Komitees der Vereinigten Staaten und akzeptiert es als absolute Notwendigkeit, dass sich die olympische Familie für ein sicheres Umfeld für alle unsere Sportler einsetzt."
+      ],
+      "submits": 1,
+      "transcript": "USA Gymnastics unterstützt den Brief des Olympischen Komitees der Vereinigten Staaten und akzeptiert es als absolute Notwendigkeit, dass sich die olympische Familie für ein sicheres Umfeld für alle unsere Sportler einsetzt.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "7519616025250741852.wav",
+      "end_of_speech_to_first_audio_ms": -5406,
+      "end_of_speech_to_submit_ms": -5646,
+      "engine_view_from_vad_end": null,
+      "submit_texts": [
+        "Aristoteles, ein Philosoph, stellte die Theorie auf, dass alle Dinge aus einer Mischung aus einem oder mehreren von vier Elementen bestehen.",
+        "Dabei handelte es sich um Erde, Wasser, Luft und Feuer."
+      ],
+      "submits": 2,
+      "transcript": "Aristoteles, ein Philosoph, stellte die Theorie auf, dass alle Dinge aus einer Mischung aus einem oder mehreren von vier Elementen bestehen. Dabei handelte es sich um Erde, Wasser, Luft und Feuer.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "781298712249931542.wav",
+      "end_of_speech_to_first_audio_ms": 700,
+      "end_of_speech_to_submit_ms": 452,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 610,
+        "first_sentence_ms": 533,
+        "first_token_ms": 365,
+        "transcript_ms": 362
+      },
+      "submit_texts": [
+        "Für die Springboks endete eine fünf Spiele lange Verlustserie."
+      ],
+      "submits": 1,
+      "transcript": "Für die Springboks endete eine fünf Spiele lange Verlustserie.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "1230554609171138786.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": 28,
+      "engine_view_from_vad_end": null,
+      "submit_texts": [
+        "Im Norden ist die Region von der Sahelzone begrenzt und im Süden und Westen vom Atlantischen Ozean.",
+        "Oh"
+      ],
+      "submits": 2,
+      "transcript": "Im Norden ist die Region von der Sahelzone begrenzt und im Süden und Westen vom Atlantischen Ozean. Oh",
+      "wer": 0.059
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "15231653817964823262.wav",
+      "end_of_speech_to_first_audio_ms": 703,
+      "end_of_speech_to_submit_ms": 461,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1034,
+        "first_sentence_ms": 964,
+        "first_token_ms": 797,
+        "transcript_ms": 792
+      },
+      "submit_texts": [
+        "Genau wie der Mond die Erde ansieht und die Gezeiten verursacht, übt auch die Milchstraße Anziehungskräfte auf die Sagittarius-Galaxien aus."
+      ],
+      "submits": 1,
+      "transcript": "Genau wie der Mond die Erde ansieht und die Gezeiten verursacht, übt auch die Milchstraße Anziehungskräfte auf die Sagittarius-Galaxien aus.",
+      "wer": 0.095
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "16664585007179141407.wav",
+      "end_of_speech_to_first_audio_ms": 1632,
+      "end_of_speech_to_submit_ms": 1388,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1051,
+        "first_sentence_ms": 969,
+        "first_token_ms": 802,
+        "transcript_ms": 799
+      },
+      "submit_texts": [
+        "Sie besagt, dass der Kreuzungspunkt der Linien, die ein Bild vertikal und horizontal dritteln, der effektivste Platz für das Hauptmotiv ist, siehe Beispiel."
+      ],
+      "submits": 1,
+      "transcript": "Sie besagt, dass der Kreuzungspunkt der Linien, die ein Bild vertikal und horizontal dritteln, der effektivste Platz für das Hauptmotiv ist, siehe Beispiel.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "17247279665084969441.wav",
+      "end_of_speech_to_first_audio_ms": 2160,
+      "end_of_speech_to_submit_ms": 1911,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 830,
+        "first_sentence_ms": 744,
+        "first_token_ms": 577,
+        "transcript_ms": 572
+      },
+      "submit_texts": [
+        "Tatsächlich ist die Ganzen gar nicht einfach zu finden, auch wenn man weiß, dass sie existiert. Sobald man sich in der Höhle befindet, ist man vollkommen isoliert."
+      ],
+      "submits": 1,
+      "transcript": "Tatsächlich ist die Ganzen gar nicht einfach zu finden, auch wenn man weiß, dass sie existiert. Sobald man sich in der Höhle befindet, ist man vollkommen isoliert.",
+      "wer": 0.107
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "13178896418285412993.wav",
+      "end_of_speech_to_first_audio_ms": 1362,
+      "end_of_speech_to_submit_ms": 1115,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 770,
+        "first_sentence_ms": 684,
+        "first_token_ms": 516,
+        "transcript_ms": 515
+      },
+      "submit_texts": [
+        "Ein Curry ist ein Gericht, das auf Kräutern und Gewürzen basiert, zusammen mit entweder Fleisch oder Gemüse."
+      ],
+      "submits": 1,
+      "transcript": "Ein Curry ist ein Gericht, das auf Kräutern und Gewürzen basiert, zusammen mit entweder Fleisch oder Gemüse.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "13619903763102250854.wav",
+      "end_of_speech_to_first_audio_ms": 2013,
+      "end_of_speech_to_submit_ms": 1770,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 650,
+        "first_sentence_ms": 570,
+        "first_token_ms": 403,
+        "transcript_ms": 400
+      },
+      "submit_texts": [
+        "Es hat uns die Eisenbahn, das Auto und viele andere Transportmittel gebracht."
+      ],
+      "submits": 1,
+      "transcript": "Es hat uns die Eisenbahn, das Auto und viele andere Transportmittel gebracht.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "7939949797809362208.wav",
+      "end_of_speech_to_first_audio_ms": 976,
+      "end_of_speech_to_submit_ms": 734,
+      "engine_view_from_vad_end": null,
+      "submit_texts": [
+        "Es gibt natürlich christlich-theologische Erklärungen für diese Tradition, aber es könnte sich durchaus auch um ein vorchristliches Frühlings und Fruchtbarkeitsritual handeln."
+      ],
+      "submits": 1,
+      "transcript": "Es gibt natürlich christlich-theologische Erklärungen für diese Tradition, aber es könnte sich durchaus auch um ein vorchristliches Frühlings und Fruchtbarkeitsritual handeln.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "15703599681428731412.wav",
+      "end_of_speech_to_first_audio_ms": 1265,
+      "end_of_speech_to_submit_ms": 1026,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 662,
+        "first_sentence_ms": 592,
+        "first_token_ms": 424,
+        "transcript_ms": 422
+      },
+      "submit_texts": [
+        "Rissströmungen sind in der zurückkehrenden Strom von am Strand gebrochenen Wellen, häufig bei Riffen oder ähnlichem."
+      ],
+      "submits": 1,
+      "transcript": "Rissströmungen sind in der zurückkehrenden Strom von am Strand gebrochenen Wellen, häufig bei Riffen oder ähnlichem.",
+      "wer": 0.235
+    },
+    {
+      "boundaries_inside_a_sentence": 1,
+      "clip": "8082507892744590125.wav",
+      "end_of_speech_to_first_audio_ms": null,
+      "end_of_speech_to_submit_ms": -8271,
+      "engine_view_from_vad_end": null,
+      "submit_texts": [
+        "Perry erklärte, er werde nach Texas zurückkehren, um das Ergebnis der Vorwahl von heute Abend auszuwerten und zu entscheiden, ob es in diesem Rennen einen weiterführenden Weg für mich gibt.",
+        "Aber sagte später, er werde im Rennen bleiben und bei den Vorwahlen in South Carolina am eindzwanzigten Januar antreten."
+      ],
+      "submits": 2,
+      "transcript": "Perry erklärte, er werde nach Texas zurückkehren, um das Ergebnis der Vorwahl von heute Abend auszuwerten und zu entscheiden, ob es in diesem Rennen einen weiterführenden Weg für mich gibt. Aber sagte später, er werde im Rennen bleiben und bei den Vorwahlen in South Carolina am eindzwanzigten Januar antreten.",
+      "wer": 0.02
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "12408906154111618341.wav",
+      "end_of_speech_to_first_audio_ms": 1441,
+      "end_of_speech_to_submit_ms": 1201,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 843,
+        "first_sentence_ms": 774,
+        "first_token_ms": 607,
+        "transcript_ms": 601
+      },
+      "submit_texts": [
+        "Der Mossassaurus war der größte Raubtier seiner Zeit, somit fürchtete er sich vor nichts außer anderen Mossasauriern."
+      ],
+      "submits": 1,
+      "transcript": "Der Mossassaurus war der größte Raubtier seiner Zeit, somit fürchtete er sich vor nichts außer anderen Mossasauriern.",
+      "wer": 0.176
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "8144671235209175366.wav",
+      "end_of_speech_to_first_audio_ms": -6589,
+      "end_of_speech_to_submit_ms": -6831,
+      "engine_view_from_vad_end": null,
+      "submit_texts": [
+        "Die Kreuzfahrten nach Sankt Petersburg bieten auch Zeit für einen Aufenthalt in der Stadt.",
+        "Passagiere sind von der Visumpflicht befreit. Siehe Bedingungen."
+      ],
+      "submits": 2,
+      "transcript": "Die Kreuzfahrten nach Sankt Petersburg bieten auch Zeit für einen Aufenthalt in der Stadt. Passagiere sind von der Visumpflicht befreit. Siehe Bedingungen.",
+      "wer": 0.045
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "11382001736352097343.wav",
+      "end_of_speech_to_first_audio_ms": 1959,
+      "end_of_speech_to_submit_ms": 1724,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 1369,
+        "first_sentence_ms": 1302,
+        "first_token_ms": 1135,
+        "transcript_ms": 1135
+      },
+      "submit_texts": [
+        "Berichten zufolge war er in seinen zwanziger Jahren, in einer Stellungnahme sagte Bieber Obwohl ich bei diesem tragischen Unfall weder anwesend noch direkt an ihm beteiligt war, sind meine Gedanken und Gerete bei der Familie des Opfers."
+      ],
+      "submits": 1,
+      "transcript": "Berichten zufolge war er in seinen zwanziger Jahren, in einer Stellungnahme sagte Bieber Obwohl ich bei diesem tragischen Unfall weder anwesend noch direkt an ihm beteiligt war, sind meine Gedanken und Gerete bei der Familie des Opfers.",
+      "wer": 0.054
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "14773722935832990560.wav",
+      "end_of_speech_to_first_audio_ms": 2377,
+      "end_of_speech_to_submit_ms": 2119,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 960,
+        "first_sentence_ms": 864,
+        "first_token_ms": 697,
+        "transcript_ms": 696
+      },
+      "submit_texts": [
+        "Die Wissenschaftler kamen zu dem Schluss, dass die dunkle Materie auf andere dunkle Materie in der gleichen Weise wirkt wie normale Materie."
+      ],
+      "submits": 1,
+      "transcript": "Die Wissenschaftler kamen zu dem Schluss, dass die dunkle Materie auf andere dunkle Materie in der gleichen Weise wirkt wie normale Materie.",
+      "wer": 0.0
+    },
+    {
+      "boundaries_inside_a_sentence": 1,
+      "clip": "12776449081388495774.wav",
+      "end_of_speech_to_first_audio_ms": -2050,
+      "end_of_speech_to_submit_ms": -2283,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 520,
+        "first_sentence_ms": 455,
+        "first_token_ms": 288,
+        "transcript_ms": 286
+      },
+      "submit_texts": [
+        "Die Kommission war Martellis Antwort auf die weitverbreiteten Regime.",
+        "Politischen Proteste, die im Oktober begannen."
+      ],
+      "submits": 2,
+      "transcript": "Die Kommission war Martellis Antwort auf die weitverbreiteten Regime. Politischen Proteste, die im Oktober begannen.",
+      "wer": 0.214
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "17743281006726942718.wav",
+      "end_of_speech_to_first_audio_ms": 1547,
+      "end_of_speech_to_submit_ms": 1319,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 980,
+        "first_sentence_ms": 918,
+        "first_token_ms": 751,
+        "transcript_ms": 749
+      },
+      "submit_texts": [
+        "Die meisten Gebäude an den Rändern des Komplexes wurden wieder aufgebaut, um den Touristen einen besseren Eindruck davon zu vermitteln, wie sie ursprünglich aussehen."
+      ],
+      "submits": 1,
+      "transcript": "Die meisten Gebäude an den Rändern des Komplexes wurden wieder aufgebaut, um den Touristen einen besseren Eindruck davon zu vermitteln, wie sie ursprünglich aussehen.",
+      "wer": 0.042
+    },
+    {
+      "boundaries_inside_a_sentence": 0,
+      "clip": "3193521992132875601.wav",
+      "end_of_speech_to_first_audio_ms": 1277,
+      "end_of_speech_to_submit_ms": 1027,
+      "engine_view_from_vad_end": {
+        "audio_start_ms": 690,
+        "first_sentence_ms": 607,
+        "first_token_ms": 440,
+        "transcript_ms": 437
+      },
+      "submit_texts": [
+        "Auf der Nahen Seite könnte es mehr Maria geben, da die Kruste dünner ist. Es war einfacher für die Lava an die Oberfläche aufzusteigen."
+      ],
+      "submits": 1,
+      "transcript": "Auf der Nahen Seite könnte es mehr Maria geben, da die Kruste dünner ist. Es war einfacher für die Lava an die Oberfläche aufzusteigen.",
+      "wer": 0.087
+    }
+  ],
+  "turns_cut_off_by_pause_inside_sentence": 2,
+  "turns_split_at_a_sentence_end": 3,
+  "turns_with_word_error_rate_above_0_3": 0
+}

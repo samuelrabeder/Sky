@@ -608,6 +608,9 @@ fn a_zip_bomb_docx_is_refused_without_exhausting_memory() {
     assert!(r.problems[0].contains("too large"), "{:?}", r.problems);
 }
 
+// The fake helpers are POSIX shell programs (`/bin/false` is not on macOS,
+// so the crashing helper is `/bin/sh -c "exit 1"`).
+#[cfg(unix)]
 #[test]
 fn pdf_needs_the_isolated_extractor_and_survives_a_crashing_one() {
     let f = fixture();
@@ -626,8 +629,8 @@ fn pdf_needs_the_isolated_extractor_and_survives_a_crashing_one() {
     assert!(r.problems[0].contains("isolated extractor"));
     // A helper that crashes.
     f.engine.set_extractor(Extractor::Helper {
-        program: "/bin/false".into(),
-        args: vec![],
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "exit 1".into()],
     });
     let r = index(&f, folder.id);
     assert_eq!(r.failed, 1, "{r:?}");

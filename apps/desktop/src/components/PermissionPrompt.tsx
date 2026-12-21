@@ -57,7 +57,7 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
   const titleId = `permission-title-${prompt.id}`;
   const descId = `permission-desc-${prompt.id}`;
   return (
-    <div className="absolute inset-0 z-50 grid place-items-center bg-black/40 p-3">
+    <div className="absolute inset-0 z-50 grid place-items-center bg-scrim p-3">
       <div
         role="alertdialog"
         aria-modal="true"
@@ -70,11 +70,11 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
             answer("deny");
           }
         }}
-        className={`selectable w-full max-w-sm rounded-xl border bg-white p-3 shadow-xl dark:bg-neutral-800 ${
-          critical ? "border-red-400 dark:border-red-500/60" : "border-black/10 dark:border-white/10"
+        className={`selectable w-full max-w-sm rounded-xl border bg-surface p-3 shadow-xl ${
+          critical ? "border-danger" : "border-line"
         }`}
       >
-        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+        <p className="text-[11px] text-muted">
           Permission request from {prompt.source}
           {queued > 0 ? ` · ${queued} more waiting` : ""}
         </p>
@@ -83,24 +83,24 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
         </h2>
         <div id={descId} className="mt-1 space-y-1.5 text-[12px] leading-relaxed">
           {prompt.summary && <p className="break-words">{prompt.summary}</p>}
-          <p className="break-all text-neutral-600 dark:text-neutral-300">
+          <p className="break-all text-muted">
             <span className="font-medium">Applies to: </span>
             {describeScope(prompt.scope)}
           </p>
-          <p className="text-neutral-500 dark:text-neutral-400">{capabilityDescription(prompt.capability)}</p>
-          <p className={critical ? "font-medium text-red-700 dark:text-red-300" : "text-neutral-500"}>
+          <p className="text-muted">{capabilityDescription(prompt.capability)}</p>
+          <p className={critical ? "font-medium text-danger" : "text-muted"}>
             {RISK_LABEL[prompt.risk]}
             {critical ? ". This is confirmed every time and cannot be remembered." : ""}
           </p>
           {prompt.tainted && (
             <p
               role="note"
-              className="rounded-md bg-amber-100 px-2 py-1 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200"
+              className="rounded-md bg-warn-soft px-2 py-1 text-warn"
             >
               Content from your screen, a web page or a file influenced this request. Only allow it if you expected it.
             </p>
           )}
-          {prompt.pinned && <p className="text-neutral-500">You chose to be asked every time for this.</p>}
+          {prompt.pinned && <p className="text-muted">You chose to be asked every time for this.</p>}
         </div>
         <div className="mt-3 flex flex-wrap justify-end gap-1.5">
           {choices.map((choice, index) => {
@@ -114,8 +114,8 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
                 onClick={() => answer(choice)}
                 className={`${button} ${
                   allow
-                    ? "bg-accent text-white hover:bg-accent/90"
-                    : "bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15"
+                    ? "bg-accent text-accent-fg hover:bg-accent/90"
+                    : "bg-sunken hover:bg-hover"
                 }`}
               >
                 {CHOICE_LABEL[choice]}
@@ -123,11 +123,11 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
             );
           })}
         </div>
-        <p className="mt-2 text-right text-[11px] text-neutral-500" aria-live="off">
+        <p className="mt-2 text-right text-[11px] text-muted" aria-live="off">
           Denied automatically in {secondsLeft(prompt, now)} s
         </p>
         {error && (
-          <p role="alert" className="mt-1 text-[11px] text-red-700 dark:text-red-300">
+          <p role="alert" className="mt-1 text-[11px] text-danger">
             {error}
           </p>
         )}

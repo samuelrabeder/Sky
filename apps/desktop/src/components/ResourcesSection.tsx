@@ -46,7 +46,7 @@ type ResourceEventPayload =
       error: string;
     };
 
-const muted = "text-[11px] text-neutral-600 dark:text-neutral-400";
+const muted = "text-[11px] text-muted";
 
 /** ADR 0021: memory profile, custom budgets, current usage and the detected hardware. */
 export function ResourcesSection({ settings, settingsError, onSave }: Props) {
@@ -113,7 +113,7 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
     return (
       <p
         role="alert"
-        className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300"
+        className="selectable text-[12px] break-words text-danger"
       >
         Settings are not available{settingsError ? `: ${settingsError}` : "."}
       </p>
@@ -183,7 +183,7 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
       {error && (
         <p
           role="alert"
-          className="selectable text-[12px] break-words text-rose-700 dark:text-rose-300"
+          className="selectable text-[12px] break-words text-danger"
         >
           {error}
         </p>
@@ -192,7 +192,7 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
       <section aria-label="Active limits" className="flex flex-col gap-1">
         <h3 className="text-[12px] font-semibold">Active limits</h3>
         {status ? (
-          <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+          <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-muted">
             <dt>RAM budget</dt>
             <dd>
               {formatMib(status.limits.ramBudgetMib)}
@@ -229,14 +229,14 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
         {warning && (
           <p
             role="alert"
-            className="text-[12px] text-amber-800 dark:text-amber-300"
+            className="text-[12px] text-warn"
           >
             {warning}
           </p>
         )}
         {snapshot ? (
           <>
-            <table className="selectable w-full text-left text-[11px] text-neutral-600 dark:text-neutral-400">
+            <table className="selectable w-full text-left text-[11px] text-muted">
               <caption className="sr-only">Memory use by part of Sky</caption>
               <thead>
                 <tr>
@@ -257,7 +257,7 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
                     </td>
                   </tr>
                 ))}
-                <tr className="font-medium text-neutral-900 dark:text-neutral-100">
+                <tr className="font-medium text-fg">
                   <td>Total</td>
                   <td className="text-right tabular-nums">
                     {formatBytesBinary(snapshot.total.ramBytes)}
@@ -311,7 +311,7 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
       <section aria-label="Hardware" className="flex flex-col gap-1">
         <h3 className="text-[12px] font-semibold">Hardware</h3>
         {status?.hardware ? (
-          <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+          <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-muted">
             <dt>System</dt>
             <dd>
               {status.hardware.os} ({status.hardware.arch})
@@ -435,7 +435,7 @@ function CustomBudgets({
       {problem && (
         <p
           role="alert"
-          className="text-[12px] text-rose-700 dark:text-rose-300"
+          className="text-[12px] text-danger"
         >
           {problem}
         </p>
