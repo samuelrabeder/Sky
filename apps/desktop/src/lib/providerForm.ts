@@ -1,3 +1,4 @@
+import { catalogs, type Catalog } from "../i18n/catalog";
 import type { AddProviderArgs, ProviderEntry, ProviderKind, ProviderPreset, UpdateProviderArgs } from "./types";
 
 /** State of the "Add provider" form. `apiKey` lives only while the form is open. */
@@ -59,9 +60,11 @@ export function isInsecureHttp(baseUrl: string): boolean {
   return url !== null && url.protocol === "http:" && !isLoopbackHost(url.hostname);
 }
 
-/** The warning shown next to a provider whose traffic is not encrypted. */
-export function insecureTransportMessage(host: string | null): string {
-  return `Not encrypted: traffic to ${host ?? "this address"} is sent over plain HTTP`;
+type ProvidersText = Catalog["providers"];
+
+/** The warning shown next to a provider whose traffic is not encrypted (English unless `t` is given). */
+export function insecureTransportMessage(host: string | null, t: ProvidersText = catalogs.en.providers): string {
+  return t.insecureTransport(host);
 }
 
 /** True when an API key would travel over plain http to another machine. */
@@ -70,12 +73,12 @@ export function keyOverInsecureHttp(baseUrl: string, apiKey: string): boolean {
   return isInsecureHttp(baseUrl);
 }
 
-export const INSECURE_KEY_MESSAGE = "API keys are only sent over https to other machines.";
+/** The English text of `insecureKey`. */
+export const INSECURE_KEY_MESSAGE = catalogs.en.providers.insecureKey;
 
-export function consentText(host: string | null, clearsChat = false): string {
-  const base = `Messages you send with this provider are sent to ${host ?? "the address you entered"}. Sky never switches to it automatically.`;
+export function consentText(host: string | null, clearsChat: boolean, t: ProvidersText): string {
   // Editing a provider the open chat already uses must not send that history to a new host.
-  return clearsChat ? `${base} If you are chatting with it now, the current chat is cleared when you save.` : base;
+  return clearsChat ? t.consentClearsChat(host) : t.consent(host);
 }
 
 export interface FormValidation {
@@ -86,20 +89,20 @@ export interface FormValidation {
   canSubmit: boolean;
 }
 
-export function validateAddForm(preset: ProviderPreset, form: AddForm): FormValidation {
+export function validateAddForm(preset: ProviderPreset, form: AddForm, t: ProvidersText): FormValidation {
   const errors: string[] = [];
   const url = form.baseUrl.trim();
   if (url === "") {
-    errors.push(preset.defaultBaseUrl === null ? "Base URL is required." : "Base URL must not be empty.");
+    errors.push(preset.defaultBaseUrl === null ? t.errors.baseUrlRequired : t.errors.baseUrlEmpty);
   } else {
     const parsed = parseBaseUrl(url);
-    if (!parsed) errors.push("Base URL must start with http:// or https://.");
+    if (!parsed) errors.push(t.errors.baseUrlScheme);
     else if (parsed.username || parsed.password) {
-      errors.push("Do not put credentials in the URL; use the API key field.");
+      errors.push(t.errors.credentialsInUrl);
     }
   }
-  if (preset.requiresApiKey && form.apiKey.trim() === "") errors.push("An API key is required.");
-  if (keyOverInsecureHttp(url, form.apiKey)) errors.push(INSECURE_KEY_MESSAGE);
+  if (preset.requiresApiKey && form.apiKey.trim() === "") errors.push(t.errors.apiKeyRequired);
+  if (keyOverInsecureHttp(url, form.apiKey)) errors.push(t.insecureKey);
   const consentRequired = needsConsent(preset, url);
   const valid = errors.length === 0;
   return { errors, consentRequired, canSubmit: valid && (!consentRequired || form.consent) };
@@ -159,21 +162,22 @@ export function validateEditForm(
   provider: Pick<ProviderEntry, "name" | "endpoint" | "hasApiKey">,
   presetKind: ProviderKind,
   form: EditForm,
+  t: ProvidersText,
 ): EditValidation {
   const errors: string[] = [];
   const url = form.baseUrl.trim();
   const name = form.name.trim();
-  if (name === "") errors.push("Name must not be empty.");
+  if (name === "") errors.push(t.errors.nameEmpty);
   if (url === "") {
-    errors.push("Base URL must not be empty.");
+    errors.push(t.errors.baseUrlEmpty);
   } else {
     const parsed = parseBaseUrl(url);
-    if (!parsed) errors.push("Base URL must start with http:// or https://.");
+    if (!parsed) errors.push(t.errors.baseUrlScheme);
     else if (parsed.username || parsed.password) {
-      errors.push("Do not put credentials in the URL; use the API key field.");
+      errors.push(t.errors.credentialsInUrl);
     }
   }
-  if (provider.hasApiKey && keyOverInsecureHttp(url, "key")) errors.push(INSECURE_KEY_MESSAGE);
+  if (provider.hasApiKey && keyOverInsecureHttp(url, "key")) errors.push(t.insecureKey);
   const nameChanged = name !== provider.name;
   const urlChanged = !sameEndpoint(url, provider.endpoint);
   const consentRequired = urlChanged && needsConsent({ kind: presetKind }, url);

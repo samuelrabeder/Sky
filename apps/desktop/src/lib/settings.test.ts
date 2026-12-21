@@ -11,9 +11,13 @@ import {
   showWelcome,
 } from "./settings";
 import type { AppSettings } from "./types";
+import { catalogs } from "../i18n/catalog";
+
+const t = catalogs.en.settings;
 
 const base: AppSettings = {
   theme: "system",
+  language: "system",
   hotkey: "CommandOrControl+Shift+Space",
   autostart: false,
   alwaysOnTop: true,
@@ -116,24 +120,33 @@ describe("providerOptions", () => {
 
 describe("validateSystemPrompt", () => {
   it("accepts ordinary text, empty text and allowed whitespace controls", () => {
-    expect(validateSystemPrompt("")).toBeNull();
-    expect(validateSystemPrompt("Be brief.\r\n\tIndented\nline")).toBeNull();
-    expect(validateSystemPrompt("日本語 😀")).toBeNull();
+    expect(validateSystemPrompt("", t)).toBeNull();
+    expect(validateSystemPrompt("Be brief.\r\n\tIndented\nline", t)).toBeNull();
+    expect(validateSystemPrompt("日本語 😀", t)).toBeNull();
   });
   it("allows exactly 8000 code points after trimming and rejects more", () => {
-    expect(validateSystemPrompt(`  ${"a".repeat(8000)}  `)).toBeNull();
-    expect(validateSystemPrompt("😀".repeat(8000))).toBeNull(); // code points, not UTF-16 units
-    const message = validateSystemPrompt("a".repeat(8001));
+    expect(validateSystemPrompt(`  ${"a".repeat(8000)}  `, t)).toBeNull();
+    expect(validateSystemPrompt("😀".repeat(8000), t)).toBeNull(); // code points, not UTF-16 units
+    const message = validateSystemPrompt("a".repeat(8001), t);
     expect(message).toContain("too long");
     expect(message).toContain("8001");
   });
   it("rejects control characters other than \\n, \\r and \\t", () => {
-    expect(validateSystemPrompt("a\u0000b")).toContain("U+0000");
-    expect(validateSystemPrompt("bell\u0007")).toContain("U+0007");
-    expect(validateSystemPrompt("a\u001bb")).toContain("U+001B");
-    expect(validateSystemPrompt("a\u007fb")).toContain("U+007F");
-    expect(validateSystemPrompt("a\u0085b")).toContain("U+0085");
-    expect(validateSystemPrompt("a\u009fb")).toContain("U+009F");
-    expect(validateSystemPrompt("a\u00a0b")).toBeNull(); // no-break space is not a control
+    expect(validateSystemPrompt("a\u0000b", t)).toContain("U+0000");
+    expect(validateSystemPrompt("bell\u0007", t)).toContain("U+0007");
+    expect(validateSystemPrompt("a\u001bb", t)).toContain("U+001B");
+    expect(validateSystemPrompt("a\u007fb", t)).toContain("U+007F");
+    expect(validateSystemPrompt("a\u0085b", t)).toContain("U+0085");
+    expect(validateSystemPrompt("a\u009fb", t)).toContain("U+009F");
+    expect(validateSystemPrompt("a\u00a0b", t)).toBeNull(); // no-break space is not a control
+  });
+  it("words the problem in the catalogue's language", () => {
+    expect(validateSystemPrompt("a".repeat(8001), t)).toBe(
+      "The system prompt is too long: 8001 of 8000 characters allowed.",
+    );
+    expect(validateSystemPrompt("a".repeat(12001), catalogs.de.settings)).toBe(
+      "Der System-Prompt ist zu lang: 12.001 von 8.000 erlaubten Zeichen.",
+    );
+    expect(validateSystemPrompt("a\u0007", catalogs.de.settings)).toContain("Steuerzeichen (U+0007)");
   });
 });

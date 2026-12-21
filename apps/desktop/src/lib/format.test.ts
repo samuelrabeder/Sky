@@ -11,6 +11,13 @@ describe("formatBytes", () => {
     expect(formatBytes(14_500_000_000)).toBe("14.5 GB");
     expect(formatBytes(120_000_000_000)).toBe("120 GB");
   });
+  it("uses the decimal separator of a given language", () => {
+    expect(formatBytes(1536, "de")).toBe("1,54 KB");
+    expect(formatBytes(3_200_000_000, "de")).toBe("3,2 GB");
+    expect(formatBytes(120_000_000_000, "de")).toBe("120 GB");
+    expect(formatBytes(1536, "en")).toBe("1.54 KB");
+    expect(formatBytes(1_234, "de")).toBe("1,23 KB");
+  });
   it("returns null for unusable values", () => {
     expect(formatBytes(null)).toBeNull();
     expect(formatBytes(undefined)).toBeNull();

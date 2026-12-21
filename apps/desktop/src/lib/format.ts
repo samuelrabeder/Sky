@@ -1,5 +1,9 @@
-/** 1536 -> "1.5 KB", 3_200_000_000 -> "3.2 GB". Decimal units, as disks and model hubs show them. */
-export function formatBytes(bytes: number | null | undefined): string | null {
+/**
+ * 1536 -> "1.5 KB", 3_200_000_000 -> "3.2 GB". Decimal units, as disks and model hubs show them.
+ * With a `locale` the number uses that language's decimal separator ("1,5 KB" in German); the
+ * units stay SI.
+ */
+export function formatBytes(bytes: number | null | undefined, locale?: string): string | null {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return null;
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -9,7 +13,8 @@ export function formatBytes(bytes: number | null | undefined): string | null {
     unit++;
   }
   const digits = unit === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  const text = unit === 0 ? String(Math.round(value)) : trimZeros(value.toFixed(digits));
+  let text = unit === 0 ? String(Math.round(value)) : trimZeros(value.toFixed(digits));
+  if (locale !== undefined) text = Number(text).toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false });
   return `${text} ${units[unit]}`;
 }
 

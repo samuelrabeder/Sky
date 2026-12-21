@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useT } from "../i18n";
 import { errorMessage, isTauri, permissionsApi } from "../lib/api";
 import { applyPromptEvent, type Choice, type PendingPrompt } from "../lib/permissions";
 import { stopState } from "../lib/stopState";
@@ -9,6 +10,7 @@ import { PermissionPrompt } from "./PermissionPrompt";
  * shows a banner while the emergency stop is active.
  */
 export function PermissionGate() {
+  const t = useT().permissionPrompt;
   const [state, setState] = useState<{
     prompts: PendingPrompt[];
     stopped: boolean;
@@ -62,7 +64,7 @@ export function PermissionGate() {
           role="status"
           className="flex shrink-0 items-center gap-2 border-b border-danger/40 bg-danger-soft px-3 py-1.5 text-[12px] text-danger"
         >
-          <span className="flex-1">Emergency stop is on. Sky refuses every action that needs permission.</span>
+          <span className="flex-1">{t.stopped}</span>
           <button
             type="button"
             onClick={() => {
@@ -74,7 +76,7 @@ export function PermissionGate() {
             }}
             className="rounded-md bg-surface/70 px-2 py-0.5 font-medium hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
-            Resume
+            {t.resume}
           </button>
           {resumeError && <span role="alert">{resumeError}</span>}
         </div>

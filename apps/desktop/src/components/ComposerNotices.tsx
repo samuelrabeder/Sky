@@ -1,3 +1,5 @@
+import { useT } from "../i18n";
+
 /** Notes above the composer: dropped context and requests that could not be sent. */
 export function ComposerNotices({ contextNote, sendError }: { contextNote: string | null; sendError: string | null }) {
   if (!contextNote && !sendError) return null;
@@ -37,6 +39,7 @@ export function HeldBanner({
   onContinue: () => void;
   onNewChat: () => void;
 }) {
+  const t = useT().chat.held;
   return (
     <div
       role="status"
@@ -45,10 +48,10 @@ export function HeldBanner({
       <p className="break-words">{text}</p>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className={bannerButton} onClick={onContinue}>
-          Continue with {providerName}
+          {t.continueWith(providerName)}
         </button>
         <button type="button" className={bannerButton} onClick={onNewChat}>
-          Start new chat
+          {t.startNewChat}
         </button>
       </div>
     </div>

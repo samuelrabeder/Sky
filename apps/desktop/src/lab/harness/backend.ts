@@ -129,6 +129,7 @@ export function defaultScenario(): Scenario {
     },
     settings: {
       theme: "system",
+      language: "system",
       hotkey: "CommandOrControl+Shift+Space",
       autostart: false,
       alwaysOnTop: false,
@@ -377,6 +378,8 @@ export function installBackend(): SkyMock {
         scenario.providers = scenario.providers.map((p) => (p.id === current.id ? next : p));
         return next;
       }
+      case "dot_set_state":
+        return null;
       case "remove_provider":
         provider(args.providerId);
         scenario.providers = scenario.providers.filter((p) => p.id !== args.providerId);

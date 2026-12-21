@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useT, type Catalog } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { isImeKey } from "../lib/ime";
 import { endpointHost } from "../lib/providerForm";
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
+  const t = useT().providers;
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
   const [presetError, setPresetError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -56,7 +58,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
     const entry = await api.addProvider(args);
     await onChanged();
     setAdding(false);
-    setNotice(`Added ${entry.name}. Choose it in the model picker to use it.`);
+    setNotice(t.added(entry.name));
     addButton.current?.focus();
   };
 
@@ -81,7 +83,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
       .addProvider({ preset: d.preset, baseUrl: d.baseUrl, confirmRemote: false })
       .then(async (entry) => {
         await onChanged();
-        setNotice(`Added ${entry.name}. Choose it in the model picker to use it.`);
+        setNotice(t.added(entry.name));
         // The row that held focus is gone now.
         detectButton.current?.focus();
       })
@@ -96,7 +98,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
 
   return (
     <div className="flex flex-col gap-3">
-      <ul aria-label="Configured providers" className="flex flex-col gap-2">
+      <ul aria-label={t.listLabel} className="flex flex-col gap-2">
         {providers.map((p) => (
           <ProviderRow
             key={p.id}
@@ -109,7 +111,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
         ))}
       </ul>
       {providers.length === 0 && (
-        <p className="text-[12px] text-muted">No providers configured.</p>
+        <p className="text-[12px] text-muted">{t.none}</p>
       )}
       <div className="flex flex-wrap gap-2">
         <button
@@ -123,7 +125,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
           }}
           className={primaryButton}
         >
-          Add provider
+          {t.add}
         </button>
         <button
           ref={detectButton}
@@ -134,7 +136,7 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
           }}
           className={`${secondaryButton} aria-disabled:opacity-40`}
         >
-          {detecting ? "Detecting…" : "Detect local servers"}
+          {detecting ? t.detecting : t.detect}
         </button>
       </div>
       {presetError && (
@@ -155,12 +157,10 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
       {found && (
         <div role="status" className="flex flex-col gap-2 text-[12px]">
           {candidates.length === 0 ? (
-            <p className="text-muted">
-              No new local servers found on their default ports.
-            </p>
+            <p className="text-muted">{t.noneFound}</p>
           ) : (
             <>
-              <p className="font-medium">Found local servers:</p>
+              <p className="font-medium">{t.found}</p>
               <ul className="flex flex-col gap-1">
                 {candidates.map((d) => (
                   <li key={`${d.preset}:${d.baseUrl}`} className="flex items-center gap-2">
@@ -171,10 +171,10 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
                       type="button"
                       aria-disabled={addingFound === `${d.preset}:${d.baseUrl}` || undefined}
                       onClick={() => addDiscovered(d)}
-                      aria-label={`Add ${presetName(presets, d.preset)} at ${d.baseUrl}`}
+                      aria-label={t.addFoundLabel(presetName(presets, d.preset), d.baseUrl)}
                       className={`${secondaryButton} aria-disabled:opacity-40`}
                     >
-                      {addingFound === `${d.preset}:${d.baseUrl}` ? "Adding…" : "Add"}
+                      {addingFound === `${d.preset}:${d.baseUrl}` ? t.adding : t.addShort}
                     </button>
                   </li>
                 ))}
@@ -197,9 +197,9 @@ export function ProvidersSection({ providers, onChanged, onRemoved }: Props) {
 
 type Mode = "idle" | "confirmRemove" | "confirmClearKey" | "editKey" | "edit";
 
-function keyStatus(p: ProviderEntry): string {
-  if (p.hasApiKey) return "API key stored in the OS credential store";
-  return p.requiresApiKey ? "No API key: add one to use this provider" : "No API key (not required)";
+function keyStatus(p: ProviderEntry, t: Catalog["providers"]): string {
+  if (p.hasApiKey) return t.keyStored;
+  return p.requiresApiKey ? t.keyMissing : t.keyNotRequired;
 }
 
 function ProviderRow(props: {
@@ -210,6 +210,7 @@ function ProviderRow(props: {
   onNotice: (message: string | null) => void;
 }) {
   const { provider: p } = props;
+  const t = useT().providers;
   const [mode, setMode] = useState<Mode>("idle");
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<ProviderStatus | "testing" | null>(null);
@@ -277,7 +278,7 @@ function ProviderRow(props: {
   const saveEdit = async (args: UpdateProviderArgs) => {
     const entry = await api.updateProvider(args);
     await props.onChanged();
-    props.onNotice(`Saved ${entry.name}.`);
+    props.onNotice(t.saved(entry.name));
     closeEditor();
   };
 
@@ -287,7 +288,7 @@ function ProviderRow(props: {
     return run(async () => {
       await api.setApiKey(p.id, apiKey);
       await props.onChanged();
-      props.onNotice(apiKey === "" ? `Removed the key of ${p.name}.` : `Saved the key of ${p.name}.`);
+      props.onNotice(apiKey === "" ? t.keyRemoved(p.name) : t.keySaved(p.name));
       closeEditor();
     });
   };
@@ -311,26 +312,26 @@ function ProviderRow(props: {
           <ProviderBadge provider={p} />
         ) : (
           <span className="rounded-full bg-sunken px-1.5 py-px text-[10px] leading-4 font-medium">
-            Local
+            {t.local}
           </span>
         )}
       </div>
       <dl className="selectable grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px] text-muted">
-        <dt>Type</dt>
+        <dt>{t.type}</dt>
         <dd>{presetName(props.presets, p.preset)}</dd>
-        <dt>Endpoint</dt>
+        <dt>{t.endpoint}</dt>
         <dd className="break-all">{p.endpoint}</dd>
-        <dt>Key</dt>
-        <dd>{keyStatus(p)}</dd>
+        <dt>{t.key}</dt>
+        <dd>{keyStatus(p, t)}</dd>
       </dl>
       {p.insecureTransport && <InsecureTransportWarning host={endpointHost(p.endpoint)} />}
       {test !== null && (
         <p role="status" className="selectable text-[12px] break-words">
           {test === "testing"
-            ? "Testing…"
+            ? t.testing
             : test.state === "available"
-              ? `Reachable${test.version ? ` (version ${test.version})` : ""}.`
-              : `Unavailable: ${test.reason}`}
+              ? t.reachable(test.version)
+              : t.unavailable(test.reason)}
         </p>
       )}
       {error && (
@@ -350,7 +351,7 @@ function ProviderRow(props: {
           }}
         >
           <label htmlFor={keyId} className="text-[12px] font-medium">
-            New API key for {p.name}
+            {t.newKeyFor(p.name)}
           </label>
           <input
             id={keyId}
@@ -381,7 +382,7 @@ function ProviderRow(props: {
                 }}
                 className={secondaryButton}
               >
-                Clear key
+                {t.clearKey}
               </button>
             )}
             <button
@@ -390,17 +391,17 @@ function ProviderRow(props: {
               onClick={closeEditor}
               className={secondaryButton}
             >
-              Cancel
+              {t.cancel}
             </button>
             <button type="submit" disabled={busy || newKey.trim() === ""} className={primaryButton}>
-              Save key
+              {t.saveKey}
             </button>
           </div>
         </form>
       )}
       {mode === "confirmRemove" && (
-        <div role="alertdialog" aria-label={`Remove ${p.name}`} className="flex flex-col gap-2 text-[12px]">
-          <p>Remove {p.name}{p.hasApiKey ? " and delete its stored API key" : ""}?</p>
+        <div role="alertdialog" aria-label={t.removeLabel(p.name)} className="flex flex-col gap-2 text-[12px]">
+          <p>{t.removeConfirm(p.name, p.hasApiKey)}</p>
           <div className="flex justify-end gap-2">
             <button
               ref={cancelRef}
@@ -409,7 +410,7 @@ function ProviderRow(props: {
               onClick={closeEditor}
               className={secondaryButton}
             >
-              Cancel
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -417,17 +418,17 @@ function ProviderRow(props: {
               onClick={() => void remove()}
               className="rounded-full bg-danger px-3 py-1 text-[12px] text-surface hover:opacity-80 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-40"
             >
-              Remove
+              {t.remove}
             </button>
           </div>
         </div>
       )}
       {mode === "confirmClearKey" && (
-        <div role="alertdialog" aria-label={`Clear key of ${p.name}`} className="flex flex-col gap-2 text-[12px]">
-          <p>Delete the stored API key of {p.name}? It stops working until you set a new key.</p>
+        <div role="alertdialog" aria-label={t.clearKeyLabel(p.name)} className="flex flex-col gap-2 text-[12px]">
+          <p>{t.clearKeyConfirm(p.name)}</p>
           <div className="flex justify-end gap-2">
             <button ref={cancelRef} type="button" disabled={busy} onClick={closeEditor} className={secondaryButton}>
-              Cancel
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -435,7 +436,7 @@ function ProviderRow(props: {
               onClick={() => void saveKey("")}
               className="rounded-full bg-danger px-3 py-1 text-[12px] text-surface hover:opacity-80 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-40"
             >
-              Clear key
+              {t.clearKey}
             </button>
           </div>
         </div>
@@ -446,10 +447,10 @@ function ProviderRow(props: {
             type="button"
             disabled={busy || test === "testing"}
             onClick={runTest}
-            aria-label={`Test ${p.name}`}
+            aria-label={t.testLabel(p.name)}
             className={secondaryButton}
           >
-            Test
+            {t.test}
           </button>
           <button
             ref={editButton}
@@ -459,10 +460,10 @@ function ProviderRow(props: {
               props.onNotice(null);
               setMode("edit");
             }}
-            aria-label={`Edit ${p.name}`}
+            aria-label={t.editLabel(p.name)}
             className={secondaryButton}
           >
-            Edit
+            {t.edit}
           </button>
           {(p.requiresApiKey || p.hasApiKey || p.preset === "custom") && (
             <button
@@ -470,22 +471,22 @@ function ProviderRow(props: {
               type="button"
               disabled={busy}
               onClick={() => setMode("editKey")}
-              aria-label={`${p.hasApiKey ? "Update" : "Set"} API key for ${p.name}`}
+              aria-label={p.hasApiKey ? t.updateKeyLabel(p.name) : t.setKeyLabel(p.name)}
               className={secondaryButton}
             >
-              {p.hasApiKey ? "Update key" : "Set key"}
+              {p.hasApiKey ? t.updateKey : t.setKey}
             </button>
           )}
           <button
             ref={removeButton}
             type="button"
             disabled={busy || !p.removable}
-            title={p.removable ? undefined : "This provider is built in and cannot be removed"}
+            title={p.removable ? undefined : t.builtIn}
             onClick={() => setMode("confirmRemove")}
-            aria-label={`Remove ${p.name}`}
+            aria-label={t.removeLabel(p.name)}
             className={secondaryButton}
           >
-            Remove
+            {t.remove}
           </button>
         </div>
       )}

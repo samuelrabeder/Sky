@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Catalog } from "../i18n/catalog";
+
+type UpdatesText = Catalog["updates"];
 
 export type UpdateChannel = "stable" | "beta" | "nightly";
 
-export const UPDATE_CHANNELS: readonly { value: UpdateChannel; label: string; hint: string }[] = [
-  { value: "stable", label: "Stable", hint: "Tested releases. Recommended." },
-  { value: "beta", label: "Beta", hint: "Release candidates; may have bugs." },
-  { value: "nightly", label: "Nightly", hint: "Automatic builds; expect breakage." },
-];
+/** The channels in the order they are offered; names and hints are in `t.updates.channels`. */
+export const UPDATE_CHANNELS: readonly UpdateChannel[] = ["stable", "beta", "nightly"];
 
 export type UpdatePolicy =
   | { kind: "inApp" }
@@ -49,44 +49,42 @@ export const updatesApi = {
 };
 
 /** One sentence about what the last start found, or null when there is nothing to say. */
-export function launchNotice(outcome: LaunchOutcome): string | null {
+export function launchNotice(outcome: LaunchOutcome, t: UpdatesText): string | null {
   switch (outcome.kind) {
     case "updatedFrom":
-      return `Sky was updated from ${outcome.from}.`;
+      return t.launch.updatedFrom(outcome.from);
     case "updateNotApplied":
-      return `The update to ${outcome.target} did not install; Sky is still on the previous version.`;
+      return t.launch.notApplied(outcome.target);
     case "downgraded":
-      return `This version is older than ${outcome.from}, which ran here before. Data written by the newer version may be read-only.`;
+      return t.launch.downgraded(outcome.from);
     case "crashLoop":
-      return `Version ${outcome.to} was started ${outcome.launches} times without running normally. You can go back to ${outcome.from} below.`;
+      return t.launch.crashLoop(outcome.to, outcome.launches, outcome.from);
     default:
       return null;
   }
 }
 
-export function progressText(p: UpdateStatus["progress"]): string | null {
+export function progressText(p: UpdateStatus["progress"], t: UpdatesText): string | null {
   switch (p.phase) {
     case "checking":
-      return "Checking…";
-    case "downloading": {
-      const mb = (n: number) => (n / 1_000_000).toFixed(1);
-      return p.total ? `Downloading ${mb(p.downloaded)} of ${mb(p.total)} MB…` : `Downloading ${mb(p.downloaded)} MB…`;
-    }
+      return t.progress.checking;
+    case "downloading":
+      return p.total ? t.progress.downloadingOf(p.downloaded, p.total) : t.progress.downloading(p.downloaded);
     case "installing":
-      return "Installing…";
+      return t.progress.installing;
     case "restarting":
-      return "Restarting…";
+      return t.progress.restarting;
     default:
       return null;
   }
 }
 
-export function formatCheckTime(unixSeconds: number | null, now: number = Date.now()): string {
-  if (unixSeconds === null) return "never";
+export function formatCheckTime(unixSeconds: number | null, t: UpdatesText, now: number = Date.now()): string {
+  if (unixSeconds === null) return t.checked.never;
   const minutes = Math.floor((now / 1000 - unixSeconds) / 60);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return t.checked.justNow;
+  if (minutes < 60) return t.checked.minutesAgo(minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return new Date(unixSeconds * 1000).toLocaleDateString();
+  if (hours < 48) return t.checked.hoursAgo(hours);
+  return t.formatDate(new Date(unixSeconds * 1000));
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { suggestedFileName, withFinalNewline } from "../lib/attachments";
 import { actionButton } from "./CopyButton";
@@ -16,6 +17,7 @@ export function SaveCodeButton(props: {
   disabled?: boolean;
   onStatus: (status: SaveStatus | null) => void;
 }) {
+  const t = useT().chat;
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -41,17 +43,17 @@ export function SaveCodeButton(props: {
       });
   };
 
-  const label = props.language ? `Save ${props.language} code as a file` : "Save code as a file";
+  const label = t.code.saveAs(props.language);
   return (
     <button
       type="button"
       aria-label={label}
-      title={props.disabled ? "Wait for the reply to finish" : label}
+      title={props.disabled ? t.messages.waitForReply : label}
       disabled={pending || props.disabled === true || props.code === ""}
       onClick={save}
       className={actionButton}
     >
-      Save
+      {t.code.save}
     </button>
   );
 }

@@ -58,7 +58,8 @@ features!(
     resources,
     permissions,
     updates,
-    conversations
+    conversations,
+    dot
 );
 
 /// Where the generated permission sets go. Inside `permissions/`, so

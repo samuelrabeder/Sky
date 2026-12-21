@@ -1,6 +1,7 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { catalogs, I18nProvider } from "../i18n";
 import type { AppSettings, ConversationSummary } from "../lib/types";
 import { AddProviderForm } from "./AddProviderForm";
 import { Composer } from "./Composer";
@@ -53,6 +54,7 @@ describe("Composer", () => {
 
 const settings: AppSettings = {
   theme: "system",
+  language: "system",
   hotkey: "CommandOrControl+Shift+Space",
   autostart: false,
   alwaysOnTop: false,
@@ -277,6 +279,51 @@ describe("Long chats setting (ADR 0007)", () => {
   });
 });
 
+describe("Language setting (V6-2)", () => {
+  const render = (lang: "en" | "de", language: AppSettings["language"]) =>
+    renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        { lang },
+        createElement(GeneralSection, {
+          providers: [],
+          settings: { ...settings, language },
+          settingsError: null,
+          info: null,
+          systemPromptDraft: null,
+          onSystemPromptDraft: noop,
+          onSave: () => Promise.resolve(settings),
+          onReset: () => Promise.resolve(settings),
+        }),
+      ),
+    );
+  /** [tag, value, tag] per language radio, in document order (attribute order is React's). */
+  const radios = (html: string) =>
+    [...(html.slice(html.search(/>(Language|Sprache)<\/legend>/)).split("</fieldset>")[0]?.matchAll(/<input type="radio"[^>]*\/>/g) ?? [])]
+      .map((m) => [m[0], /value="(system|en|de)"/.exec(m[0])?.[1], m[0]] as const)
+      .filter((m) => m[1] !== undefined);
+  it("offers System, English and Deutsch with the stored choice checked", () => {
+    const html = render("en", "de");
+    expect(html).toContain("<legend");
+    expect(html).toContain(">Language</legend>");
+    const found = radios(html);
+    expect(found.map((m) => m[1])).toEqual(["system", "en", "de"]);
+    expect(found.find((m) => m[1] === "de")?.[2]).toContain("checked");
+    expect(found.find((m) => m[1] === "en")?.[2]).not.toContain("checked");
+    expect(html).toContain('<span lang="en">English</span>');
+    expect(html).toContain('<span lang="de">Deutsch</span>');
+  });
+  it("translates the group but keeps the language names in their own language", () => {
+    const html = render("de", "system");
+    expect(html).toContain(">Sprache</legend>");
+    expect(html).toContain(">Erscheinungsbild</legend>");
+    expect(html).toContain('<span lang="en">English</span>');
+    expect(html).toContain('<span lang="de">Deutsch</span>');
+    expect(html).not.toContain(">Language</legend>");
+    expect(radios(html).find((m) => m[1] === "system")?.[2]).toContain("checked");
+  });
+});
+
 describe("MessageList (chapter 07 part 3)", () => {
   it("shows an accessible version switcher on turns with siblings", () => {
     const branches = new Map([
@@ -374,10 +421,12 @@ describe("HistoryPanel", () => {
     expect(panel({ storeError: "read-only", conversations: null })).not.toContain("Delete all chats");
   });
   it("counts search results for screen readers", () => {
-    expect(resultCountText({ hits: [] })).toBe("No matching chats.");
-    expect(resultCountText({ hits: [1] })).toBe("1 result.");
-    expect(resultCountText({ hits: [1, 2, 3] })).toBe("3 results.");
-    expect(resultCountText({ error: "x" })).toBe("Search failed.");
+    const en = catalogs.en.history;
+    expect(resultCountText({ hits: [] }, en)).toBe("No matching chats.");
+    expect(resultCountText({ hits: [1] }, en)).toBe("1 result.");
+    expect(resultCountText({ hits: [1, 2, 3] }, en)).toBe("3 results.");
+    expect(resultCountText({ error: "x" }, en)).toBe("Search failed.");
+    expect(resultCountText({ hits: [1, 2] }, catalogs.de.history)).toBe("2 Treffer.");
     expect(panel()).toContain('role="status" aria-live="polite" class="sr-only"');
   });
   it("says when chats are not being saved, with a retry", () => {
@@ -401,6 +450,23 @@ describe("HistoryPanel", () => {
     expect(html).not.toContain("<img");
     expect(html).toMatch(/<mark[^>]*>rust<\/mark>/);
     expect(html).not.toContain("\u0001");
+  });
+});
+
+describe("German UI (V6-2)", () => {
+  it("renders the chat list and the composer in German inside the provider", () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        lang: "de",
+        children: createElement(SearchResults, { results: { hits: [] }, currentConversationId: null, onOpen: noop }),
+      }),
+    );
+    expect(html).toContain("Keine passenden Chats.");
+    const meter = renderToStaticMarkup(
+      createElement(I18nProvider, { lang: "de", children: createElement(ContextMeter, { estimate: 950, contextWindow: 1000 }) }),
+    );
+    expect(meter).toContain('aria-label="Nutzung des Kontextfensters"');
+    expect(meter).toContain("Fast voll");
   });
 });
 

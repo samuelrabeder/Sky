@@ -268,6 +268,9 @@ export interface AppInfo {
 
 export type Theme = "system" | "light" | "dark";
 
+/** UI language (V6-2); "system" follows the operating system and falls back to English. */
+export type Language = "system" | "en" | "de";
+
 export interface ModelRef {
   providerId: string;
   modelId: string;
@@ -275,6 +278,7 @@ export interface ModelRef {
 
 export interface AppSettings {
   theme: Theme;
+  language: Language;
   /** Tauri accelerator, e.g. "CommandOrControl+Shift+Space". */
   hotkey: string;
   autostart: boolean;

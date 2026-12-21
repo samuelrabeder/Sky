@@ -14,6 +14,9 @@ import {
   switchNeedsConfirmation,
 } from "./providers";
 import type { DiscoveredProvider, ModelCapabilities, ModelInfo, ProviderEntry } from "./types";
+import { catalogs } from "../i18n/catalog";
+
+const t = catalogs.en.providers;
 
 const entry = (id: string, kind: "local" | "remote", extra: Partial<ProviderEntry> = {}): ProviderEntry => ({
   id,
@@ -117,21 +120,31 @@ describe("switchNeedsConfirmation", () => {
 
 describe("providerBadge", () => {
   it.each(["openai", "anthropic", "gemini", "openrouter", "deepseek", "mistral"])("calls %s Cloud", (preset) => {
-    expect(providerBadge({ kind: "remote", preset, endpoint: "https://api.example.com/v1" })?.label).toBe("Cloud");
+    expect(providerBadge({ kind: "remote", preset, endpoint: "https://api.example.com/v1" }, t)?.label).toBe("Cloud");
   });
   it.each(["ollama", "lmStudio", "custom"])("calls a remote %s Network", (preset) => {
-    expect(providerBadge({ kind: "remote", preset, endpoint: "http://192.168.1.5:11434" })?.label).toBe("Network");
+    expect(providerBadge({ kind: "remote", preset, endpoint: "http://192.168.1.5:11434" }, t)?.label).toBe("Network");
   });
   it("shows nothing for local providers", () => {
-    expect(providerBadge({ kind: "local", preset: "ollama", endpoint: "http://127.0.0.1:11434" })).toBeNull();
+    expect(providerBadge({ kind: "local", preset: "ollama", endpoint: "http://127.0.0.1:11434" }, t)).toBeNull();
   });
   it("names the host in the title", () => {
-    expect(providerBadge({ kind: "remote", preset: "openai", endpoint: "https://api.openai.com/v1" })?.title).toContain(
+    expect(providerBadge({ kind: "remote", preset: "openai", endpoint: "https://api.openai.com/v1" }, t)?.title).toContain(
       "api.openai.com",
     );
-    expect(providerBadge({ kind: "remote", preset: "custom", endpoint: "http://nas.lan:8080" })?.title).toContain(
+    expect(providerBadge({ kind: "remote", preset: "custom", endpoint: "http://nas.lan:8080" }, t)?.title).toContain(
       "nas.lan:8080",
     );
+  });
+  it("gives the label and title in the catalogue's language, English by default", () => {
+    const remote = { kind: "remote" as const, preset: "custom", endpoint: "http://nas.lan:8080" };
+    expect(providerBadge(remote, t)).toEqual({ label: "Network", text: "Network", title: "Messages are sent to nas.lan:8080" });
+    expect(providerBadge(remote)).toEqual(providerBadge(remote, t));
+    expect(providerBadge(remote, catalogs.de.providers)).toEqual({
+      label: "Network",
+      text: "Netzwerk",
+      title: "Nachrichten werden an nas.lan:8080 gesendet",
+    });
   });
 });
 
@@ -195,20 +208,26 @@ describe("formatContextWindow", () => {
 
 describe("capabilityBadges", () => {
   it("shows nothing for unknown capabilities", () => {
-    expect(capabilityBadges(unknownCaps)).toEqual([]);
-    expect(capabilityBadges(undefined)).toEqual([]);
-    expect(capabilityBadges(null)).toEqual([]);
+    expect(capabilityBadges(unknownCaps, t)).toEqual([]);
+    expect(capabilityBadges(undefined, t)).toEqual([]);
+    expect(capabilityBadges(null, t)).toEqual([]);
   });
   it("shows nothing for known-false capabilities", () => {
-    expect(capabilityBadges({ ...unknownCaps, vision: false, toolCalling: false, reasoning: false })).toEqual([]);
+    expect(capabilityBadges({ ...unknownCaps, vision: false, toolCalling: false, reasoning: false }, t)).toEqual([]);
   });
   it("shows only what is known to be true, with the context window", () => {
-    const badges = capabilityBadges({ ...unknownCaps, vision: true, toolCalling: null, reasoning: true, contextWindow: 131072 });
+    const badges = capabilityBadges({ ...unknownCaps, vision: true, toolCalling: null, reasoning: true, contextWindow: 131072 }, t);
     expect(badges.map((b) => b.key)).toEqual(["vision", "reasoning", "context"]);
     expect(badges.map((b) => b.label)).toEqual(["Vision", "Reasoning", "128k"]);
   });
   it("tolerates a partial capabilities object", () => {
-    expect(capabilityBadges({ toolCalling: true }).map((b) => b.label)).toEqual(["Tools"]);
+    expect(capabilityBadges({ toolCalling: true }, t).map((b) => b.label)).toEqual(["Tools"]);
+  });
+  it("titles the context badge with the token count", () => {
+    expect(capabilityBadges({ contextWindow: 8192 }, t)).toEqual([
+      { key: "context", label: "8k", title: "Context window: 8k tokens" },
+    ]);
+    expect(capabilityBadges({ contextWindow: 8192 }, catalogs.de.providers)[0]?.title).toBe("Kontextfenster: 8k Tokens");
   });
 });
 

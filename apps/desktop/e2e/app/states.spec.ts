@@ -105,6 +105,7 @@ test("the welcome card appears on first run and is dismissed for good", async ({
   await openApp(page, {
     settings: {
       theme: "system",
+      language: "system",
       hotkey: "CommandOrControl+Shift+Space",
       autostart: false,
       alwaysOnTop: false,
@@ -130,6 +131,7 @@ test("the system prompt is sent first", async ({ page }) => {
   await openReady(page, {
     settings: {
       theme: "system",
+      language: "system",
       hotkey: "CommandOrControl+Shift+Space",
       autostart: false,
       alwaysOnTop: false,

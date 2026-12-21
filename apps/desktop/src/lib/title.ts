@@ -1,3 +1,4 @@
+import type { Catalog } from "../i18n/catalog";
 import type { Turn } from "./conversation";
 import type { ChatMessage } from "./types";
 
@@ -103,8 +104,8 @@ export function sanitiseTitle(raw: string): string {
  * The title used when the model gives none: the first non-empty line of the first question; for a
  * message with only attachments the first file name, or "Image".
  */
-export function fallbackTitle(question: Turn | undefined): string {
-  if (!question) return "New chat";
+export function fallbackTitle(question: Turn | undefined, t: Pick<Catalog["history"], "newChat" | "image">): string {
+  if (!question) return t.newChat;
   const line = typedText(question)
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -113,5 +114,5 @@ export function fallbackTitle(question: Turn | undefined): string {
   if (fromText !== "") return fromText;
   const file = question.attachments?.files[0]?.name;
   if (file) return clip(file);
-  return question.attachments?.images.length ? "Image" : "New chat";
+  return question.attachments?.images.length ? t.image : t.newChat;
 }

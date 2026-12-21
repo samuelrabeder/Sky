@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { useT } from "../i18n";
 import type { ModelInfo, ProviderEntry, ProviderStatus } from "../lib/types";
 import { Gear, History, Minus, Plus } from "./icons";
 import { ModelPicker } from "./ModelPicker";
@@ -53,8 +54,9 @@ export function TitleBar({
   backgroundActivity,
   railDocked,
 }: Props) {
+  const t = useT().titleBar;
   const provider = providers.find((p) => p.id === providerId);
-  const name = provider?.name ?? "provider";
+  const name = provider?.name ?? t.provider;
   const dot =
     status === null
       ? "bg-subtle"
@@ -63,7 +65,7 @@ export function TitleBar({
         : "bg-danger";
   const title =
     status === null
-      ? `Checking ${name}…`
+      ? t.checking(name)
       : status.state === "available"
         ? `${name} ${status.version ?? ""}`.trim()
         : status.reason;
@@ -76,8 +78,8 @@ export function TitleBar({
       {!railDocked && (
         <span className="relative">
           <IconButton
-            label={backgroundActivity ? "Chats (a chat is replying)" : "Chats"}
-            title={historyOpen ? "Close chats (Esc)" : "Chats"}
+            label={backgroundActivity ? t.chatsReplying : t.chats}
+            title={historyOpen ? t.closeChats : t.chats}
             onClick={onToggleHistory}
             expanded={historyOpen}
             controls="sky-history"
@@ -107,8 +109,8 @@ export function TitleBar({
       />
       <div data-tauri-drag-region className="flex-1 self-stretch" />
       <IconButton
-        label="Settings"
-        title={settingsOpen ? "Close settings (Esc)" : "Settings"}
+        label={t.settings}
+        title={settingsOpen ? t.closeSettings : t.settings}
         onClick={onToggleSettings}
         disabled={busy}
         pressed={settingsOpen}
@@ -118,11 +120,11 @@ export function TitleBar({
       </IconButton>
       {/* A running reply keeps going in its own chat (chapter 07 part 3). The docked rail has its own. */}
       {!railDocked && (
-        <IconButton label="New chat" onClick={onNewChat}>
+        <IconButton label={t.newChat} onClick={onNewChat}>
           <Plus />
         </IconButton>
       )}
-      <IconButton label="Hide (Esc)" onClick={onHide}>
+      <IconButton label={t.hide} onClick={onHide}>
         <Minus />
       </IconButton>
     </header>

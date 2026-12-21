@@ -1,3 +1,5 @@
+import type { Catalog } from "../i18n/catalog";
+
 /** The parts of a `KeyboardEvent` used to build an accelerator; injectable for tests. */
 export interface HotkeyEventLike {
   /** Physical key, e.g. "KeyA", "Digit1", "F5", "Space". Layout independent. */
@@ -75,15 +77,20 @@ export function keyName(code: string): string | null {
  * - Modifier-only presses are "pending". A combination needs at least one of Ctrl/Cmd, Alt or
  *   Super besides Shift; a bare key or Shift+key would fire while typing.
  * - Escape is not accepted: the recorder uses it to cancel.
+ * - `t` holds the texts of the rejection reasons.
  */
-export function eventToAccelerator(e: HotkeyEventLike, platform: string): HotkeyResult {
+export function eventToAccelerator(
+  e: HotkeyEventLike,
+  platform: string,
+  t: Catalog["settings"]["hotkey"],
+): HotkeyResult {
   if (MODIFIER_CODES.has(e.code)) return { status: "pending" };
-  if (e.code === "Escape") return { status: "rejected", reason: "Escape cancels recording." };
+  if (e.code === "Escape") return { status: "rejected", reason: t.escapeCancels };
   const key = keyName(e.code);
   if (key === null) {
     return {
       status: "rejected",
-      reason: "That key is not supported. Use a letter, digit, function key, arrow, Space or Enter.",
+      reason: t.unsupportedKey,
     };
   }
   const mac = isMacPlatform(platform);
@@ -97,7 +104,7 @@ export function eventToAccelerator(e: HotkeyEventLike, platform: string): Hotkey
   if (parts.length === 0 || (parts.length === 1 && e.shiftKey)) {
     return {
       status: "rejected",
-      reason: "Add Ctrl/Cmd, Alt or Super: a shortcut without one would trigger while you type.",
+      reason: t.needsModifier,
     };
   }
   return { status: "ok", accelerator: [...parts, key].join("+") };

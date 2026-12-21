@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { catalogs } from "../i18n/catalog";
 import { contextMeter, formatTokens, usageLine } from "./usage";
 
 describe("formatTokens", () => {
@@ -18,12 +19,13 @@ describe("formatTokens", () => {
 
 describe("usageLine", () => {
   it("lists only what the provider reported", () => {
-    expect(usageLine({ promptTokens: 120, completionTokens: 45, tokensPerSecond: 32.14 })).toBe(
+    expect(usageLine({ promptTokens: 120, completionTokens: 45, tokensPerSecond: 32.14 }, catalogs.en.chat.usage)).toBe(
       "120 prompt · 45 completion · 32.1 tok/s",
     );
-    expect(usageLine({ completionTokens: 45 })).toBe("45 completion");
-    expect(usageLine({ promptTokens: 0, completionTokens: 0 })).toBe("0 prompt · 0 completion");
-    expect(usageLine({})).toBeNull();
+    expect(usageLine({ completionTokens: 45 }, catalogs.en.chat.usage)).toBe("45 completion");
+    expect(usageLine({ promptTokens: 0, completionTokens: 0 }, catalogs.en.chat.usage)).toBe("0 prompt · 0 completion");
+    expect(usageLine({}, catalogs.en.chat.usage)).toBeNull();
+    expect(usageLine({ promptTokens: 5, completionTokens: 2 }, catalogs.de.chat.usage)).toBe("5 Prompt · 2 Antwort");
   });
 });
 

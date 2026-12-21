@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { errorMessage } from "../lib/api";
 import { eventToAccelerator } from "../lib/hotkey";
 import { isImeKey } from "../lib/ime";
@@ -18,6 +19,7 @@ interface Props {
 
 /** Records a key combination and saves it as a Tauri accelerator. Esc cancels recording. */
 export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
+  const t = useT().settings.hotkey;
   const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -42,9 +44,9 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
       stop();
       return;
     }
-    const result = eventToAccelerator(e.nativeEvent, platform);
+    const result = eventToAccelerator(e.nativeEvent, platform, t);
     if (result.status === "pending") {
-      setHint("Now press the final key.");
+      setHint(t.finalKey);
     } else if (result.status === "rejected") {
       setHint(result.reason);
     } else {
@@ -66,7 +68,7 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <kbd
-          aria-label={`Current shortcut: ${formatShortcut(value, platform)}`}
+          aria-label={t.current(formatShortcut(value, platform))}
           className="rounded border border-line px-1.5 py-0.5 font-sans text-[12px]"
         >
           {formatShortcut(value, platform)}
@@ -83,10 +85,7 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
             } else {
               setError(null);
               setHint(
-                `Press the new shortcut. Esc cancels. The current shortcut (${formatShortcut(
-                  info && info.shortcutRegistered ? info.shortcut : value,
-                  platform,
-                )}) is global: pressing it while recording shows or hides Sky instead of recording it.`,
+                t.recordHint(formatShortcut(info && info.shortcutRegistered ? info.shortcut : value, platform)),
               );
               setRecording(true);
             }
@@ -101,27 +100,21 @@ export function HotkeyRecorder({ value, platform, info, onSave }: Props) {
           }}
           className={`${secondaryButton} aria-disabled:opacity-40 ${recording ? "ring-2 ring-accent/60" : ""}`}
         >
-          {saving ? "Saving…" : recording ? "Press keys…" : "Change shortcut"}
+          {saving ? t.saving : recording ? t.pressKeys : t.change}
         </button>
       </div>
       <p id={hintId} role="status" className="text-[11px] text-muted empty:hidden">
         {recording ? hint : null}
       </p>
       {status.kind === "unregistered" && !error && (
-        <p className="text-[11px] text-warn">
-          The system did not accept the saved shortcut ({formatShortcut(value, platform)}); another app may use it. No global
-          shortcut is active until you pick another one.
-        </p>
+        <p className="text-[11px] text-warn">{t.unregistered(formatShortcut(value, platform))}</p>
       )}
       {status.kind === "differs" && !error && (
-        <p className="text-[11px] text-warn">
-          The shortcut in use right now is {formatShortcut(status.active, platform)}, not the saved one. Save a shortcut
-          again or restart Sky to apply the saved one.
-        </p>
+        <p className="text-[11px] text-warn">{t.differs(formatShortcut(status.active, platform))}</p>
       )}
       {error && (
         <p role="alert" className="selectable text-[12px] break-words text-danger">
-          {error} The previous shortcut ({formatShortcut(value, platform)}) is still active.
+          {t.failed(error, formatShortcut(value, platform))}
         </p>
       )}
     </div>

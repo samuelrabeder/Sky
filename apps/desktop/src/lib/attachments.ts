@@ -1,4 +1,8 @@
+import type { Catalog } from "../i18n/catalog";
 import type { ImageAttachment } from "./types";
+
+/** The catalogue area with the attachment texts. */
+export type AttachmentText = Catalog["chat"]["attachments"];
 
 /** Limits of ADR 0007. The backend checks them again. */
 export const MAX_TEXT_BYTES = 512 * 1024;
@@ -67,10 +71,10 @@ function isImageType(type: string): type is ImageType {
   return (IMAGE_TYPES as readonly string[]).includes(type);
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number, t: AttachmentText): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes % (1024 * 1024) === 0 ? 0 : 1)} MiB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
-  return bytes === 1 ? "1 byte" : `${bytes} bytes`;
+  return t.bytes(bytes);
 }
 
 /**
@@ -78,7 +82,7 @@ export function formatBytes(bytes: number): string {
  * come after reading). Only PNG, JPEG, WebP and GIF images and UTF-8 text files qualify. When the
  * type is empty or generic, `head` (the file's first bytes, if read) is sniffed for an image.
  */
-export function classifyFile(file: FileInfo, head?: Uint8Array): Classification {
+export function classifyFile(file: FileInfo, t: AttachmentText, head?: Uint8Array): Classification {
   const name = displayName(file.name);
   const declared = file.type.toLowerCase().split(";")[0]?.trim() ?? "";
   // No (or a generic) type: the first bytes, if given, can still show that it is an image.
@@ -86,12 +90,12 @@ export function classifyFile(file: FileInfo, head?: Uint8Array): Classification 
   const type = sniffed ?? declared;
   if (type.startsWith("image/")) {
     if (!isImageType(type)) {
-      return { kind: "rejected", reason: `${name}: only PNG, JPEG, WebP and GIF images can be attached.` };
+      return { kind: "rejected", reason: t.imageType(name) };
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      return { kind: "rejected", reason: `${name}: the image is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_IMAGE_BYTES)}.` };
+      return { kind: "rejected", reason: t.imageTooBig(name, formatBytes(file.size, t), formatBytes(MAX_IMAGE_BYTES, t)) };
     }
-    if (file.size === 0) return { kind: "rejected", reason: `${name}: the file is empty.` };
+    if (file.size === 0) return { kind: "rejected", reason: t.empty(name) };
     return { kind: "image", mimeType: type };
   }
   const looksText =
@@ -100,29 +104,29 @@ export function classifyFile(file: FileInfo, head?: Uint8Array): Classification 
   if (!looksText) {
     return {
       kind: "rejected",
-      reason: `${name}: this file type cannot be attached. Use a text file or a PNG, JPEG, WebP or GIF image.`,
+      reason: t.unsupportedType(name),
     };
   }
   if (file.size > MAX_TEXT_BYTES) {
-    return { kind: "rejected", reason: `${name}: the file is ${formatBytes(file.size)}; the limit for text files is ${formatBytes(MAX_TEXT_BYTES)}.` };
+    return { kind: "rejected", reason: t.textTooBig(name, formatBytes(file.size, t), formatBytes(MAX_TEXT_BYTES, t)) };
   }
-  if (file.size === 0) return { kind: "rejected", reason: `${name}: the file is empty.` };
+  if (file.size === 0) return { kind: "rejected", reason: t.empty(name) };
   return { kind: "text" };
 }
 
 export type TextResult = { ok: true; text: string } | { ok: false; reason: string };
 
 /** Decodes UTF-8 strictly (a byte order mark is dropped); a NUL byte or invalid UTF-8 is refused. */
-export function decodeText(bytes: Uint8Array, name: string): TextResult {
+export function decodeText(bytes: Uint8Array, name: string, t: AttachmentText): TextResult {
   if (bytes.byteLength > MAX_TEXT_BYTES) {
-    return { ok: false, reason: `${name}: the file is larger than ${formatBytes(MAX_TEXT_BYTES)}.` };
+    return { ok: false, reason: t.largerThan(name, formatBytes(MAX_TEXT_BYTES, t)) };
   }
-  if (bytes.includes(0)) return { ok: false, reason: `${name}: this looks like a binary file, not text.` };
+  if (bytes.includes(0)) return { ok: false, reason: t.binary(name) };
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
     return { ok: true, text: text.charCodeAt(0) === 0xfeff ? text.slice(1) : text };
   } catch {
-    return { ok: false, reason: `${name}: the file is not valid UTF-8 text.` };
+    return { ok: false, reason: t.notUtf8(name) };
   }
 }
 
@@ -165,8 +169,8 @@ export function canAddImage(current: number): boolean {
   return current < MAX_IMAGES;
 }
 
-export function tooManyImagesNotice(name: string): string {
-  return `${name}: a message can have at most ${MAX_IMAGES} images.`;
+export function tooManyImagesNotice(name: string, t: AttachmentText): string {
+  return t.tooManyImages(name, MAX_IMAGES);
 }
 
 export interface TextFile {
@@ -227,17 +231,17 @@ export function suggestedFileName(language: string | null): string {
 export const MAX_REQUEST_IMAGE_CHARS = 40 * 1024 * 1024;
 
 /** Why a request cannot be sent because of its images, or null. `messages` is what would be sent. */
-export function imageProblem(messages: readonly { images?: readonly ImageAttachment[] }[]): string | null {
+export function imageProblem(messages: readonly { images?: readonly ImageAttachment[] }[], t: AttachmentText): string | null {
   let chars = 0;
   for (const m of messages) {
     const images = m.images ?? [];
     if (images.length > MAX_IMAGES) {
-      return `A message can have at most ${MAX_IMAGES} images. Earlier unanswered messages were merged into this one; remove some images.`;
+      return t.mergedTooManyImages(MAX_IMAGES);
     }
     for (const image of images) chars += image.data.length;
   }
   if (chars > MAX_REQUEST_IMAGE_CHARS) {
-    return "The images in this conversation are too large to send in one request. Start a new chat or remove images by editing the message.";
+    return t.imagesTooLarge;
   }
   return null;
 }
@@ -306,9 +310,9 @@ export function imageDimensions(bytes: Uint8Array, type: ImageType): { width: nu
 }
 
 /** Why an image is refused because of its size in pixels, or null. */
-export function imageSizeProblem(name: string, size: { width: number; height: number } | null): string | null {
+export function imageSizeProblem(name: string, size: { width: number; height: number } | null, t: AttachmentText): string | null {
   if (!size || (size.width <= MAX_IMAGE_SIDE && size.height <= MAX_IMAGE_SIDE)) return null;
-  return `${name}: the image is ${size.width} × ${size.height} pixels; the limit is ${MAX_IMAGE_SIDE} pixels per side.`;
+  return t.pixelsTooBig(name, size.width, size.height, MAX_IMAGE_SIDE);
 }
 
 /** Cap on the text of one request (all message contents, UTF-8), as the backend enforces it. */
@@ -333,12 +337,16 @@ export function utf8Length(text: string): number {
 }
 
 /** Why a request cannot be sent because of the size of its text, or null. `messages` is what would be sent. */
-export function textProblem(messages: readonly { content: string }[], limit = MAX_REQUEST_TEXT_BYTES): string | null {
+export function textProblem(
+  messages: readonly { content: string }[],
+  t: AttachmentText,
+  limit = MAX_REQUEST_TEXT_BYTES,
+): string | null {
   let bytes = 0;
   for (const m of messages) {
     bytes += utf8Length(m.content);
     if (bytes > limit) {
-      return `This request is too large to send: its text is over ${formatBytes(limit)}. Shorten the message or remove attached files.`;
+      return t.requestTooLarge(formatBytes(limit, t));
     }
   }
   return null;

@@ -9,6 +9,8 @@ import {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorMessage, isTauri } from "./lib/api";
+import { dotState, ERROR_MS } from "./lib/dot";
+import { useWindowFocus } from "./hooks/useWindowFocus";
 import { cancelWithRetry } from "./lib/cancel";
 import { composeMessage, imageProblem, textProblem, withoutImages } from "./lib/attachments";
 import {
@@ -106,6 +108,7 @@ import type {
 } from "./lib/types";
 import { usePull } from "./hooks/usePull";
 import { useMediaQuery, WIDE_WINDOW } from "./hooks/useMediaQuery";
+import { catalogs, I18nProvider, readStoredLanguage, resolveLanguage, storeLanguage, systemLanguages } from "./i18n";
 import { TitleBar } from "./components/TitleBar";
 import { MessageList } from "./components/MessageList";
 import { Composer, type Outgoing } from "./components/Composer";
@@ -117,7 +120,6 @@ import { PermissionGate } from "./components/PermissionGate";
 import { SettingsPanel, type SettingsSection } from "./components/SettingsPanel";
 import { Welcome } from "./components/Welcome";
 
-const NOT_IN_SHELL = "Sky must run inside its desktop shell (npm run tauri dev).";
 const selection = createSelectionStore(typeof localStorage === "undefined" ? null : localStorage);
 
 interface ProviderSnapshot {
@@ -205,9 +207,24 @@ export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [model, setModelState] = useState<string>("");
   const [view, setView] = useState<"chat" | "settings">("chat");
-  const [loadError, setLoadError] = useState<string | null>(() => (isTauri() ? null : NOT_IN_SHELL));
-  const [info, setInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  // UI language (V6-2): the setting once loaded, before that the mirrored choice (no English flash).
+  const [initialLanguage] = useState(() => readStoredLanguage(typeof localStorage === "undefined" ? null : localStorage) ?? "system");
+  const languageSetting = settings?.language ?? initialLanguage;
+  const lang = resolveLanguage(languageSetting, systemLanguages());
+  /** Strings for this component (App renders the provider); children read them with `useT()`. */
+  const t = catalogs[lang];
+  /** The same strings for callbacks, so a language change does not recreate them. */
+  const tRef = useRef(t);
+  useLayoutEffect(() => {
+    tRef.current = t;
+    document.documentElement.lang = lang;
+  }, [t, lang]);
+  useEffect(() => {
+    if (settings) storeLanguage(typeof localStorage === "undefined" ? null : localStorage, settings.language);
+  }, [settings]);
+  const [loadError, setLoadError] = useState<string | null>(() => (isTauri() ? null : t.chat.app.notInShell));
+  const [info, setInfo] = useState<AppInfo | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   // Set once the welcome was dismissed or the first message was sent: it never comes back on "New chat".
@@ -394,16 +411,10 @@ export default function App() {
           )
         ) {
           startChat(currentSession().temporary);
-          setChatClearedNote(
-            `${after?.name ?? "The provider"} now sends messages to ${
-              (after && endpointHost(after.endpoint)) ?? "another address"
-            }, so a new chat was started.`,
-          );
+          setChatClearedNote(tRef.current.chat.app.providerMoved(after?.name ?? null, (after && endpointHost(after.endpoint)) ?? null));
         }
         if (snapshot.defaultRejected) {
-          setStartupNote(
-            "Your default chat model is not available, so Sky started with a local provider. It never switches to a cloud provider by itself.",
-          );
+          setStartupNote(tRef.current.chat.app.defaultModelUnavailable);
         }
         providersRef.current = snapshot.providers;
         setProviders(snapshot.providers);
@@ -792,7 +803,7 @@ export default function App() {
       const exchange = titleExchange(path);
       if (!exchange) return;
       rt.titleStarted = true;
-      const fallback = fallbackTitle(path.find((t) => t.role === "user"));
+      const fallback = fallbackTitle(path.find((turn) => turn.role === "user"), tRef.current.history);
       const requestId = crypto.randomUUID();
       rt.titleRequestId = requestId;
       let text = "";
@@ -847,6 +858,7 @@ export default function App() {
       begin: Extract<TreeAction, { type: "send" | "regenerate" }>,
     ): boolean => {
       const chatModel = model;
+      const ui = tRef.current.chat;
       const assistantId = begin.assistantId;
       const capabilities = modelsRef.current.find((m) => m.id === chatModel)?.capabilities;
       const system = settingsRef.current?.systemPrompt ?? "";
@@ -872,11 +884,11 @@ export default function App() {
           contextWindow,
           maxOutputTokens,
         });
-        if (!plan.ok) return { ok: false, error: tooLongNotice(plan) };
+        if (!plan.ok) return { ok: false, error: tooLongNotice(plan, ui.notices) };
         // A model without vision gets earlier images as a marker instead (the composer already
         // refuses new images for it). Applied to what is sent only, so a stored summary stays valid.
         const sent = capabilities?.vision === false ? withoutImages(plan.messages) : { messages: plan.messages, omitted: 0 };
-        const problem = textProblem(sent.messages) ?? imageProblem(sent.messages);
+        const problem = textProblem(sent.messages, ui.attachments) ?? imageProblem(sent.messages, ui.attachments);
         return problem
           ? { ok: false, error: problem }
           : { ok: true, plan: { ...plan, messages: sent.messages }, omitted: sent.omitted };
@@ -900,7 +912,7 @@ export default function App() {
       // Whatever is left out or summarised, the newest message is sent as it is: refuse it now
       // (keeping the draft) if its text alone is over the backend's limit.
       const newest = history[history.length - 1];
-      const tooBig = textProblem([...systemMessagesFor(system), ...(newest ? [newest] : [])]);
+      const tooBig = textProblem([...systemMessagesFor(system), ...(newest ? [newest] : [])], ui.attachments);
       if (tooBig) {
         patch(key, { sendError: tooBig });
         return false;
@@ -950,8 +962,8 @@ export default function App() {
         const changed = summaryToStore(sessionOf(key)?.summary ?? null, applied);
         if (changed) void persistence.saveSummary(key, changed);
         const notes = [
-          note ?? (plan.dropped > 0 ? contextNotice(plan.dropped) : null),
-          omitted > 0 ? imagesOmittedNotice(omitted) : null,
+          note ?? (plan.dropped > 0 ? contextNotice(plan.dropped, ui.notices) : null),
+          omitted > 0 ? imagesOmittedNotice(omitted, ui.notices) : null,
         ].filter((n): n is string => n !== null);
         patch(key, {
           ...(changed && { summary: changed }),
@@ -1043,8 +1055,8 @@ export default function App() {
         }
         const outcome =
           plan.plan.dropped > 0
-            ? `${contextNotice(plan.plan.dropped)}.`
-            : "The conversation was sent without a summary.";
+            ? `${contextNotice(plan.plan.dropped, ui.notices)}.`
+            : ui.app.sentWithoutSummary;
         stream(plan.plan, stored, `${reason} ${outcome}`, plan.omitted);
       };
       const stopped = () => {
@@ -1072,7 +1084,7 @@ export default function App() {
               return;
             }
             if (step.kind === "empty") {
-              fallback("The model returned no summary of the earlier messages.");
+              fallback(ui.app.summaryEmpty);
               return;
             }
             const next: Summary = {
@@ -1083,11 +1095,11 @@ export default function App() {
             };
             const plan = planWith(next);
             if (plan.ok) stream(plan.plan, next, null, plan.omitted);
-            else fallback("The summary did not make the request small enough.");
+            else fallback(ui.app.summaryTooBig);
           },
           (err: unknown) => {
             if (rt.stopRequested) stopped();
-            else fallback(`Earlier messages could not be summarised (${errorMessage(err)}).`);
+            else fallback(ui.app.summaryFailed(errorMessage(err)));
           },
         );
       return true;
@@ -1114,6 +1126,7 @@ export default function App() {
           sendError: providerConflictNotice(
             heldEntry ? { name: heldEntry.name, host: held?.host ?? heldPoint?.host ?? null } : null,
             { name: target.name, host: point.host },
+            tRef.current.chat.notices,
           ),
         });
         return null;
@@ -1388,7 +1401,7 @@ export default function App() {
   const deleteConversation = useCallback(
     async (id: string) => {
       const before = sessionFor(store.get(), id);
-      if (before?.active) throw new Error("Stop the reply in this chat before deleting it.");
+      if (before?.active) throw new Error(tRef.current.history.stopBeforeDelete);
       cancelTitle(persistence.existing(before?.key ?? null, id));
       await persistence.remove(id, () => api.deleteConversation(id));
       setConversations((list) => (list ? list.filter((c) => c.id !== id) : list));
@@ -1405,7 +1418,7 @@ export default function App() {
    */
   const deleteAllConversations = useCallback(async () => {
     const saved = Object.values(store.get().sessions).filter((s) => s.conversationId !== null);
-    if (saved.some((s) => s.active !== null)) throw new Error("Stop the running replies before deleting all chats.");
+    if (saved.some((s) => s.active !== null)) throw new Error(tRef.current.history.stopBeforeDeleteAll);
     for (const s of saved) cancelTitle(persistence.existing(s.key, s.conversationId ?? undefined));
     await Promise.all(saved.flatMap((s) => (s.conversationId === null ? [] : [persistence.idle(s.conversationId)])));
     const report = await api.deleteAllConversations();
@@ -1483,7 +1496,7 @@ export default function App() {
   }, [settled, editingTurnId, summary, systemPrompt]);
   const imageWarning =
     provider?.kind === "remote"
-      ? `Images are sent to ${endpointHost(provider.endpoint) ?? provider.name} as they are (they are not redacted).`
+      ? t.chat.app.imageWarning(endpointHost(provider.endpoint) ?? provider.name)
       : null;
 
   // Back from Settings: the composer takes focus when usable (closeSettings); otherwise the gear.
@@ -1498,19 +1511,57 @@ export default function App() {
     (): MemoryChat[] =>
       memoryOnlySessions(sessions).map((s) => ({
         key: s.key,
-        title: s.title !== "" ? s.title : fallbackTitle(s.tree.turns.find((t) => t.role === "user")),
+        title: s.title !== "" ? s.title : fallbackTitle(s.tree.turns.find((turn) => turn.role === "user"), t.history),
         temporary: s.temporary,
         streaming: s.active !== null,
       })),
-    [sessions],
+    [sessions, t],
   );
   const backgroundActivity = Object.values(sessions.sessions).some(
     (s) => s.key !== sessions.currentKey && s.active !== null,
   );
 
+  // The Sky Dot (V6-3) mirrors the shown chat. A failure shows for ERROR_MS after it happens; opening
+  // a chat whose last reply failed earlier does not count as one.
+  // Typing counts only while this window has the focus: a draft left behind is not typing.
+  const [hasDraft, setHasDraft] = useState(false);
+  const focused = useWindowFocus();
+  const lastTurn = turns.at(-1);
+  const errorSignal = sendError ?? (lastTurn?.status === "error" ? lastTurn.id : null);
+  const [seenError, setSeenError] = useState({ key: current.key, signal: errorSignal });
+  const [failed, setFailed] = useState(false);
+  if (seenError.key !== current.key || seenError.signal !== errorSignal) {
+    setSeenError({ key: current.key, signal: errorSignal });
+    setFailed(seenError.key === current.key && errorSignal !== null);
+  }
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(() => {
+      setFailed(false);
+    }, ERROR_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [failed]);
+  const dot = dotState({
+    phase: active?.phase ?? null,
+    // Not tied to the turn's status: it is done a moment before the request itself ends.
+    hasText: lastTurn?.role === "assistant" && lastTurn.content !== "",
+    paused,
+    failed,
+    typing: hasDraft && focused,
+    voice: null,
+  });
+  useEffect(() => {
+    if (!isTauri()) return;
+    api.dotSetState(dot).catch((e: unknown) => {
+      console.warn("sky: the Dot did not take the new state", errorMessage(e));
+    });
+  }, [dot]);
+
   const warnings = [
     ...(info?.warnings ?? []),
-    ...(settingsError ? [`Settings could not be loaded (defaults are used): ${settingsError}`] : []),
+    ...(settingsError ? [t.chat.app.settingsLoadFailed(settingsError)] : []),
     ...(chatClearedNote ? [chatClearedNote] : []),
     ...(startupNote ? [startupNote] : []),
   ];
@@ -1518,7 +1569,7 @@ export default function App() {
   let unavailableReason: string | null = null;
   if (loadError) unavailableReason = loadError;
   else if (status?.state === "unavailable") unavailableReason = status.reason;
-  else if (status && models.length === 0) unavailableReason = "No models are listed by this provider.";
+  else if (status && models.length === 0) unavailableReason = t.chat.app.noModelsListed;
 
   // H1/H2: "Continue with X?" when the shown chat's provider was not selected by itself, or when
   // sending to the selected one is refused (so a stored remote chat never ends in a dead end).
@@ -1537,16 +1588,16 @@ export default function App() {
     });
   const heldText =
     showHeld && heldEntry && heldNow
-      ? heldNotice(heldEntry.name, heldNow.host, endpointHost(heldEntry.endpoint))
+      ? heldNotice(heldEntry.name, heldNow.host, endpointHost(heldEntry.endpoint), t.chat.notices)
       : null;
 
   // Why the shown chat is not saved: it is temporary, or the store refused it (never pretended).
   const saveNotice = current.temporary
     ? null
     : current.saveError !== null
-      ? unsavedNotice(current.saveError)
+      ? unsavedNotice(current.saveError, t.chat.notices)
       : storeError !== null && isTauri()
-        ? unsavedNotice(storeError)
+        ? unsavedNotice(storeError, t.chat.notices)
         : null;
 
   const historyPanel = (docked || slideOver) && (
@@ -1576,200 +1627,207 @@ export default function App() {
   );
 
   return (
-    <div className="relative flex h-full bg-canvas text-fg">
-      {docked && (
-        <div className="contents" inert={view === "settings"}>
-          {historyPanel}
-        </div>
-      )}
-      {/* Not positioned: the slide-over and permission prompts cover the whole window. */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <PermissionGate />
-        {/* The title bar and chat are inert under the slide-over and the Settings overlay (modal). */}
-        <div className="contents" inert={slideOver || view === "settings"}>
-          <TitleBar
-            providers={providers}
-            providerId={providerId}
-            status={status}
-            models={models}
-            model={model}
-            onProviderChange={selectProvider}
-            onModelChange={selectModel}
-            onNewChat={newChat}
-            onHide={hide}
-            onToggleSettings={() => {
-              if (view === "settings") setView("chat");
-              else openSettings("general");
-            }}
-            settingsOpen={view === "settings"}
-            settingsButton={settingsButton}
-            busy={busy}
-            turnCount={turns.length}
-            onToggleHistory={toggleHistory}
-            historyOpen={wide ? docked : historyOpen}
-            historyButton={historyButton}
-            backgroundActivity={backgroundActivity}
-            railDocked={docked}
-          />
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col" inert={slideOver || view === "settings"}>
-          {(current.temporary || saveNotice) && (
-            <div
-              role="status"
-              className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5 text-[11px]"
-            >
-              {current.temporary && (
-                <span className="rounded-full border border-control px-2 py-0.5 font-medium">
-                  Temporary — not saved
-                </span>
-              )}
-              {saveNotice && <span className="break-words text-warn">{saveNotice}</span>}
-            </div>
-          )}
-          {current.loading ? (
-            <div role="status" className="flex flex-1 items-center justify-center text-[12px] text-muted">
-              Opening chat…
-            </div>
-          ) : current.loadError !== null ? (
-            <div role="alert" className="selectable flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px]">
-              <p className="break-words text-danger">This chat could not be opened: {current.loadError}</p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {current.conversationId !== null && (
-                  <button
-                    type="button"
-                    onClick={retryOpen}
-                    className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-                  >
-                    Try again
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={newChat}
-                  className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-                >
-                  Start a new chat
-                </button>
-              </div>
-            </div>
-          ) : turns.length === 0 && showWelcome(settings, welcomeDismissed) ? (
-            <Welcome
-              providers={providers}
-              info={info}
-              warnings={warnings}
-              onChanged={refresh}
-              onOpenSettings={openSettings}
-              onDone={async () => {
-                await saveSettings({ firstRunCompleted: true });
-                setWelcomeDismissed(true);
-              }}
-            />
-          ) : turns.length === 0 ? (
-            <EmptyState
-              provider={provider}
-              status={status}
-              models={models}
-              loadError={loadError}
-              info={info}
-              warnings={warnings}
-              noProvider={noProvider}
-              onRetry={retry}
-              onOpenSettings={() => openSettings("providers")}
-            />
-          ) : (
-            <MessageList
-              // A fresh list per chat: scroll position and "follow" state belong to one chat. The key
-              // must differ from the Composer's (a sibling): duplicate keys leave stale lists in the DOM.
-              key={`list:${current.key}`}
-              turns={turns}
-              busy={busy}
-              canRegenerate={chatUsable && editing === null}
-              editingId={editing?.turnId ?? null}
-              onRegenerate={regenerate}
-              onEdit={editLast}
-              onNewChat={newChat}
-              summary={shownSummary}
-              summarising={active?.phase === "summarising"}
-              branches={branches}
-              onSelectBranch={selectBranch}
-            />
-          )}
-          {/* Banners, notices and the composer share the reading column of the messages. */}
-          <div className="mx-auto flex w-full max-w-[46.5rem] shrink-0 flex-col">
-            {turns.length > 0 && !busy && unavailableReason && (
-              <UnavailableBanner
-                providerName={provider?.name ?? null}
-                reason={unavailableReason}
-                warnings={warnings}
-                onRetry={retry}
-              />
-            )}
-            {heldText !== null && heldEntry && (
-              <HeldBanner text={heldText} providerName={heldEntry.name} onContinue={continueHeld} onNewChat={newChat} />
-            )}
-            <ComposerNotices contextNote={contextNote} sendError={sendError} />
-            <Composer
-              // One draft per chat: switching chats does not carry the text over.
-              key={`composer:${current.key}`}
-              focusOnMount={focusNonce > 0}
-              editing={
-                editing ? { id: editing.turnId, text: editing.text, files: editing.files, images: editing.images } : null
-              }
-              onCancelEdit={cancelEdit}
-              focusNonce={focusNonce}
-              onInput={onComposerInput}
-              disabled={!chatUsable}
-              busy={busy}
-              placeholder={
-                chatUsable
-                  ? provider?.kind === "remote"
-                    ? `Message Sky… (sent to ${provider.name})`
-                    : current.temporary
-                      ? "Message Sky… (temporary chat)"
-                      : "Message Sky…"
-                  : current.loading
-                    ? "Opening chat…"
-                    : "Waiting for a model…"
-              }
-              onSend={send}
-              onStop={stop}
-              vision={selectedModel?.capabilities.vision ?? null}
-              imageWarning={imageWarning}
-              baseTokens={baseTokens}
-              contextWindow={selectedModel?.capabilities.contextWindow ?? null}
-              pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
-            />
+    <I18nProvider lang={lang}>
+      <div className="relative flex h-full bg-canvas text-fg">
+        {docked && (
+          <div className="contents" inert={view === "settings"}>
+            {historyPanel}
           </div>
-        </div>
-        {slideOver && historyPanel}
-      </div>
-      {view === "settings" && (
-        <div className="absolute inset-0 z-40 grid place-items-center bg-scrim p-2 min-[761px]:p-8">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-            className="sky-pop flex h-full max-h-[680px] w-full max-w-[770px] flex-col overflow-hidden rounded-dialog border border-line bg-canvas shadow-pop"
-          >
-            <SettingsPanel
+        )}
+        {/* Not positioned: the slide-over and permission prompts cover the whole window. */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <PermissionGate />
+          {/* The title bar and chat are inert under the slide-over and the Settings overlay (modal). */}
+          <div className="contents" inert={slideOver || view === "settings"}>
+            <TitleBar
               providers={providers}
               providerId={providerId}
-              settings={settings}
-              settingsError={settingsError}
-              info={info}
-              initialSection={settingsSection}
-              pull={pull}
-              systemPromptDraft={systemPromptDraft}
-              onSystemPromptDraft={setSystemPromptDraft}
-              onSaveSettings={saveSettings}
-              onResetSettings={resetSettings}
-              onChanged={refresh}
-              onRemoved={(id) => selection.forget(id)}
-              onClose={closeSettings}
+              status={status}
+              models={models}
+              model={model}
+              onProviderChange={selectProvider}
+              onModelChange={selectModel}
+              onNewChat={newChat}
+              onHide={hide}
+              onToggleSettings={() => {
+                if (view === "settings") setView("chat");
+                else openSettings("general");
+              }}
+              settingsOpen={view === "settings"}
+              settingsButton={settingsButton}
+              busy={busy}
+              turnCount={turns.length}
+              onToggleHistory={toggleHistory}
+              historyOpen={wide ? docked : historyOpen}
+              historyButton={historyButton}
+              backgroundActivity={backgroundActivity}
+              railDocked={docked}
             />
           </div>
+          <div className="flex min-h-0 flex-1 flex-col" inert={slideOver || view === "settings"}>
+            {(current.temporary || saveNotice) && (
+              <div
+                role="status"
+                className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5 text-[11px]"
+              >
+                {current.temporary && (
+                  <span className="rounded-full border border-control px-2 py-0.5 font-medium">
+                    {t.chat.app.temporaryNotSaved}
+                  </span>
+                )}
+                {saveNotice && <span className="break-words text-warn">{saveNotice}</span>}
+              </div>
+            )}
+            {current.loading ? (
+              <div role="status" className="flex flex-1 items-center justify-center text-[12px] text-muted">
+                {t.chat.app.openingChat}
+              </div>
+            ) : current.loadError !== null ? (
+              <div role="alert" className="selectable flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px]">
+                <p className="break-words text-danger">{t.chat.app.openFailed(current.loadError)}</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {current.conversationId !== null && (
+                    <button
+                      type="button"
+                      onClick={retryOpen}
+                      className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+                    >
+                      {t.chat.app.tryAgain}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={newChat}
+                    className="rounded-full border border-control px-3 py-0.5 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+                  >
+                    {t.chat.app.startNewChat}
+                  </button>
+                </div>
+              </div>
+            ) : turns.length === 0 && showWelcome(settings, welcomeDismissed) ? (
+              <Welcome
+                providers={providers}
+                info={info}
+                warnings={warnings}
+                onChanged={refresh}
+                onOpenSettings={openSettings}
+                onDone={async () => {
+                  await saveSettings({ firstRunCompleted: true });
+                  setWelcomeDismissed(true);
+                }}
+              />
+            ) : turns.length === 0 ? (
+              <EmptyState
+                provider={provider}
+                status={status}
+                models={models}
+                loadError={loadError}
+                info={info}
+                warnings={warnings}
+                noProvider={noProvider}
+                onRetry={retry}
+                onOpenSettings={() => openSettings("providers")}
+              />
+            ) : (
+              <MessageList
+                // A fresh list per chat: scroll position and "follow" state belong to one chat. The key
+                // must differ from the Composer's (a sibling): duplicate keys leave stale lists in the DOM.
+                key={`list:${current.key}`}
+                turns={turns}
+                busy={busy}
+                canRegenerate={chatUsable && editing === null}
+                editingId={editing?.turnId ?? null}
+                onRegenerate={regenerate}
+                onEdit={editLast}
+                onNewChat={newChat}
+                summary={shownSummary}
+                summarising={active?.phase === "summarising"}
+                branches={branches}
+                onSelectBranch={selectBranch}
+              />
+            )}
+            {/* Banners, notices and the composer share the reading column of the messages. */}
+            <div className="mx-auto flex w-full max-w-[46.5rem] shrink-0 flex-col">
+              {turns.length > 0 && !busy && unavailableReason && (
+                <UnavailableBanner
+                  providerName={provider?.name ?? null}
+                  reason={unavailableReason}
+                  warnings={warnings}
+                  onRetry={retry}
+                />
+              )}
+              {heldText !== null && heldEntry && (
+                <HeldBanner text={heldText} providerName={heldEntry.name} onContinue={continueHeld} onNewChat={newChat} />
+              )}
+              {/* The Dot's state for screen readers; typing is left out (it would echo every draft). */}
+              <p role="status" className="sr-only">
+                {t.dot.status(t.dot.state[dot === "typing" ? "idle" : dot])}
+              </p>
+              <ComposerNotices contextNote={contextNote} sendError={sendError} />
+              <Composer
+                // One draft per chat: switching chats does not carry the text over.
+                key={`composer:${current.key}`}
+                focusOnMount={focusNonce > 0}
+                editing={
+                  editing ? { id: editing.turnId, text: editing.text, files: editing.files, images: editing.images } : null
+                }
+                onCancelEdit={cancelEdit}
+                focusNonce={focusNonce}
+                onInput={onComposerInput}
+                onDraftChange={setHasDraft}
+                disabled={!chatUsable}
+                busy={busy}
+                placeholder={
+                  chatUsable
+                    ? provider?.kind === "remote"
+                      ? t.chat.app.placeholderRemote(provider.name)
+                      : current.temporary
+                        ? t.chat.app.placeholderTemporary
+                        : t.chat.app.placeholder
+                    : current.loading
+                      ? t.chat.app.openingChat
+                      : t.chat.app.waitingForModel
+                }
+                onSend={send}
+                onStop={stop}
+                vision={selectedModel?.capabilities.vision ?? null}
+                imageWarning={imageWarning}
+                baseTokens={baseTokens}
+                contextWindow={selectedModel?.capabilities.contextWindow ?? null}
+                pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
+              />
+            </div>
+          </div>
+          {slideOver && historyPanel}
         </div>
-      )}
-    </div>
+        {view === "settings" && (
+          <div className="absolute inset-0 z-40 grid place-items-center bg-scrim p-2 min-[761px]:p-8">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="settings-title"
+              className="sky-pop flex h-full max-h-[680px] w-full max-w-[770px] flex-col overflow-hidden rounded-dialog border border-line bg-canvas shadow-pop"
+            >
+              <SettingsPanel
+                providers={providers}
+                providerId={providerId}
+                settings={settings}
+                settingsError={settingsError}
+                info={info}
+                initialSection={settingsSection}
+                pull={pull}
+                systemPromptDraft={systemPromptDraft}
+                onSystemPromptDraft={setSystemPromptDraft}
+                onSaveSettings={saveSettings}
+                onResetSettings={resetSettings}
+                onChanged={refresh}
+                onRemoved={(id) => selection.forget(id)}
+                onClose={closeSettings}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </I18nProvider>
   );
 }

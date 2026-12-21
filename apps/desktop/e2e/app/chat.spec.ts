@@ -201,6 +201,7 @@ test("a remote provider is marked on the picker, the composer and each reply", a
     models: { ollama: [model("local-model")], openai: [model("gpt-test")] },
     settings: {
       theme: "system",
+      language: "system",
       hotkey: "CommandOrControl+Shift+Space",
       autostart: false,
       alwaysOnTop: false,

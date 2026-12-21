@@ -21,6 +21,17 @@ pub enum Theme {
     Dark,
 }
 
+/// Language of the user interface (V6-2). `System` follows the operating
+/// system's language and falls back to English.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    System,
+    En,
+    De,
+}
+
 /// Resource profile (ADR 0021). `Balanced` is the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -103,6 +114,7 @@ impl ModelRef {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub theme: Theme,
+    pub language: Language,
     /// Tauri accelerator for the global show/hide shortcut.
     pub hotkey: String,
     pub autostart: bool,
@@ -123,6 +135,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            language: Language::System,
             hotkey: DEFAULT_HOTKEY.to_owned(),
             autostart: false,
             always_on_top: true,
@@ -142,6 +155,8 @@ impl Default for AppSettings {
 pub struct SettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,6 +220,9 @@ impl SettingsPatch {
     pub fn apply_to(&self, settings: &mut AppSettings) {
         if let Some(v) = self.theme {
             settings.theme = v;
+        }
+        if let Some(v) = self.language {
+            settings.language = v;
         }
         if let Some(v) = &self.hotkey {
             settings.hotkey.clone_from(v);
@@ -284,6 +302,7 @@ mod tests {
             serde_json::to_value(AppSettings::default()).unwrap(),
             json!({
                 "theme": "system",
+                "language": "system",
                 "hotkey": "CommandOrControl+Shift+Space",
                 "autostart": false,
                 "alwaysOnTop": true,

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { LANGUAGE_NAMES, useT } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { isImeKey } from "../lib/ime";
 import { endpointHost } from "../lib/providerForm";
@@ -13,6 +14,7 @@ import {
 import type {
   AppInfo,
   AppSettings,
+  Language,
   ModelInfo,
   ModelRef,
   ProviderEntry,
@@ -35,11 +37,11 @@ interface Props {
   onReset: () => Promise<AppSettings>;
 }
 
-const THEMES: readonly { value: Theme; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+/** Theme choices in display order; the labels come from `t.settings.themes`. */
+const THEMES: readonly Theme[] = ["system", "light", "dark"];
+
+/** Language choices in display order: "System" is translated, languages are named in their own language. */
+const LANGUAGES: readonly Language[] = ["system", "en", "de"];
 
 const platform = () => (typeof navigator === "undefined" ? "" : navigator.platform);
 
@@ -53,10 +55,12 @@ export function GeneralSection({
   onSave,
   onReset,
 }: Props) {
+  const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const themeName = useId();
+  const languageName = useId();
   const cancelReset = useRef<HTMLButtonElement>(null);
   const resetButton = useRef<HTMLButtonElement>(null);
 
@@ -67,7 +71,7 @@ export function GeneralSection({
   if (!settings) {
     return (
       <p role="alert" className="selectable text-[12px] break-words text-danger">
-        Settings are not available{settingsError ? `: ${settingsError}` : "."}
+        {t.settings.unavailable(settingsError)}
       </p>
     );
   }
@@ -102,33 +106,58 @@ export function GeneralSection({
   return (
     <div className="flex flex-col gap-4">
       <fieldset className="flex flex-col gap-1.5" aria-busy={pending}>
-        <legend className="mb-1 text-[12px] font-semibold">Theme</legend>
+        <legend className="mb-1 text-[12px] font-semibold">{t.settings.theme}</legend>
         <div className="flex flex-wrap gap-3">
-          {THEMES.map((t) => (
-            <label key={t.value} className="flex cursor-pointer items-center gap-1.5 text-[12px]">
+          {THEMES.map((theme) => (
+            <label key={theme} className="flex cursor-pointer items-center gap-1.5 text-[12px]">
               <input
                 type="radio"
                 name={themeName}
-                value={t.value}
-                checked={settings.theme === t.value}
+                value={theme}
+                checked={settings.theme === theme}
                 aria-disabled={pending || undefined}
                 onChange={() => {
-                  if (!pending) void save({ theme: t.value });
+                  if (!pending) void save({ theme });
                 }}
                 className="size-3 accent-accent"
               />
-              {t.label}
+              {t.settings.themes[theme]}
             </label>
           ))}
         </div>
-        <p className="text-[11px] text-muted">
-          System follows the operating system and changes with it.
-        </p>
+        <p className="text-[11px] text-muted">{t.settings.themeHint}</p>
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-1.5" aria-busy={pending}>
+        <legend className="mb-1 text-[12px] font-semibold">{t.settings.language}</legend>
+        <div className="flex flex-wrap gap-3">
+          {LANGUAGES.map((language) => (
+            <label key={language} className="flex cursor-pointer items-center gap-1.5 text-[12px]">
+              <input
+                type="radio"
+                name={languageName}
+                value={language}
+                checked={settings.language === language}
+                aria-disabled={pending || undefined}
+                onChange={() => {
+                  if (!pending) void save({ language });
+                }}
+                className="size-3 accent-accent"
+              />
+              {language === "system" ? (
+                t.settings.languageSystem
+              ) : (
+                <span lang={language}>{LANGUAGE_NAMES[language]}</span>
+              )}
+            </label>
+          ))}
+        </div>
+        <p className="text-[11px] text-muted">{t.settings.languageHint}</p>
       </fieldset>
 
       <div className="flex flex-col gap-1.5">
         <p className="text-[12px] font-semibold" id={`${themeName}-hotkey`}>
-          Global shortcut
+          {t.settings.shortcut}
         </p>
         <HotkeyRecorder
           value={settings.hotkey}
@@ -143,21 +172,19 @@ export function GeneralSection({
             }
           }}
         />
-        <p className="text-[11px] text-muted">
-          Shows or hides Sky from any app. It needs Ctrl, Cmd, Alt or Super plus a letter, digit, function or arrow key.
-        </p>
+        <p className="text-[11px] text-muted">{t.settings.shortcutHint}</p>
       </div>
 
       <fieldset className="flex flex-col gap-2" aria-busy={pending}>
-        <legend className="mb-1 text-[12px] font-semibold">Window and startup</legend>
+        <legend className="mb-1 text-[12px] font-semibold">{t.settings.windowAndStartup}</legend>
         <Toggle
-          label="Start Sky when I sign in"
+          label={t.settings.autostart}
           checked={settings.autostart}
           disabled={pending}
           onChange={(autostart) => void save({ autostart })}
         />
         <Toggle
-          label="Keep Sky above other windows"
+          label={t.settings.alwaysOnTop}
           checked={settings.alwaysOnTop}
           disabled={pending}
           onChange={(alwaysOnTop) => void save({ alwaysOnTop })}
@@ -165,17 +192,14 @@ export function GeneralSection({
       </fieldset>
 
       <fieldset className="flex flex-col gap-1.5" aria-busy={pending}>
-        <legend className="mb-1 text-[12px] font-semibold">Long chats</legend>
+        <legend className="mb-1 text-[12px] font-semibold">{t.settings.longChats}</legend>
         <Toggle
-          label="Summarise earlier messages when the context fills up"
+          label={t.settings.autoCompress}
           checked={settings.autoCompress}
           disabled={pending}
           onChange={(autoCompress) => void save({ autoCompress })}
         />
-        <p className="text-[11px] text-muted">
-          Sky asks the same model to summarise the oldest messages before sending. The summary request is a normal
-          chat request: with a cloud provider it goes there too. Off: the oldest messages are left out instead.
-        </p>
+        <p className="text-[11px] text-muted">{t.settings.autoCompressHint}</p>
       </fieldset>
 
       <SystemPromptField
@@ -204,7 +228,7 @@ export function GeneralSection({
         {confirmReset ? (
           <div
             role="alertdialog"
-            aria-label="Reset settings"
+            aria-label={t.settings.resetLabel}
             className="flex flex-col gap-2 text-[12px]"
             onKeyDown={(e) => {
               if (e.key === "Escape" && !pending && !isImeKey(e.nativeEvent)) {
@@ -214,10 +238,7 @@ export function GeneralSection({
               }
             }}
           >
-            <p>
-              Reset theme, shortcut, startup, window, system prompt and default model settings to their defaults? Providers, API keys and
-              installed models are not changed.
-            </p>
+            <p>{t.settings.resetConfirm}</p>
             <div className="flex justify-end gap-2">
               <button
                 ref={cancelReset}
@@ -230,7 +251,7 @@ export function GeneralSection({
                 }}
                 className={`${secondaryButton} aria-disabled:opacity-40`}
               >
-                Cancel
+                {t.settings.cancel}
               </button>
               <button
                 type="button"
@@ -240,7 +261,7 @@ export function GeneralSection({
                 }}
                 className={`${dangerButton} aria-disabled:opacity-40`}
               >
-                Reset
+                {t.settings.reset}
               </button>
             </div>
           </div>
@@ -255,7 +276,7 @@ export function GeneralSection({
               }}
               className={`${secondaryButton} aria-disabled:opacity-40`}
             >
-              Reset to defaults
+              {t.settings.resetToDefaults}
             </button>
           </div>
         )}
@@ -283,14 +304,15 @@ function SystemPromptField(props: {
   onSaveQuietly: (systemPrompt: string) => Promise<unknown>;
 }) {
   const { value } = props;
+  const t = useT();
   const [draft, setDraft] = useState(props.keptDraft ?? value);
   const [syncedValue, setSyncedValue] = useState(value);
   const fieldId = useId();
   const saveButton = useRef<HTMLButtonElement>(null);
   // Latest values for the unmount flush below.
-  const latest = useRef({ draft, value, props });
+  const latest = useRef({ draft, value, props, t });
   useEffect(() => {
-    latest.current = { draft, value, props };
+    latest.current = { draft, value, props, t };
   });
   // A stored change from elsewhere (reset, a save) replaces the draft.
   if (value !== syncedValue) {
@@ -300,7 +322,7 @@ function SystemPromptField(props: {
 
   const dirty = draft.trim() !== value.trim();
   const length = systemPromptLength(draft);
-  const problem = validateSystemPrompt(draft);
+  const problem = validateSystemPrompt(draft, t.settings);
 
   const save = () => {
     if (!dirty || props.disabled || problem !== null) return;
@@ -312,10 +334,10 @@ function SystemPromptField(props: {
 
   useEffect(
     () => () => {
-      const { draft: d, value: v, props: p } = latest.current;
+      const { draft: d, value: v, props: p, t: text } = latest.current;
       if (d.trim() === v.trim()) {
         p.onKeepDraft(null);
-      } else if (validateSystemPrompt(d) !== null) {
+      } else if (validateSystemPrompt(d, text.settings) !== null) {
         p.onKeepDraft(d); // invalid: keep it, the error shows when Settings reopens
       } else {
         p.onKeepDraft(null);
@@ -329,11 +351,10 @@ function SystemPromptField(props: {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={fieldId} className="text-[12px] font-semibold">
-        System prompt
+        {t.settings.systemPrompt}
       </label>
       <p id={`${fieldId}-help`} className="text-[11px] text-muted">
-        Instructions Sky sends first with every request, to whichever provider you have selected (including cloud
-        providers). Leave it empty to send none.
+        {t.settings.systemPromptHelp}
       </p>
       <textarea
         id={fieldId}
@@ -350,7 +371,7 @@ function SystemPromptField(props: {
       />
       {problem && (
         <p id={`${fieldId}-error`} role="alert" className="selectable text-[11px] break-words text-danger">
-          {problem} It is not saved while this is the case.
+          {t.settings.systemPromptNotSaved(problem)}
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
@@ -358,7 +379,7 @@ function SystemPromptField(props: {
           id={`${fieldId}-count`}
           className={`text-[11px] ${length > SYSTEM_PROMPT_MAX ? "text-danger" : "text-muted"}`}
         >
-          {length} / {SYSTEM_PROMPT_MAX} characters{dirty ? " · not saved" : ""}
+          {t.settings.systemPromptCount(length, SYSTEM_PROMPT_MAX, dirty)}
         </span>
         <button
           ref={saveButton}
@@ -368,7 +389,7 @@ function SystemPromptField(props: {
           onClick={save}
           className={`${secondaryButton} disabled:opacity-40`}
         >
-          Save
+          {t.settings.save}
         </button>
       </div>
     </div>
@@ -409,6 +430,7 @@ function DefaultModelPicker(props: {
   onSave: (ref: ModelRef | null) => Promise<boolean>;
 }) {
   const { providers, value } = props;
+  const t = useT();
   const exists = defaultModelProviderExists(value, providers);
   const savedProvider = exists && value ? providers.find((p) => p.id === value.providerId) : undefined;
   // What the saved setting says; the local choice below follows it whenever it changes (a save,
@@ -456,11 +478,11 @@ function DefaultModelPicker(props: {
   const provider = providers.find((p) => p.id === selected);
   const loadForSelected = load?.providerId === selected ? load : null;
   const loading = wanted === selected && selected !== "" && loadForSelected === null;
-  const options = providerOptions(providers, (p) => providerBadge(p)?.label ?? null);
+  const options = providerOptions(providers, (p) => providerBadge(p, t.providers)?.text ?? null);
   const savedModelForSelected = value && value.providerId === selected ? value.modelId : "";
   const listed = loadForSelected?.models ?? [];
   const savedUnlisted = savedModelForSelected !== "" && !listed.some((m) => m.id === savedModelForSelected);
-  const savedLabel = loadForSelected?.models ? `${savedModelForSelected} (not available)` : savedModelForSelected;
+  const savedLabel = loadForSelected?.models ? t.settings.notAvailable(savedModelForSelected) : savedModelForSelected;
   const host = provider ? endpointHost(provider.endpoint) : null;
   // Controls stay focusable while a save runs; they only ignore input (aria-disabled).
   const busy = props.disabled;
@@ -479,13 +501,11 @@ function DefaultModelPicker(props: {
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-[12px] font-semibold">Default chat model</p>
-      <p className="text-[11px] text-muted">
-        Sky starts with this model selected. Without one it picks a local provider and the model you used last.
-      </p>
+      <p className="text-[12px] font-semibold">{t.settings.defaultModel}</p>
+      <p className="text-[11px] text-muted">{t.settings.defaultModelHint}</p>
       {value && !exists && (
         <p role="status" className="text-[11px] text-warn">
-          The saved default ({value.modelId}) belongs to a provider that no longer exists, so Sky ignores it.
+          {t.settings.defaultModelMissing(value.modelId)}
           <button
             type="button"
             aria-disabled={busy || undefined}
@@ -494,11 +514,11 @@ function DefaultModelPicker(props: {
             }}
             className="ml-1 underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
-            Clear it
+            {t.settings.clearIt}
           </button>
         </p>
       )}
-      <Field id={providerField} label="Provider">
+      <Field id={providerField} label={t.settings.provider}>
         <div className="flex items-center gap-2">
           <select
             id={providerField}
@@ -507,9 +527,9 @@ function DefaultModelPicker(props: {
             onChange={(e) => chooseProvider(e.target.value)}
             className={`${inputClass} min-w-0 flex-1`}
           >
-            <option value="">Automatic</option>
+            <option value="">{t.settings.automatic}</option>
             {options.local.length > 0 && (
-              <optgroup label="Local">
+              <optgroup label={t.settings.local}>
                 {options.local.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.label}
@@ -518,7 +538,7 @@ function DefaultModelPicker(props: {
               </optgroup>
             )}
             {options.remote.length > 0 && (
-              <optgroup label="Cloud and network">
+              <optgroup label={t.settings.cloudAndNetwork}>
                 {options.remote.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.label}
@@ -531,7 +551,7 @@ function DefaultModelPicker(props: {
         </div>
       </Field>
       {provider && (
-        <Field id={modelField} label="Model">
+        <Field id={modelField} label={t.settings.model}>
           <select
             id={modelField}
             value={savedModelForSelected}
@@ -543,7 +563,7 @@ function DefaultModelPicker(props: {
             className={inputClass}
           >
             {savedModelForSelected === "" && (
-              <option value="">{loading ? "Loading models…" : "Choose a model"}</option>
+              <option value="">{loading ? t.settings.loadingModels : t.settings.chooseModel}</option>
             )}
             {savedUnlisted && <option value={savedModelForSelected}>{savedLabel}</option>}
             {listed.map((m) => (
@@ -561,7 +581,7 @@ function DefaultModelPicker(props: {
               }}
               className={`${secondaryButton} self-start aria-disabled:opacity-40`}
             >
-              Load models from {provider.name}
+              {t.settings.loadModelsFrom(provider.name)}
             </button>
           )}
           {loadForSelected?.error && (
@@ -571,25 +591,24 @@ function DefaultModelPicker(props: {
                 type="button"
                 onClick={() => {
                   setLoad(null);
-                  setRetryTick((t) => t + 1);
+                  setRetryTick((n) => n + 1);
                 }}
                 className={secondaryButton}
               >
-                Retry
+                {t.settings.retry}
               </button>
             </span>
           )}
           {loadForSelected?.models?.length === 0 && (
             <span role="status" className="text-[11px] text-muted">
-              This provider lists no models.
+              {t.settings.noModels}
             </span>
           )}
         </Field>
       )}
       {provider?.kind === "remote" && (
         <p className="text-[11px] text-warn">
-          With this default, Sky starts with {provider.name} selected, and messages you send go to{" "}
-          {host ?? "the address you configured"}. You are choosing this explicitly.
+          {t.settings.defaultRemote(provider.name, host)}
         </p>
       )}
     </div>

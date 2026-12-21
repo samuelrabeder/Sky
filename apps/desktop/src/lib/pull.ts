@@ -1,4 +1,7 @@
+import type { Catalog } from "../i18n/catalog";
 import type { PullEvent } from "./types";
+
+type PullText = Catalog["models"]["pull"];
 
 /** Aggregated state of one model pull. Ollama reports progress per downloaded layer (digest). */
 export interface PullProgress {
@@ -11,13 +14,18 @@ export interface PullProgress {
   finished: boolean;
 }
 
-export const initialPullProgress: PullProgress = { status: "Starting…", layers: {}, peakPercent: null, finished: false };
+/** Status before the server reported anything; shown as `t.models.pull.starting` (see `pullStatus`). */
+export const PULL_STARTING = "Starting…";
+/** Status once the pull finished; shown as `t.models.pull.done`. */
+export const PULL_DONE = "Done";
+
+export const initialPullProgress: PullProgress = { status: PULL_STARTING, layers: {}, peakPercent: null, finished: false };
 
 const nonNegative = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0;
 
 /** Folds one event into the progress. Pure; never mutates its input. */
 export function applyPullEvent(progress: PullProgress, event: PullEvent): PullProgress {
-  if (event.type === "done") return { ...progress, status: "Done", finished: true };
+  if (event.type === "done") return { ...progress, status: PULL_DONE, finished: true };
   let layers = progress.layers;
   if (event.digest !== null && nonNegative(event.total)) {
     const previous = layers[event.digest];
@@ -66,21 +74,31 @@ export function pullPercent(progress: PullProgress): number | null {
   return Math.max(current, progress.peakPercent ?? 0);
 }
 
+/**
+ * The status line to show: Sky's own "Starting…" and "Done" in the language of `t`, the server's
+ * status lines as received.
+ */
+export function pullStatus(progress: PullProgress, t: PullText): string {
+  if (progress.finished) return t.done;
+  return progress.status === PULL_STARTING ? t.starting : progress.status;
+}
+
 /** Text for a download that belongs to another provider than the one being shown. */
 export function describeOtherPull(
   phase: "running" | "completed" | "cancelled" | "failed",
   model: string,
   providerName: string,
+  t: PullText,
 ): string {
   switch (phase) {
     case "running":
-      return `Downloading ${model} on ${providerName}.`;
+      return t.otherRunning(model, providerName);
     case "completed":
-      return `Downloaded ${model} on ${providerName}.`;
+      return t.otherCompleted(model, providerName);
     case "cancelled":
-      return `The download of ${model} on ${providerName} was cancelled.`;
+      return t.otherCancelled(model, providerName);
     case "failed":
-      return `The download of ${model} on ${providerName} failed.`;
+      return t.otherFailed(model, providerName);
   }
 }
 
@@ -88,10 +106,11 @@ export function describeOtherPull(
  * Text for a screen reader live region. It changes only when the status changes or the percentage
  * crosses a 10 % step, so it is not read out on every network chunk.
  */
-export function pullAnnouncement(progress: PullProgress): string {
+export function pullAnnouncement(progress: PullProgress, t: PullText): string {
   const percent = pullPercent(progress);
-  if (percent === null || progress.finished) return progress.status;
-  return `${progress.status}, ${Math.floor(percent / 10) * 10} percent`;
+  const status = pullStatus(progress, t);
+  if (percent === null || progress.finished) return status;
+  return t.statusPercent(status, Math.floor(percent / 10) * 10);
 }
 
 const MODEL_NAME = /^[A-Za-z0-9._:/@+-]+$/;
@@ -101,14 +120,12 @@ const MODEL_NAME = /^[A-Za-z0-9._:/@+-]+$/;
  * or `-`, no `..`. Returns a message, or null when the name is acceptable. The backend validates
  * again; this only saves a round trip.
  */
-export function validateModelName(raw: string): string | null {
+export function validateModelName(raw: string, t: PullText): string | null {
   const name = raw.trim();
-  if (name === "") return "Enter a model name.";
-  if (name.length > 200) return "A model name has at most 200 characters.";
-  if (!MODEL_NAME.test(name)) {
-    return "Use only letters, digits and . _ : / @ + - in a model name.";
-  }
-  if (name.startsWith("/") || name.startsWith("-")) return "A model name cannot start with / or -.";
-  if (name.includes("..")) return "A model name cannot contain '..'.";
+  if (name === "") return t.nameEmpty;
+  if (name.length > 200) return t.nameTooLong(200);
+  if (!MODEL_NAME.test(name)) return t.nameCharacters;
+  if (name.startsWith("/") || name.startsWith("-")) return t.nameStart;
+  if (name.includes("..")) return t.nameDots;
   return null;
 }

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { catalogs } from "../i18n/catalog";
 import type { Turn } from "./conversation";
 import { fallbackTitle, sanitiseTitle, TITLE_INSTRUCTION, TITLE_MAX_CHARS, titleExchange, titleMessages } from "./title";
+
+const en = catalogs.en.history;
 
 const user = (content: string, extra: Partial<Turn> = {}): Turn => ({
   id: "u",
@@ -44,25 +47,26 @@ describe("sanitiseTitle", () => {
 
 describe("fallbackTitle", () => {
   it("uses the first non-empty line of the typed text", () => {
-    expect(fallbackTitle(user("\n\nHow do I bake bread?\nDetails"))).toBe("How do I bake bread?");
+    expect(fallbackTitle(user("\n\nHow do I bake bread?\nDetails"), en)).toBe("How do I bake bread?");
   });
   it("ignores inlined files and uses the typed text", () => {
     const t = user("Summarise\n\nFile: a.txt\n```\nsecret body\n```", {
       attachments: { shown: "Summarise", files: [{ name: "a.txt", text: "secret body" }], images: [] },
     });
-    expect(fallbackTitle(t)).toBe("Summarise");
+    expect(fallbackTitle(t, en)).toBe("Summarise");
   });
   it("falls back to a file name or Image for attachment-only messages", () => {
-    expect(fallbackTitle(user("x", { attachments: { shown: "", files: [{ name: "notes.md", text: "x" }], images: [] } }))).toBe(
+    expect(fallbackTitle(user("x", { attachments: { shown: "", files: [{ name: "notes.md", text: "x" }], images: [] } }), en)).toBe(
       "notes.md",
     );
     expect(
-      fallbackTitle(user("", { attachments: { shown: "", files: [], images: [{ name: "i", mimeType: "image/png", data: "" }] } })),
+      fallbackTitle(user("", { attachments: { shown: "", files: [], images: [{ name: "i", mimeType: "image/png", data: "" }] } }), en),
     ).toBe("Image");
-    expect(fallbackTitle(undefined)).toBe("New chat");
+    expect(fallbackTitle(undefined, en)).toBe("New chat");
+    expect(fallbackTitle(undefined, catalogs.de.history)).toBe("Neuer Chat");
   });
   it("limits the length", () => {
-    expect(Array.from(fallbackTitle(user("a".repeat(200)))).length).toBe(TITLE_MAX_CHARS);
+    expect(Array.from(fallbackTitle(user("a".repeat(200)), en)).length).toBe(TITLE_MAX_CHARS);
   });
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { groupByKind, switchNeedsConfirmation } from "../lib/providers";
 import { shouldApplyRadio } from "../lib/radio";
 import type { ModelInfo, ProviderEntry, ProviderStatus } from "../lib/types";
@@ -36,6 +37,7 @@ export function ModelPicker({
   disabled,
   turnCount,
 }: Props) {
+  const t = useT().titleBar.picker;
   const [open, setOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | null>(null);
   // A running request freezes the choice: close the panel for good, it must not reappear after.
@@ -106,9 +108,8 @@ export function ModelPicker({
     if (pendingSwitch !== null) cancelSwitch.current?.focus();
   }, [pendingSwitch]);
 
-  const label = provider
-    ? `${provider.name} · ${current?.displayName ?? (models.length === 0 ? "no models" : "choose a model")}`
-    : "Choose a model";
+  const shownModel = current?.displayName ?? (models.length === 0 ? t.noModels : t.chooseModel);
+  const label = provider ? `${provider.name} · ${shownModel}` : t.chooseAModel;
 
   return (
     <div
@@ -133,7 +134,7 @@ export function ModelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        aria-label={`Provider and model: ${label}${provider?.kind === "remote" ? ", remote provider" : ""}`}
+        aria-label={t.trigger(label, provider?.kind === "remote")}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[15px] tracking-[-0.02em] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:outline-none disabled:opacity-50"
@@ -143,7 +144,7 @@ export function ModelPicker({
         <span className="truncate">
           {provider && <span className="text-muted">{provider.name} · </span>}
           <span className="font-semibold">
-            {provider ? (current?.displayName ?? (models.length === 0 ? "no models" : "choose a model")) : label}
+            {provider ? shownModel : label}
           </span>
         </span>
         <ChevronDown width={13} height={13} className="shrink-0 text-muted" />
@@ -153,22 +154,22 @@ export function ModelPicker({
           ref={panel}
           id={panelId}
           role="dialog"
-          aria-label="Choose provider and model"
+          aria-label={t.dialog}
           className="absolute top-full right-3 left-3 z-20 mt-1 flex max-h-[min(24rem,70vh)] max-w-[26rem] flex-col gap-3 overflow-y-auto rounded-2xl border border-line bg-surface p-3 text-[12px] shadow-pop"
         >
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 font-semibold">Provider</legend>
-            {providers.length === 0 && <p className="text-muted">No providers found.</p>}
-            <ProviderGroup title="Local" providers={groups.local} providerId={providerId} onChoose={choose} />
-            <ProviderGroup title="Remote" providers={groups.remote} providerId={providerId} onChoose={choose} />
+            <legend className="mb-1 font-semibold">{t.provider}</legend>
+            {providers.length === 0 && <p className="text-muted">{t.noProviders}</p>}
+            <ProviderGroup title={t.local} providers={groups.local} providerId={providerId} onChoose={choose} />
+            <ProviderGroup title={t.remote} providers={groups.remote} providerId={providerId} onChoose={choose} />
             {provider?.insecureTransport && <InsecureTransportWarning host={endpointHost(provider.endpoint)} />}
             {pendingProvider && (
               <div
                 role="alertdialog"
-                aria-label={`Switch to ${pendingProvider.name}`}
+                aria-label={t.switchTo(pendingProvider.name)}
                 className="flex flex-col gap-2 rounded-lg bg-warn-soft p-2 text-warn"
               >
-                <p>Switching to {pendingProvider.name} starts a new chat. Earlier messages stay on this device.</p>
+                <p>{t.switching(pendingProvider.name)}</p>
                 <div className="flex justify-end gap-2">
                   <button
                     ref={cancelSwitch}
@@ -176,21 +177,21 @@ export function ModelPicker({
                     onClick={() => setPendingSwitch(null)}
                     className="rounded-full border border-line px-3 py-1 hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
                   >
-                    Cancel
+                    {t.cancel}
                   </button>
                   <button
                     type="button"
                     onClick={confirmSwitch}
                     className="rounded-full bg-ink px-3 py-1 text-ink-fg hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
                   >
-                    Switch
+                    {t.switch}
                   </button>
                 </div>
               </div>
             )}
           </fieldset>
           <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 font-semibold">Model</legend>
+            <legend className="mb-1 font-semibold">{t.model}</legend>
             <ModelList
               status={status}
               models={models}
@@ -211,6 +212,7 @@ function ProviderGroup(props: {
   providerId: string;
   onChoose: (id: string) => void;
 }) {
+  const { titleBar, providers } = useT();
   const headingId = useId();
   // The key that led to the next click: arrows only move focus, they must not select.
   const lastKey = useRef<string | null>(null);
@@ -253,10 +255,10 @@ function ProviderGroup(props: {
           <span className="min-w-0 flex-1 truncate">{p.name}</span>
           {p.insecureTransport && (
             <span
-              title={insecureTransportMessage(endpointHost(p.endpoint))}
+              title={insecureTransportMessage(endpointHost(p.endpoint), providers)}
               className="shrink-0 rounded-full bg-warn-soft px-1.5 py-px text-[10px] leading-4 font-medium text-warn"
             >
-              HTTP
+              {titleBar.picker.http}
             </span>
           )}
           <ProviderBadge provider={p} />
@@ -273,19 +275,20 @@ function ModelList(props: {
   onChange: (id: string) => void;
   onPicked: () => void;
 }) {
+  const t = useT().titleBar.picker;
   const { status, models } = props;
   if (status === null) {
-    return <p role="status" className="text-muted">Loading models…</p>;
+    return <p role="status" className="text-muted">{t.loadingModels}</p>;
   }
   if (status.state === "unavailable") {
     return (
       <p role="status" className="break-words text-danger">
-        Provider unavailable: {status.reason}
+        {t.unavailable(status.reason)}
       </p>
     );
   }
   if (models.length === 0) {
-    return <p role="status" className="text-muted">This provider lists no models.</p>;
+    return <p role="status" className="text-muted">{t.noModelsListed}</p>;
   }
   return (
     <div className="flex flex-col gap-0.5">

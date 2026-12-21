@@ -1,3 +1,4 @@
+import type { Catalog } from "../i18n/catalog";
 import type { AppSettings, ModelRef, ProviderInfo, ResourceSettings, SettingsPatch } from "./types";
 
 /** Longest system prompt, in characters after trimming (ADR 0006); the backend enforces it too. */
@@ -15,17 +16,16 @@ function isForbiddenControl(code: number): boolean {
 
 /**
  * Checks a system prompt the way the backend does: at most 8000 code points after trimming and
- * no control characters except newline, carriage return and tab. Returns the problem, or null.
+ * no control characters except newline, carriage return and tab. Returns the problem (in the
+ * language of `t`), or null.
  */
-export function validateSystemPrompt(text: string): string | null {
+export function validateSystemPrompt(text: string, t: Catalog["settings"]): string | null {
   const length = systemPromptLength(text);
-  if (length > SYSTEM_PROMPT_MAX) {
-    return `The system prompt is too long: ${length} of ${SYSTEM_PROMPT_MAX} characters allowed.`;
-  }
+  if (length > SYSTEM_PROMPT_MAX) return t.systemPromptTooLong(length, SYSTEM_PROMPT_MAX);
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0;
     if (isForbiddenControl(code)) {
-      return `The system prompt contains a control character (U+${code.toString(16).toUpperCase().padStart(4, "0")}). Only line breaks and tabs are allowed.`;
+      return t.systemPromptControl(code.toString(16).toUpperCase().padStart(4, "0"));
     }
   }
   return null;
@@ -68,6 +68,7 @@ export function sameResources(a: ResourceSettings, b: ResourceSettings): boolean
 export function changedFields(current: AppSettings, patch: SettingsPatch): SettingsPatch {
   const out: SettingsPatch = {};
   if (patch.theme !== undefined && patch.theme !== current.theme) out.theme = patch.theme;
+  if (patch.language !== undefined && patch.language !== current.language) out.language = patch.language;
   if (patch.hotkey !== undefined && patch.hotkey !== current.hotkey) out.hotkey = patch.hotkey;
   if (patch.autostart !== undefined && patch.autostart !== current.autostart) out.autostart = patch.autostart;
   if (patch.alwaysOnTop !== undefined && patch.alwaysOnTop !== current.alwaysOnTop) {

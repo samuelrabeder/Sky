@@ -10,6 +10,10 @@ import {
   storeWideError,
 } from "./history";
 import type { ConversationSummary } from "./types";
+import { catalogs } from "../i18n/catalog";
+
+const en = catalogs.en.history;
+const de = catalogs.de.history;
 
 const conv = (id: string, updatedAt: number, pinned = false): ConversationSummary => ({
   id,
@@ -42,8 +46,8 @@ describe("history panel helpers", () => {
   });
 
   it("names untitled chats", () => {
-    expect(displayTitle("  ")).toBe("New chat");
-    expect(displayTitle("Trip")).toBe("Trip");
+    expect(displayTitle("  ", en)).toBe("New chat");
+    expect(displayTitle("Trip", en)).toBe("Trip");
   });
 });
 
@@ -87,18 +91,24 @@ describe("storeWideError (M1)", () => {
 describe("deleteAllNotice", () => {
   const report = { deleted: 3, copiesDeleted: 0, snapshotsCleaned: 0, residue: null };
   it("names the chats and the cleaned copies", () => {
-    expect(deleteAllNotice(report)).toEqual({ text: "Deleted 3 chats.", error: false });
-    expect(deleteAllNotice({ ...report, deleted: 1, copiesDeleted: 1 })).toEqual({
+    expect(deleteAllNotice(report, en)).toEqual({ text: "Deleted 3 chats.", error: false });
+    expect(deleteAllNotice({ ...report, deleted: 1, copiesDeleted: 1 }, en)).toEqual({
       text: "Deleted 1 chat and cleaned 1 backup copy.",
       error: false,
     });
-    expect(deleteAllNotice({ ...report, copiesDeleted: 2, snapshotsCleaned: 1 }).text).toBe(
+    expect(deleteAllNotice({ ...report, copiesDeleted: 2, snapshotsCleaned: 1 }, en).text).toBe(
       "Deleted 3 chats and cleaned 3 backup copies.",
     );
   });
   it("is an error when a copy could not be cleaned", () => {
-    const notice = deleteAllNotice({ ...report, residue: "update snapshots: denied" });
+    const notice = deleteAllNotice({ ...report, residue: "update snapshots: denied" }, en);
     expect(notice.error).toBe(true);
     expect(notice.text).toContain("history may remain there (update snapshots: denied)");
+  });
+  it("speaks German", () => {
+    expect(deleteAllNotice({ ...report, deleted: 1, copiesDeleted: 2 }, de).text).toBe(
+      "1 Chat gelöscht und 2 Sicherungskopien bereinigt.",
+    );
+    expect(displayTitle("", de)).toBe("Neuer Chat");
   });
 });

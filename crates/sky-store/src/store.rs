@@ -11,6 +11,7 @@ use crate::settings::{AppSettings, SettingsPatch};
 use crate::StoreError;
 
 const KEY_THEME: &str = "theme";
+const KEY_LANGUAGE: &str = "language";
 const KEY_HOTKEY: &str = "hotkey";
 const KEY_AUTOSTART: &str = "autostart";
 const KEY_ALWAYS_ON_TOP: &str = "alwaysOnTop";
@@ -22,8 +23,9 @@ const KEY_RESOURCES: &str = "resources";
 
 /// Keys restored by [`Store::reset`]. `firstRunCompleted` is deliberately
 /// absent.
-const RESET_KEYS: [&str; 8] = [
+const RESET_KEYS: [&str; 9] = [
     KEY_THEME,
+    KEY_LANGUAGE,
     KEY_HOTKEY,
     KEY_AUTOSTART,
     KEY_ALWAYS_ON_TOP,
@@ -142,6 +144,9 @@ impl Store {
         if let Some(v) = patch.theme {
             put(&tx, KEY_THEME, &v, now)?;
         }
+        if let Some(v) = patch.language {
+            put(&tx, KEY_LANGUAGE, &v, now)?;
+        }
         if let Some(v) = &patch.hotkey {
             put(&tx, KEY_HOTKEY, v, now)?;
         }
@@ -173,7 +178,7 @@ impl Store {
         Ok(result)
     }
 
-    /// Restores theme, hotkey, autostart, always-on-top, the default chat
+    /// Restores theme, language, hotkey, autostart, always-on-top, the default chat
     /// model, the system prompt and auto-compression to their defaults. `firstRunCompleted` is kept so a reset does
     /// not bring the welcome screen back. Keys this build does not know are
     /// kept too.
@@ -188,6 +193,7 @@ impl Store {
         tx.commit()?;
         let defaults = AppSettings::default();
         result.theme = defaults.theme;
+        result.language = defaults.language;
         result.hotkey = defaults.hotkey;
         result.autostart = defaults.autostart;
         result.always_on_top = defaults.always_on_top;
@@ -208,6 +214,7 @@ fn settings_from_rows(rows: &HashMap<String, String>) -> (AppSettings, Vec<Strin
     let mut warnings = Vec::new();
     let mut s = AppSettings::default();
     read_key(rows, KEY_THEME, &mut s.theme, &mut warnings);
+    read_key(rows, KEY_LANGUAGE, &mut s.language, &mut warnings);
     read_key(rows, KEY_HOTKEY, &mut s.hotkey, &mut warnings);
     if s.hotkey.trim().is_empty() {
         s.hotkey = AppSettings::default().hotkey;
@@ -280,7 +287,9 @@ fn remove(tx: &rusqlite::Transaction<'_>, key: &str) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{ModelRef, ResourceProfile, ResourceSettings, Theme, DEFAULT_HOTKEY};
+    use crate::settings::{
+        Language, ModelRef, ResourceProfile, ResourceSettings, Theme, DEFAULT_HOTKEY,
+    };
     use crate::SCHEMA_VERSION;
     use rusqlite::Connection;
     use serde_json::json;
@@ -353,6 +362,7 @@ mod tests {
             s,
             AppSettings {
                 theme: Theme::Dark,
+                language: Language::System,
                 hotkey: "Alt+Space".into(),
                 autostart: true,
                 always_on_top: false,
@@ -469,20 +479,28 @@ mod tests {
                 .unwrap();
         }
         raw_set(&path, "theme", "\"purple\"");
+        raw_set(&path, "language", "\"klingon\"");
         raw_set(&path, "hotkey", "42");
         raw_set(&path, "defaultChatModel", "{\"providerId\":1}");
         raw_set(&path, "firstRunCompleted", "not json");
         let opened = Store::open(&path);
         let s = opened.store.settings().unwrap();
         assert_eq!(s.theme, Theme::System);
+        assert_eq!(s.language, Language::System);
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert_eq!(s.default_chat_model, None);
         assert!(!s.first_run_completed);
         // Valid keys are untouched.
         assert!(s.autostart);
         assert!(!s.always_on_top);
-        assert_eq!(opened.warnings.len(), 4, "{:?}", opened.warnings);
-        for key in ["theme", "hotkey", "defaultChatModel", "firstRunCompleted"] {
+        assert_eq!(opened.warnings.len(), 5, "{:?}", opened.warnings);
+        for key in [
+            "theme",
+            "language",
+            "hotkey",
+            "defaultChatModel",
+            "firstRunCompleted",
+        ] {
             assert!(opened.warnings.iter().any(|w| w.contains(key)), "{key}");
         }
         // The bad rows are repaired by the next write of that key.
@@ -725,5 +743,20 @@ mod tests {
             .unwrap();
         assert_eq!(store.reset().unwrap().system_prompt, "");
         assert_eq!(store.settings().unwrap().system_prompt, "");
+    }
+
+    #[test]
+    fn language_round_trips_and_resets() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("sky.db")).store;
+        assert_eq!(store.settings().unwrap().language, Language::System);
+        let out = store.update(patch(json!({"language": "de"}))).unwrap();
+        assert_eq!(out.language, Language::De);
+        assert_eq!(store.settings().unwrap().language, Language::De);
+        // Only the listed languages exist: anything else is refused when the patch is read.
+        assert!(serde_json::from_value::<SettingsPatch>(json!({"language": "fr"})).is_err());
+        assert_eq!(store.settings().unwrap().language, Language::De);
+        assert_eq!(store.reset().unwrap().language, Language::System);
+        assert_eq!(store.settings().unwrap().language, Language::System);
     }
 }

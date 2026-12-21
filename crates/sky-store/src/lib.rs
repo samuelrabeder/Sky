@@ -18,8 +18,8 @@ pub use database::{migrate, now_secs, open_database, open_memory_database, Datab
 pub use error::StoreError;
 pub use permissions::{AUDIT_MAX_AGE_MS, AUDIT_MAX_ROWS};
 pub use settings::{
-    AppSettings, ModelRef, ResourceProfile, ResourceSettings, SettingsPatch, Theme, DEFAULT_HOTKEY,
-    MAX_HOTKEY_LEN, MAX_MODEL_ID_LEN, MAX_PROVIDER_ID_LEN,
+    AppSettings, Language, ModelRef, ResourceProfile, ResourceSettings, SettingsPatch, Theme,
+    DEFAULT_HOTKEY, MAX_HOTKEY_LEN, MAX_MODEL_ID_LEN, MAX_PROVIDER_ID_LEN,
 };
 pub use store::{Opened, Store};
 

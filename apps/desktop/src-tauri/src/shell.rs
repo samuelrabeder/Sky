@@ -49,6 +49,8 @@ pub fn show_main_window(app: &AppHandle) {
     if let Err(e) = result {
         tracing::warn!("failed to show window: {e}");
     }
+    // The Dot follows the user to the monitor they are working on.
+    crate::features::dot::place_on_active_monitor(app);
 }
 
 pub fn toggle_main_window(app: &AppHandle, source: ToggleSource) {
@@ -179,8 +181,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         if has_tray {
             api.prevent_close();
             let _ = window.hide();
-        } else if let Some(state) = window.try_state::<AppState>() {
-            state.abort_everything();
+        } else {
+            if let Some(state) = window.try_state::<AppState>() {
+                state.abort_everything();
+            }
+            // Without a tray, closing the chat quits Sky; the Dot must not keep it alive.
+            crate::features::dot::close(window.app_handle());
         }
     }
 }

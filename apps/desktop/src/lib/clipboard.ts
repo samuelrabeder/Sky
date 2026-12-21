@@ -1,3 +1,8 @@
+import type { Catalog } from "../i18n/catalog";
+
+/** The catalogue area with the copy texts. */
+export type CopyText = Catalog["chat"]["copy"];
+
 export interface ClipboardLike {
   writeText: (text: string) => Promise<void>;
 }
@@ -11,15 +16,19 @@ export function pageClipboard(): ClipboardLike | undefined {
 }
 
 /** Copies text. Never claims success: a missing or rejecting clipboard is reported as a failure. */
-export async function copyText(text: string, clipboard: ClipboardLike | undefined = pageClipboard()): Promise<CopyResult> {
+export async function copyText(
+  text: string,
+  t: CopyText,
+  clipboard: ClipboardLike | undefined = pageClipboard(),
+): Promise<CopyResult> {
   if (!clipboard || typeof clipboard.writeText !== "function") {
-    return { ok: false, reason: "The clipboard is not available in this window." };
+    return { ok: false, reason: t.unavailable };
   }
   try {
     await clipboard.writeText(text);
     return { ok: true };
   } catch (err: unknown) {
-    const reason = err instanceof Error && err.message !== "" ? err.message : "The clipboard refused the text.";
+    const reason = err instanceof Error && err.message !== "" ? err.message : t.refused;
     return { ok: false, reason };
   }
 }
@@ -27,18 +36,18 @@ export async function copyText(text: string, clipboard: ClipboardLike | undefine
 export type CopyState = "idle" | "copied" | "failed";
 
 /** Visible text of the copy button for a state. */
-export function copyButtonText(state: CopyState): string {
-  return state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy";
+export function copyButtonText(state: CopyState, t: CopyText): string {
+  return state === "copied" ? t.copied : state === "failed" ? t.failed : t.copy;
 }
 
 /**
  * Accessible name of the copy button. It always contains the visible text (label in name), and
- * adds what is copied: "Copy reply", "Copied: reply", "Copy failed: reply".
+ * adds what is copied: "Copy reply", "Copied: reply", "Copy failed: reply". `label` is the idle
+ * name ("Copy reply"), `what` the thing copied ("reply").
  */
-export function copyButtonName(state: CopyState, label: string): string {
+export function copyButtonName(state: CopyState, label: string, what: string, t: CopyText): string {
   if (state === "idle") return label;
-  const what = label.replace(/^copy\s+/i, "");
-  return `${copyButtonText(state)}: ${what}`;
+  return t.named(copyButtonText(state, t), what);
 }
 
 /** The parts of a paste's `DataTransfer` that decide who handles it; a fake can stand in for it in tests. */

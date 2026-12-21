@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dot",
+  "description": "The Sky Dot window (V6-3): read its state, follow state events, bring the chat forward. Nothing else.",
+  "windows": [
+    "dot"
+  ],
+  "permissions": [
+    "allow-dot-state",
+    "allow-dot-activate",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

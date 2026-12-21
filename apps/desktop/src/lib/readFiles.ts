@@ -11,6 +11,7 @@ import {
   MAX_IMAGES,
   sniffImageType,
   tooManyImagesNotice,
+  type AttachmentText,
   type ImageType,
 } from "./attachments";
 import type { DraftFile, DraftImage } from "./composer";
@@ -100,6 +101,7 @@ export const browserImageTools: ImageTools = {
 export async function readAttachments(
   picked: readonly PickedFile[],
   have: { files: number; images: number },
+  t: AttachmentText,
   tools: ImageTools = {},
 ): Promise<ReadResult> {
   const out: ReadResult = { files: [], images: [], notes: [] };
@@ -110,7 +112,7 @@ export async function readAttachments(
       try {
         return new Uint8Array(await file.arrayBuffer());
       } catch {
-        out.notes.push(`${name}: the file could not be read.`);
+        out.notes.push(t.unreadable(name));
         return null;
       }
     };
@@ -119,18 +121,18 @@ export async function readAttachments(
       bytes = await read();
       if (bytes === null) continue;
     }
-    const verdict = classifyFile(file, bytes ?? undefined);
+    const verdict = classifyFile(file, t, bytes ?? undefined);
     if (verdict.kind === "rejected") {
       out.notes.push(verdict.reason);
       continue;
     }
     if (verdict.kind === "image") {
       if (!canAddImage(have.images + out.images.length)) {
-        out.notes.push(tooManyImagesNotice(name));
+        out.notes.push(tooManyImagesNotice(name, t));
         continue;
       }
     } else if (have.files + out.files.length >= MAX_TEXT_FILES) {
-      out.notes.push(`${name}: a message can have at most ${MAX_TEXT_FILES} text files.`);
+      out.notes.push(t.tooManyFiles(name, MAX_TEXT_FILES));
       continue;
     }
     bytes ??= await read();
@@ -138,15 +140,15 @@ export async function readAttachments(
     if (verdict.kind === "image") {
       const sniffed = sniffImageType(bytes);
       if (sniffed === null) {
-        out.notes.push(`${name}: the content is not a PNG, JPEG, WebP or GIF image.`);
+        out.notes.push(t.notImage(name));
         continue;
       }
       if (bytes.byteLength > MAX_IMAGE_BYTES) {
-        out.notes.push(`${name}: the image is too large.`);
+        out.notes.push(t.imageTooLarge(name));
         continue;
       }
       const dimensions = imageDimensions(bytes, sniffed) ?? (await tools.decodeSize?.(bytes, sniffed)) ?? null;
-      const tooBig = imageSizeProblem(name, dimensions);
+      const tooBig = imageSizeProblem(name, dimensions, t);
       if (tooBig) {
         out.notes.push(tooBig);
         continue;
@@ -161,7 +163,7 @@ export async function readAttachments(
       });
       continue;
     }
-    const text = decodeText(bytes, name);
+    const text = decodeText(bytes, name, t);
     if (text.ok) out.files.push({ id: nextId(), name, text: text.text, size: bytes.byteLength });
     else out.notes.push(text.reason);
   }

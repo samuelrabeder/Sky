@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useT } from "../i18n";
 import { errorMessage, isTauri, permissionsApi } from "../lib/api";
 import {
-  MODE_LABEL,
-  RISK_LABEL,
   capabilityDescription,
   capabilityLabel,
   defaultMode,
@@ -30,6 +29,7 @@ const RISK_CLASS: Record<string, string> = {
 };
 
 export function PermissionsSection() {
+  const t = useT().permissions;
   const [overview, setOverview] = useState<PermissionOverview | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +64,7 @@ export function PermissionsSection() {
   };
 
   if (!isTauri()) {
-    return <p className="text-[12px] text-muted">Permissions are only available in the desktop app.</p>;
+    return <p className="text-[12px] text-muted">{t.desktopOnly}</p>;
   }
   if (!overview) {
     return error ? (
@@ -88,16 +88,13 @@ export function PermissionsSection() {
     <div className="flex flex-col gap-4 text-[12px]">
       <section aria-labelledby="perm-stop" className="flex flex-col gap-1.5">
         <h2 id="perm-stop" className="font-semibold">
-          Emergency stop
+          {t.emergencyStop}
         </h2>
-        <p className="text-muted">
-          Stops running chats and downloads and refuses every action that needs permission until you resume. Also in the
-          tray menu.
-        </p>
+        <p className="text-muted">{t.emergencyStopHint}</p>
         <div>
           {stopped ? (
             <button type="button" className={small} disabled={busy} onClick={() => void run(permissionsApi.resume)}>
-              Resume
+              {t.resume}
             </button>
           ) : (
             <button
@@ -106,7 +103,7 @@ export function PermissionsSection() {
               onClick={() => void run(permissionsApi.emergencyStop)}
               className="rounded-md bg-danger px-2.5 py-1 text-[12px] font-medium text-surface hover:opacity-85 focus-visible:ring-2 focus-visible:ring-danger/60 focus-visible:outline-none disabled:opacity-50"
             >
-              Emergency stop
+              {t.emergencyStop}
             </button>
           )}
         </div>
@@ -114,12 +111,9 @@ export function PermissionsSection() {
 
       <section aria-labelledby="perm-defaults" className="flex flex-col gap-1.5">
         <h2 id="perm-defaults" className="font-semibold">
-          What Sky may do
+          {t.whatSkyMayDo}
         </h2>
-        <p className="text-muted">
-          Sky asks before each of these by default. When it asks you can allow once, for this session or always, or
-          deny. Critical actions are confirmed every time.
-        </p>
+        <p className="text-muted">{t.whatSkyMayDoHint}</p>
         <ul className="flex flex-col divide-y divide-line">
           {overview.capabilities.map((c) => {
             const current = defaultMode(overview.policies, c.id);
@@ -128,10 +122,10 @@ export function PermissionsSection() {
               <li key={c.id} className="flex items-center gap-2 py-1.5">
                 <div className="min-w-0 flex-1">
                   <label htmlFor={id} className="font-medium">
-                    {capabilityLabel(c.id)}
+                    {capabilityLabel(c.id, t)}
                   </label>
                   <p className="text-[11px] text-muted">
-                    {capabilityDescription(c.id)} <span className={RISK_CLASS[c.risk]}>{RISK_LABEL[c.risk]}</span>
+                    {capabilityDescription(c.id, t)} <span className={RISK_CLASS[c.risk]}>{t.risk[c.risk]}</span>
                   </p>
                 </div>
                 <select
@@ -141,10 +135,10 @@ export function PermissionsSection() {
                   disabled={busy}
                   onChange={(e) => setDefault(c, e.target.value)}
                 >
-                  <option value="ask">Ask</option>
-                  {current === "allowSession" && <option value="allowSession">{MODE_LABEL.allowSession}</option>}
-                  {c.rememberable && <option value="allowAlways">Always allow</option>}
-                  <option value="denyAlways">Always deny</option>
+                  <option value="ask">{t.ask}</option>
+                  {current === "allowSession" && <option value="allowSession">{t.mode.allowSession}</option>}
+                  {c.rememberable && <option value="allowAlways">{t.choice.allowAlways}</option>}
+                  <option value="denyAlways">{t.choice.denyAlways}</option>
                 </select>
               </li>
             );
@@ -154,25 +148,23 @@ export function PermissionsSection() {
 
       <section aria-labelledby="perm-specific" className="flex flex-col gap-1.5">
         <h2 id="perm-specific" className="font-semibold">
-          Specific permissions
+          {t.specific}
         </h2>
         {groups.length === 0 ? (
-          <p className="text-muted">
-            None yet. Answers you give with "for this session" or "always" appear here.
-          </p>
+          <p className="text-muted">{t.specificNone}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {groups.map((g) => (
               <li key={g.capability}>
-                <p className="font-medium">{capabilityLabel(g.capability)}</p>
+                <p className="font-medium">{capabilityLabel(g.capability, t)}</p>
                 <ul className="mt-0.5 flex flex-col gap-1">
                   {g.entries.map((p) => (
                     <li key={p.scope} className="flex items-center gap-2">
-                      <span className="selectable min-w-0 flex-1 truncate" title={describeScope(p.scope)}>
-                        {describeScope(p.scope)}
+                      <span className="selectable min-w-0 flex-1 truncate" title={describeScope(p.scope, t)}>
+                        {describeScope(p.scope, t)}
                       </span>
                       <select
-                        aria-label={`Permission for ${describeScope(p.scope)}`}
+                        aria-label={t.permissionFor(describeScope(p.scope, t))}
                         className={select}
                         value={p.mode}
                         disabled={busy}
@@ -180,10 +172,10 @@ export function PermissionsSection() {
                           void run(() => permissionsApi.set(p.capability, p.scope, e.target.value as Mode))
                         }
                       >
-                        {p.mode === "allowSession" && <option value="allowSession">{MODE_LABEL.allowSession}</option>}
-                        {rememberable(p.capability) && <option value="allowAlways">{MODE_LABEL.allowAlways}</option>}
-                        <option value="askAlways">{MODE_LABEL.askAlways}</option>
-                        <option value="denyAlways">{MODE_LABEL.denyAlways}</option>
+                        {p.mode === "allowSession" && <option value="allowSession">{t.mode.allowSession}</option>}
+                        {rememberable(p.capability) && <option value="allowAlways">{t.mode.allowAlways}</option>}
+                        <option value="askAlways">{t.mode.askAlways}</option>
+                        <option value="denyAlways">{t.mode.denyAlways}</option>
                       </select>
                       <button
                         type="button"
@@ -191,7 +183,7 @@ export function PermissionsSection() {
                         disabled={busy}
                         onClick={() => void run(() => permissionsApi.revoke(p.capability, p.scope))}
                       >
-                        Revoke
+                        {t.revoke}
                       </button>
                     </li>
                   ))}
@@ -202,24 +194,22 @@ export function PermissionsSection() {
         )}
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={small} disabled={busy} onClick={() => void run(permissionsApi.revokeAll)}>
-            Revoke all allowed
+            {t.revokeAll}
           </button>
           <button type="button" className={small} disabled={busy} onClick={() => void run(permissionsApi.reset)}>
-            Reset all permissions
+            {t.resetAll}
           </button>
         </div>
       </section>
 
       <section aria-labelledby="perm-audit" className="flex flex-col gap-1.5">
         <h2 id="perm-audit" className="font-semibold">
-          Recent decisions
+          {t.recent}
         </h2>
-        <p className="text-muted">
-          Stored on this device only: what was asked, for which app, file or server, and the outcome. Never the content.
-        </p>
+        <p className="text-muted">{t.recentHint}</p>
         <div className="flex gap-1.5">
           <button type="button" className={small} onClick={loadAudit}>
-            {audit ? "Refresh" : "Show"}
+            {audit ? t.refresh : t.show}
           </button>
           <button
             type="button"
@@ -231,17 +221,17 @@ export function PermissionsSection() {
               );
             }}
           >
-            Clear
+            {t.clear}
           </button>
         </div>
-        {audit && audit.length === 0 && <p className="text-muted">No decisions recorded.</p>}
+        {audit && audit.length === 0 && <p className="text-muted">{t.noDecisions}</p>}
         {audit && audit.length > 0 && (
           <ul className="selectable flex flex-col gap-0.5 text-[11px]">
             {audit.map((e, i) => (
               <li key={`${e.atMs}-${i}`} className={e.allowed ? "" : "text-danger"}>
-                {new Date(e.atMs).toLocaleString()} · {capabilityLabel(e.capability)} · {describeScope(e.scope)} ·{" "}
-                {reasonLabel(e.reason)}
-                {e.tainted ? " · influenced by untrusted content" : ""}
+                {t.dateTime(e.atMs)} · {capabilityLabel(e.capability, t)} · {describeScope(e.scope, t)} ·{" "}
+                {reasonLabel(e.reason, t)}
+                {e.tainted ? ` · ${t.untrusted}` : ""}
               </li>
             ))}
           </ul>

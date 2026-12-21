@@ -1,6 +1,11 @@
+import { createElement, Fragment, type ReactNode } from "react";
+import { useT } from "../i18n";
 import { formatShortcut } from "../lib/shortcut";
 import type { AppInfo, ModelInfo, ProviderEntry, ProviderStatus } from "../lib/types";
 import { Refresh } from "./icons";
+
+/** A shell command: the same in every language. */
+const PULL_COMMAND = "ollama pull llama3.2";
 
 interface Props {
   provider: ProviderEntry | null;
@@ -16,65 +21,50 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+/** A catalogue sentence returned as parts (text and elements), rendered without list keys. */
+export function sentence(parts: ReactNode[]): ReactNode {
+  return createElement(Fragment, null, ...parts);
+}
+
 export function EmptyState({ provider, status, models, loadError, info, warnings, noProvider, onRetry, onOpenSettings }: Props) {
-  let title = "Ask anything";
-  let body: React.ReactNode = null;
+  const { chat } = useT();
+  const t = chat.empty;
+  let title = t.askAnything;
+  let body: ReactNode = null;
   let detail: string | null = null;
   let retry = false;
   let openSettings = false;
 
   if (loadError) {
-    title = "Something went wrong";
+    title = t.somethingWrong;
     body = loadError;
     retry = true;
   } else if (noProvider) {
-    title = "No provider selected — open Settings";
-    body = "Sky does not choose a cloud or network provider for you. Add or pick one in Settings.";
+    title = t.noProvider;
+    body = t.noProviderBody;
     openSettings = true;
   } else if (status === null) {
-    title = "Connecting…";
+    title = t.connecting;
   } else if (status.state === "unavailable") {
-    const name = provider?.name ?? "The provider";
-    title = provider?.preset === "ollama" ? "Ollama is not running" : `${name} is not available`;
+    const name = provider?.name ?? t.theProvider;
+    title = provider?.preset === "ollama" ? t.ollamaNotRunning : t.notAvailable(name);
     body =
-      provider?.preset === "ollama" ? (
-        <>
-          Sky could not reach Ollama at <code>{provider.endpoint}</code>. Start Ollama, then retry.
-        </>
-      ) : (
-        <>
-          Sky could not use {name}
-          {provider ? (
-            <>
-              {" "}
-              at <code>{provider.endpoint}</code>
-            </>
-          ) : null}
-          . Check the server or key in Settings, then retry. Sky will not switch to another provider.
-        </>
-      );
+      provider?.preset === "ollama"
+        ? sentence(t.ollamaUnreachable(<code>{provider.endpoint}</code>))
+        : sentence(t.cannotUse(name, provider ? <code>{provider.endpoint}</code> : null));
     detail = status.reason;
     retry = true;
   } else if (models.length === 0) {
-    title = "No models available";
+    title = t.noModels;
     body =
-      provider?.preset === "ollama" ? (
-        <>
-          Install one with <code>ollama pull llama3.2</code>, then retry.
-        </>
-      ) : (
-        <>{provider?.name ?? "This provider"} lists no models. Load one in the server, then retry.</>
-      );
+      provider?.preset === "ollama"
+        ? sentence(t.installModel(<code>{PULL_COMMAND}</code>))
+        : t.listsNoModels(provider?.name ?? null);
     retry = true;
   } else if (info) {
-    body = info.shortcutRegistered ? (
-      <>
-        Press <Kbd>{formatShortcut(info.shortcut, navigator.platform)}</Kbd> anywhere to show or hide
-        Sky.
-      </>
-    ) : (
-      "Global shortcut unavailable — use the tray icon to show or hide Sky."
-    );
+    body = info.shortcutRegistered
+      ? sentence(chat.pressShortcut(<Kbd>{formatShortcut(info.shortcut, navigator.platform)}</Kbd>))
+      : t.noShortcut;
   }
 
   return (
@@ -105,7 +95,7 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
           onClick={onOpenSettings}
           className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
-          Open Settings
+          {t.openSettings}
         </button>
       )}
       {retry && (
@@ -114,7 +104,7 @@ export function EmptyState({ provider, status, models, loadError, info, warnings
           onClick={onRetry}
           className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
-          <Refresh width={12} height={12} /> Retry
+          <Refresh width={12} height={12} /> {t.retry}
         </button>
       )}
     </div>

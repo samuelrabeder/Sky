@@ -1,3 +1,5 @@
+import type { Catalog } from "../i18n/catalog";
+
 /** Token counts for display: 950 stays "950", 3100 becomes "3.1k", 12000 "12k", 1,500,000 "1.5M". */
 export function formatTokens(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "0";
@@ -20,10 +22,10 @@ export interface ReplyUsage {
  * The per-reply line: prompt tokens, completion tokens and tokens per second, each only when the
  * provider reported it (no estimates). Null when nothing was reported.
  */
-export function usageLine(usage: ReplyUsage): string | null {
+export function usageLine(usage: ReplyUsage, t: Catalog["chat"]["usage"]): string | null {
   const parts: string[] = [];
-  if (usage.promptTokens !== undefined) parts.push(`${usage.promptTokens} prompt`);
-  if (usage.completionTokens !== undefined) parts.push(`${usage.completionTokens} completion`);
+  if (usage.promptTokens !== undefined) parts.push(t.prompt(usage.promptTokens));
+  if (usage.completionTokens !== undefined) parts.push(t.completion(usage.completionTokens));
   if (usage.tokensPerSecond !== undefined) parts.push(`${usage.tokensPerSecond.toFixed(1)} tok/s`);
   return parts.length === 0 ? null : parts.join(" · ");
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { usePull } from "../hooks/usePull";
+import { useT } from "../i18n";
 import { nextTabIndex } from "../lib/tabs";
 import type { AppInfo, AppSettings, ProviderEntry, SettingsPatch } from "../lib/types";
 import { GeneralSection } from "./GeneralSection";
@@ -12,13 +13,14 @@ import { Close } from "./icons";
 
 export type SettingsSection = "general" | "providers" | "models" | "resources" | "permissions" | "updates";
 
-const SECTIONS: readonly { id: SettingsSection; label: string }[] = [
-  { id: "general", label: "General" },
-  { id: "providers", label: "Providers" },
-  { id: "models", label: "Models" },
-  { id: "resources", label: "Resources" },
-  { id: "permissions", label: "Permissions" },
-  { id: "updates", label: "Updates" },
+/** Tab order; the labels come from `t.settings.sections`. */
+const SECTIONS: readonly { id: SettingsSection }[] = [
+  { id: "general" },
+  { id: "providers" },
+  { id: "models" },
+  { id: "resources" },
+  { id: "permissions" },
+  { id: "updates" },
 ];
 
 interface Props {
@@ -60,6 +62,7 @@ export function SettingsPanel({
   onRemoved,
   onClose,
 }: Props) {
+  const t = useT();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const heading = useRef<HTMLHeadingElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -90,13 +93,13 @@ export function SettingsPanel({
           tabIndex={-1}
           className="flex-1 text-[19px] font-semibold tracking-[-0.03em] outline-none"
         >
-          Settings
+          {t.settings.title}
         </h1>
         <button
           type="button"
           onClick={onClose}
-          title="Back to chat (Esc)"
-          aria-label="Back to chat"
+          title={t.settings.backTitle}
+          aria-label={t.settings.back}
           className="grid size-8 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
         >
           <Close />
@@ -104,7 +107,7 @@ export function SettingsPanel({
       </div>
       <div
         role="tablist"
-        aria-label="Settings sections"
+        aria-label={t.settings.sectionsLabel}
         className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]"
       >
         {SECTIONS.map((s, index) => {
@@ -129,7 +132,7 @@ export function SettingsPanel({
                   : "border-transparent text-muted hover:text-fg"
               }`}
             >
-              {s.label}
+              {t.settings.sections[s.id]}
             </button>
           );
         })}

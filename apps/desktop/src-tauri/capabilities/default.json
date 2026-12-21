@@ -15,6 +15,7 @@
     "feature-conversations",
     "feature-resources",
     "feature-permissions",
-    "feature-updates"
+    "feature-updates",
+    "feature-dot"
   ]
 }

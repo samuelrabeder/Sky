@@ -9,6 +9,7 @@ import type {
   ProviderPreset,
   ProviderStatus,
 } from "./types";
+import { catalogs, type Catalog } from "../i18n/catalog";
 import { endpointHost } from "./providerForm";
 
 export interface ProviderGroups<T extends { kind: "local" | "remote" }> {
@@ -123,25 +124,27 @@ const HOSTED_PRESETS: ReadonlySet<string> = new Set([
 ]);
 
 export interface ProviderBadge {
+  /** Stable kind, stored with replies; translate it with `t.providers.badge[label]`. */
   label: "Cloud" | "Network";
+  /** The label in the language of `t`. */
+  text: string;
   /** Tooltip: where messages go. */
   title: string;
 }
 
 /**
  * "Cloud" for hosted presets, "Network" for any other remote provider (LAN Ollama, LM Studio,
- * custom), nothing for local ones. The title names the host.
+ * custom), nothing for local ones. The title names the host. Texts are English unless `t` is given.
  */
 export function providerBadge(
   provider: Pick<ProviderInfo, "kind" | "endpoint"> & { preset?: string },
+  t: Catalog["providers"] = catalogs.en.providers,
 ): ProviderBadge | null {
   if (provider.kind !== "remote") return null;
   const host = endpointHost(provider.endpoint) ?? provider.endpoint;
   const cloud = provider.preset !== undefined && HOSTED_PRESETS.has(provider.preset);
-  return {
-    label: cloud ? "Cloud" : "Network",
-    title: `Messages are sent to ${host}`,
-  };
+  const label = cloud ? "Cloud" : "Network";
+  return { label, text: t.badge[label], title: t.sentTo(host) };
 }
 
 /**
@@ -190,20 +193,24 @@ export interface CapabilityBadge {
 /**
  * Badges for what a model is known to do. Unknown (`null`) and `false` produce nothing, so a
  * missing badge never claims the model lacks the feature. Missing capabilities (a backend that
- * does not report them yet) are treated as all unknown.
+ * does not report them yet) are treated as all unknown. Texts are English unless `t` is given.
  */
-export function capabilityBadges(caps: Partial<ModelCapabilities> | null | undefined): CapabilityBadge[] {
+export function capabilityBadges(
+  caps: Partial<ModelCapabilities> | null | undefined,
+  t: Catalog["providers"] = catalogs.en.providers,
+): CapabilityBadge[] {
   if (!caps) return [];
+  const c = t.capability;
   const badges: CapabilityBadge[] = [];
-  if (caps.vision === true) badges.push({ key: "vision", label: "Vision", title: "Accepts image input" });
-  if (caps.audioInput === true) badges.push({ key: "audio", label: "Audio", title: "Accepts audio input" });
-  if (caps.toolCalling === true) badges.push({ key: "tools", label: "Tools", title: "Supports tool calls" });
+  if (caps.vision === true) badges.push({ key: "vision", label: c.vision, title: c.visionTitle });
+  if (caps.audioInput === true) badges.push({ key: "audio", label: c.audio, title: c.audioTitle });
+  if (caps.toolCalling === true) badges.push({ key: "tools", label: c.tools, title: c.toolsTitle });
   if (caps.reasoning === true) {
-    badges.push({ key: "reasoning", label: "Reasoning", title: "Produces separate reasoning output" });
+    badges.push({ key: "reasoning", label: c.reasoning, title: c.reasoningTitle });
   }
   const context = formatContextWindow(caps.contextWindow);
   if (context) {
-    badges.push({ key: "context", label: context, title: `Context window: ${context} tokens` });
+    badges.push({ key: "context", label: context, title: c.contextTitle(context) });
   }
   return badges;
 }

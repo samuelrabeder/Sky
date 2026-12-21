@@ -13,6 +13,9 @@ import {
   type PolicyView,
   type Reason,
 } from "./permissions";
+import { catalogs } from "../i18n/catalog";
+
+const t = catalogs.en.permissions;
 
 const prompt = (id: number, extra: Partial<PendingPrompt> = {}): PendingPrompt => ({
   id,
@@ -77,11 +80,11 @@ describe("secondsLeft", () => {
 
 describe("scopes and policies", () => {
   it("describes scopes", () => {
-    expect(describeScope("*")).toBe("Everywhere");
-    expect(describeScope("app:firefox")).toBe("App: firefox");
-    expect(describeScope("host:api.example.com")).toBe("Server: api.example.com");
-    expect(describeScope("path:/home/u/docs")).toBe("/home/u/docs");
-    expect(describeScope("odd")).toBe("odd");
+    expect(describeScope("*", t)).toBe("Everywhere");
+    expect(describeScope("app:firefox", t)).toBe("App: firefox");
+    expect(describeScope("host:api.example.com", t)).toBe("Server: api.example.com");
+    expect(describeScope("path:/home/u/docs", t)).toBe("/home/u/docs");
+    expect(describeScope("odd", t)).toBe("odd");
   });
   it("reads the capability-wide mode from the wildcard entry, defaulting to ask", () => {
     const list = [policy("file.read", "*", "denyAlways"), policy("file.write", "path:/a", "allowAlways")];
@@ -98,8 +101,17 @@ describe("scopes and policies", () => {
     expect(groups.map((g) => g.capability)).toEqual(["input.mouse", "file.write"]);
   });
   it("falls back to the identifier for values a newer backend may send", () => {
+    expect(capabilityLabel("file.read", t)).toBe("Read files");
+    expect(capabilityLabel("future.thing" as Capability, t)).toBe("future.thing");
+    expect(reasonLabel("somethingNew" as Reason, t)).toBe("somethingNew");
+  });
+  it("names capabilities, reasons and scopes in the catalogue's language, English by default", () => {
     expect(capabilityLabel("file.read")).toBe("Read files");
-    expect(capabilityLabel("future.thing" as Capability)).toBe("future.thing");
-    expect(reasonLabel("somethingNew" as Reason)).toBe("somethingNew");
+    expect(describeScope("*")).toBe("Everywhere");
+    const de = catalogs.de.permissions;
+    expect(capabilityLabel("file.read", de)).toBe("Dateien lesen");
+    expect(reasonLabel("emergencyStop", de)).toBe("Blockiert (Not-Aus)");
+    expect(describeScope("*", de)).toBe("Überall");
+    expect(describeScope("host:api.example.com", de)).toBe("Server: api.example.com");
   });
 });

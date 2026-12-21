@@ -9,6 +9,9 @@ import {
   withProfile,
 } from "./resources";
 import type { ResourceSnapshot } from "./types";
+import { catalogs } from "../i18n/catalog";
+
+const t = catalogs.en.resources;
 
 const GIB = 1024 ** 3;
 
@@ -24,23 +27,23 @@ describe("formatMib", () => {
 
 describe("parseBudget", () => {
   it("accepts empty and in-range values", () => {
-    expect(parseBudget("", "RAM")).toEqual({ value: null });
-    expect(parseBudget(" 4096 ", "RAM")).toEqual({ value: 4096 });
+    expect(parseBudget("", "RAM", t)).toEqual({ value: null });
+    expect(parseBudget(" 4096 ", "RAM", t)).toEqual({ value: 4096 });
   });
   it("rejects fractions, signs and out-of-range values", () => {
     for (const bad of ["1.5", "-1", "abc", "255", "99999999"]) {
-      expect(parseBudget(bad, "RAM")).toHaveProperty("error");
+      expect(parseBudget(bad, "RAM", t)).toHaveProperty("error");
     }
   });
 });
 
 describe("parseIdleMinutes", () => {
   it("converts minutes to seconds and caps at one week", () => {
-    expect(parseIdleMinutes("")).toEqual({ value: null });
-    expect(parseIdleMinutes("0")).toEqual({ value: 0 });
-    expect(parseIdleMinutes("10")).toEqual({ value: 600 });
-    expect(parseIdleMinutes("10080")).toEqual({ value: 604800 });
-    expect(parseIdleMinutes("10081")).toHaveProperty("error");
+    expect(parseIdleMinutes("", t)).toEqual({ value: null });
+    expect(parseIdleMinutes("0", t)).toEqual({ value: 0 });
+    expect(parseIdleMinutes("10", t)).toEqual({ value: 600 });
+    expect(parseIdleMinutes("10080", t)).toEqual({ value: 604800 });
+    expect(parseIdleMinutes("10081", t)).toHaveProperty("error");
   });
 });
 
@@ -97,7 +100,7 @@ describe("usageRows", () => {
         vramFree: null,
       },
     };
-    expect(usageRows(snapshot).map((r) => r.category)).toEqual([
+    expect(usageRows(snapshot, t).map((r) => r.category)).toEqual([
       "inference",
       "backend",
     ]);
@@ -111,13 +114,31 @@ describe("describeNotice", () => {
         kind: "contextReduced",
         requested: 32768,
         granted: 8192,
-      }),
+      }, t),
     ).toContain("8,192 of 32,768");
     expect(
-      describeNotice({ kind: "tooLarge", neededMib: 20480, budgetMib: 8192 }),
+      describeNotice({ kind: "tooLarge", neededMib: 20480, budgetMib: 8192 }, t),
     ).toContain("20 GiB");
     expect(
-      describeNotice({ kind: "kvQuantisationWouldHelp", contextWithQ8: 16384 }),
+      describeNotice({ kind: "kvQuantisationWouldHelp", contextWithQ8: 16384 }, t),
     ).toContain("q8_0");
+  });
+  it("keeps the English wording and number format, and uses German numbers in German", () => {
+    expect(describeNotice({ kind: "contextReduced", requested: 32768, granted: 8192 }, t)).toBe(
+      "Context limited to 8,192 of 32,768 tokens to fit the budget.",
+    );
+    expect(describeNotice({ kind: "contextReduced", requested: 32768, granted: 8192 }, catalogs.de.resources)).toBe(
+      "Kontext auf 8.192 von 32.768 Tokens begrenzt, damit er ins Budget passt.",
+    );
+    expect(parseBudget("abc", "RAM budget", t)).toEqual({ error: "RAM budget must be a whole number of MiB." });
+    expect(parseIdleMinutes("10081", t)).toEqual({ error: "Idle time can be at most one week (10080 minutes)." });
+  });
+});
+
+describe("resource texts", () => {
+  it("counts threads in German with singular and plural", () => {
+    expect(t.cpuValue("", 8)).toBe("Unknown, 8 threads");
+    expect(catalogs.de.resources.cpuValue("", 1)).toBe("Unbekannt, 1 Thread");
+    expect(catalogs.de.resources.cpuValue("Ryzen", 8)).toBe("Ryzen, 8 Threads");
   });
 });

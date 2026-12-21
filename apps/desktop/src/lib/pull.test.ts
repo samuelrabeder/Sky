@@ -5,10 +5,14 @@ import {
   initialPullProgress,
   pullAnnouncement,
   pullPercent,
+  pullStatus,
   pullTotals,
   validateModelName,
 } from "./pull";
 import type { PullEvent } from "./types";
+import { catalogs } from "../i18n/catalog";
+
+const t = catalogs.en.models.pull;
 
 const progress = (
   status: string,
@@ -87,14 +91,21 @@ describe("pullPercent", () => {
 
 describe("pullAnnouncement", () => {
   it("changes only at 10 percent steps", () => {
-    const at = (completed: number) => pullAnnouncement(fold([progress("pulling", "a", 100, completed)]));
+    const at = (completed: number) => pullAnnouncement(fold([progress("pulling", "a", 100, completed)]), t);
     expect(at(11)).toBe(at(19));
     expect(at(19)).not.toBe(at(20));
     expect(at(25)).toBe("pulling, 20 percent");
   });
   it("is the bare status without sizes and after completion", () => {
-    expect(pullAnnouncement(fold([progress("pulling manifest", null, null, null)]))).toBe("pulling manifest");
-    expect(pullAnnouncement(fold([{ type: "done" }]))).toBe("Done");
+    expect(pullAnnouncement(fold([progress("pulling manifest", null, null, null)]), t)).toBe("pulling manifest");
+    expect(pullAnnouncement(fold([{ type: "done" }]), t)).toBe("Done");
+  });
+  it("translates Sky's own status words but not the server's", () => {
+    const de = catalogs.de.models.pull;
+    expect(pullStatus(initialPullProgress, t)).toBe("Starting…");
+    expect(pullStatus(initialPullProgress, de)).toBe("Wird gestartet …");
+    expect(pullAnnouncement(fold([{ type: "done" }]), de)).toBe("Fertig");
+    expect(pullAnnouncement(fold([progress("pulling", "a", 100, 25)]), de)).toBe("pulling, 20 Prozent");
   });
 });
 
@@ -126,28 +137,28 @@ describe("monotonic percent", () => {
 
 describe("describeOtherPull", () => {
   it("names the model and provider", () => {
-    expect(describeOtherPull("running", "llama3.2", "Ollama")).toBe("Downloading llama3.2 on Ollama.");
-    expect(describeOtherPull("failed", "m", "P")).toMatch(/failed/);
+    expect(describeOtherPull("running", "llama3.2", "Ollama", t)).toBe("Downloading llama3.2 on Ollama.");
+    expect(describeOtherPull("failed", "m", "P", t)).toMatch(/failed/);
   });
 });
 
 describe("validateModelName", () => {
   it("accepts usual names", () => {
     for (const name of ["llama3.2", "qwen2.5:7b-instruct-q4_K_M", "hf.co/user/repo:Q4_K_M", "a@sha256+x"]) {
-      expect(validateModelName(name)).toBeNull();
+      expect(validateModelName(name, t)).toBeNull();
     }
   });
   it("trims before checking", () => {
-    expect(validateModelName("  llama3.2  ")).toBeNull();
+    expect(validateModelName("  llama3.2  ", t)).toBeNull();
   });
   it("rejects empty, long and odd names", () => {
-    expect(validateModelName("   ")).toMatch(/Enter/);
-    expect(validateModelName("a".repeat(201))).toMatch(/200/);
-    expect(validateModelName("a".repeat(200))).toBeNull();
-    expect(validateModelName("bad name")).toMatch(/letters/);
-    expect(validateModelName("x;rm")).toMatch(/letters/);
-    expect(validateModelName("/abs")).toMatch(/start/);
-    expect(validateModelName("-flag")).toMatch(/start/);
-    expect(validateModelName("a/../b")).toMatch(/\.\./);
+    expect(validateModelName("   ", t)).toMatch(/Enter/);
+    expect(validateModelName("a".repeat(201), t)).toMatch(/200/);
+    expect(validateModelName("a".repeat(200), t)).toBeNull();
+    expect(validateModelName("bad name", t)).toMatch(/letters/);
+    expect(validateModelName("x;rm", t)).toMatch(/letters/);
+    expect(validateModelName("/abs", t)).toMatch(/start/);
+    expect(validateModelName("-flag", t)).toMatch(/start/);
+    expect(validateModelName("a/../b", t)).toMatch(/\.\./);
   });
 });

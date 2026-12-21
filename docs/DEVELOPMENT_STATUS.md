@@ -168,15 +168,52 @@ Scope (MASTER_PLAN §0 V6-1): visual layer only, every chapter 07 behaviour kept
 
 PR #18 (public export flow, split secret fixtures, per-thread task pool, `sky-bench latency`) merged into `integration/v1` on top of V6-1 without conflicts. Checks: `cargo fmt --check` clean; `cargo +1.100 clippy -p sky-desktop -p sky-providers -p sky-bench --all-targets -D warnings` clean; `cargo test` for those crates all passed (sky-desktop 202 passed, 1 ignored); `split_secrets.py --check` over all tracked `.rs` files lists nothing; `cargo audit`: 0 vulnerabilities, 7 allowed warnings. CI: not run (Actions billing block).
 
+### V6-2: German and English (2026-12-21)
+
+- Setting `language` (`system` | `en` | `de`) in `sky-store` and the TypeScript types; mirrored to `localStorage` so the first paint is in the chosen language. `system` takes the first supported language of the WebView's preferred languages, else English.
+- `src/i18n/`: catalogue per area (chat, history, title bar, permission prompt, settings, providers, models, resources, permissions, updates), about 1,700 lines of strings; German is typed against English, so a missing key does not compile. Library helpers that build UI text take the catalogue as a parameter.
+- `src/i18n/literals.test.ts`: no hard-coded UI text in `App.tsx` and `components/*.tsx`; German and English have the same keys and no empty strings.
+- English wording is unchanged (every existing Vitest and Playwright test passes without edits to their expected text).
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit`, ESLint | clean |
+| Vitest | 821 passed |
+| Playwright (Chromium) | full run 243 passed, 6 skipped; then the new `e2e/app/i18n.spec.ts` 4 passed: German at 320×400, 420×560 and 1100×720 without sideways overflow, every Settings tab in German, switching in Settings applies at once and is mirrored |
+| `cargo test -p sky-store -p sky-desktop` | 90 + 202 passed (1 ignored) |
+| clippy (Rust 1.100), fmt, `cargo audit` | clean; 0 vulnerabilities, 7 allowed warnings |
+| `tauri build --no-bundle` | OK |
+| Practical test, real WebKitGTK window under Xvfb with Ollama (`sky-ci` model) | Passed: V6 layout at 420×560 and 1100×720 (docked rail), switch to Deutsch in Settings, German welcome, chat send and reply, saved chat appears in the rail, German kept after restart. Screenshots `docs/assets/qa/app-webkit-de-*.png`. Not verified: automatic German from the OS locale, because this container has no German C locale (WebKitGTK fell back to English). |
+
+### V6-3: Sky Dot window (2026-12-21)
+
+- Feature module `dot` (`src-tauri/src/features/dot/`): a second window `dot` (56×56 logical px, the 40 px Dot plus ring room) created at startup from `dot.html`: transparent, undecorated, always on top, out of taskbar and pager, `focusable(false)`, visible on all workspaces. Placed top-centre of the work area of the monitor under the pointer (primary monitor as fallback), 13 px below its top; placed again whenever the chat window is shown. Fixed size through equal min/max size: with `resizable(false)` GTK sized it by the web view's natural size (200×200), found in the practical test.
+- Typed state machine: `DotState` in Rust and `DOT_STATES`/`dotState()` in `src/lib/dot.ts` (idle, armed, listening, typing, thinking, working, writing, speaking, paused, error). The chat window derives the state from the shown chat (summarising = working; streaming without text = thinking, with text = writing; paused; a new failure shows `error` for 4 s; a draft counts as typing only while the chat window has the focus) and sends it with `dot_set_state`; Rust stores it and emits `sky://dot` to the Dot window only. `armed`, `listening` and `speaking` are wired but unused until voice input (V6-4) and speech output exist.
+- Dot frontend: `src/dot/` (own small bundle, Vite multi-page input). Still states (idle, armed, typing, paused, error) have no animation; all motion sits inside `prefers-reduced-motion: no-preference`. The speaking wave is a CSS loop for now; binding it to the audio level needs the speech output (Engines).
+- Accessibility: the Dot is a button named "Sky: <state>. Click to open the chat." (German too); the chat window mirrors the state in a `role="status"` line (typing left out so drafts are not echoed).
+- Security: `capabilities/dot.json` grants the `dot` window only `dot_state`, `dot_activate` and event listen/unlisten; not `dot_set_state` (only the chat window decides the state). The event listen permission is global in Tauri 2, so the Dot could also listen to `sky://event` (which carries no chat content); accepted and documented. Same CSP and navigation guard as the chat window. When the chat window closes for good (no tray), the Dot is closed too so Sky can exit.
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit`, ESLint | clean |
+| Vitest | 837 passed (new: `lib/dot.test.ts`, `dot/Dot.test.ts` render and CSS checks, Dot capability test in `security.test.ts`, Dot component in the literals lint) |
+| Playwright (Chromium) | full run 250 passed, 6 skipped (new `e2e/app/dot.spec.ts`: state sequence idle → typing → thinking → writing → idle, status line incl. paused, error for a few seconds then idle; repeated 3× stable). The first run caught a writing → thinking flicker at the end of a reply, fixed |
+| `cargo test -p sky-desktop` | 206 passed, 1 ignored (state names, store, placement incl. two monitors, negative origins, HiDPI; Dot capability content) |
+| clippy (Rust 1.100) `-D warnings`, `cargo fmt --check` | clean |
+| `tauri build --no-bundle` | OK |
+| Practical test, WebKitGTK under Xvfb with Openbox and two RandR monitors (800 px each), Ollama | Passed: Dot at 372,5 on the left and 1172,5 on the right monitor (expected values), follows the pointer's monitor when the chat is shown, 56×56, `WM_HINTS` input = False; a focused xterm stayed the active window while the Dot changed state, was hovered and while a reply streamed; a click on the Dot showed and activated the chat; Dot state followed the chat (reading along / thinking / ready, seen in its tooltip); draft + editor focus → ready. Idle CPU over 20 s: both WebKit processes 0.0 % and 0.1 %, main process 0.3 %. Screenshot `docs/assets/qa/dot-webkit-reading-along-vs-editor-focus.png` |
+| Not verified | Transparency on a compositing desktop (Xvfb has no compositor: corners look black on the black root window); GNOME/KDE focus rules; Wayland (no global positioning there); Windows and macOS; the no-tray exit path (on Xvfb the tray icon is created even without a tray host, so closing hides). Observed, cause not confirmed: under Openbox the global shortcut once needed a second press to hide the chat right after showing it (1 of 8 presses); not checked whether this predates V6-3 |
+
 ## Untested platforms and features
 
 Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runtime, keyring and autostart on Windows/macOS, autostart at a real login, real model downloads, real hosted APIs, LM Studio, installers (none exist).
 
 ## Next steps
 
-1. Phase 0 → `integration/v1` (specialist branches rebase on it); re-run the checks there, and on GitHub Actions once the billing block is lifted.
-2. Chapter 07 part 3 is done (see its results section). Follow-up: lazy image loading for `get_conversation`.
-3. Integration day (merge steps in INTEGRATION_PLAN order, regression gate after each).
-4. UI v2: visual layer (Apple-inspired material surfaces, OpenAI-inspired minimal controls) and the Sky Bubble with states Idle, Hover, Listening, Thinking, Speaking, Executing, Paused, Error, Permission Required. Logo and app icons stay unchanged; chapter 07 features (attachments, vision, streaming, context, security) must be preserved.
-5. Dynamic resource management (`sky-resources`, profiles Eco/Balanced/Performance/Custom) with chapters 14 and 17.
-6. Chapter 08 on top of the conversation store; permission broker (`sky-permissions`) before any screen or control work.
+Core task pool (MASTER_PLAN §0), in order:
+
+1. Delete all chats from the UI (backend command exists) and lazy image loading for `get_conversation`.
+2. ui-qa leftovers: APP-001…005, `ModelSelector`/`Modal` adoption.
+3. Merge review of PR 19 and PR 20 once they leave draft and are security-reviewed, with the regression gate.
+4. RC freeze on 24 Dec, 12:00 UTC (`integration/v1`, Linux X11).
+5. Follow-ups from V6-3: speaking wave bound to the audio level (with speech output), voice states from V6-4, optional setting to hide the Dot, practical test on a compositing desktop.

@@ -130,7 +130,7 @@ Dependency direction: the shell depends on the crates; `sky-agent` depends on `s
 
 ### Feature modules, event bus, errors, logging
 
-- **Feature modules** ([ADR 0011](adr/0011-feature-modules-and-event-bus.md)). Every command lives in `src-tauri/src/features/<x>/mod.rs` and is named in `features/<x>/manifest.rs`. Features: `app`, `providers`, `chat`, `models`, `settings`, `files`, `resources`, `permissions`, `updates`, `conversations`. `build.rs` builds the app manifest and a generated, gitignored permission set `feature-<x>` per feature; `capabilities/default.json` grants those sets. Adding a feature is one line in `register_features!`, one in `build.rs` `features!` and one capability entry.
+- **Feature modules** ([ADR 0011](adr/0011-feature-modules-and-event-bus.md)). Every command lives in `src-tauri/src/features/<x>/mod.rs` and is named in `features/<x>/manifest.rs`. Features: `app`, `providers`, `chat`, `models`, `settings`, `files`, `resources`, `permissions`, `updates`, `conversations`, `dot`. `build.rs` builds the app manifest and a generated, gitignored permission set `feature-<x>` per feature; `capabilities/default.json` grants those sets. Adding a feature is one line in `register_features!`, one in `build.rs` `features!` and one capability entry.
 - **Event bus.** One Tauri event `sky://event` with `{ topic, payload, ts }`; namespaces `chat`, `pull`, `permission`, `voice`, `capture`, `agent`, `stop`, `resources`. The WebView can only listen (`onSkyEvent` in `lib/events.ts`). Today's topics: `pull.started`, `pull.finished`. Chat and pull progress stay on per-call `Channel`s.
 - **Errors.** Non-provider commands fail with `AppError` (`invalidRequest`, `invalidSetting`, `settingFailed`, `ioError`, `notFound`, `storeReadOnly`), serialised as `{ code, message }` like `ProviderError`; provider failures pass through with their own code.
 - **Logging** ([ADR 0012](adr/0012-logging-and-panic-handling.md)). `tracing` to `sky.log` in the app log directory (5 MiB, one backup), `SKY_LOG` filter, every record redacted, panic hook with a stop-hook seam for the future `StopSignal`.
@@ -166,6 +166,8 @@ Phase 0 additions ([ADR 0010](adr/0010-chat-content-parts-tools-structured-outpu
 Chapter 07 part 3 additions ([ADR 0013](adr/0013-conversation-persistence.md)): the `conversations` feature (15 commands above, permission set `feature-conversations`); error codes `notFound` and `storeReadOnly`.
 
 Chapter 07 part 2 additions ([ADR 0007](adr/0007-chat-part-2-highlighting-math-attachments.md)): error code `ioError`; `ChatMessage.images` (`{ mimeType, data }`, base64); setting `autoCompress`; the window has `dragDropEnabled: false` and a navigation guard (`navigation_allowed` in `shell.rs`) plus a frontend drop guard.
+
+V6 additions: the frontend uses the design tokens of `src/ui/tokens.css` everywhere (V6-1). UI strings live in a typed catalogue per area (`src/i18n/messages/`, English and German); the setting `language` (`system`, `en`, `de`) is stored in `sky.db` like `theme`, see [I18N.md](design/I18N.md) (V6-2).
 
 `chat` resolves when the stream ends, fails, or is cancelled. Events arrive on the channel:
 
@@ -338,6 +340,7 @@ The permission broker, the emergency stop for automation, redaction and the audi
 - `Esc` hides the window. Closing the window hides it; Sky keeps running in the tray.
 - Tray menu: **Show / Hide Sky**, **Stop all generation**, **Quit Sky**. Left-click on the tray icon toggles the window.
 - macOS: activation policy `Accessory` (no Dock icon, menu bar only).
+- Sky Dot (V6-3): second window `dot` (56×56, transparent, undecorated, always on top, not focusable, out of taskbar and pager) at the top centre of the monitor under the pointer, moved there whenever the chat window is shown. The chat window sends its state (`dot_set_state`); the Dot reads it (`dot_state`), follows `sky://dot` events sent to its window only, and brings the chat forward on click (`dot_activate`). Its capability `capabilities/dot.json` holds nothing else. Closing the chat for good (no tray) closes the Dot too.
 
 Not yet implemented: resize-to-content, remembering position and size.
 

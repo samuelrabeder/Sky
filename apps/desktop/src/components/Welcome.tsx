@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { formatShortcut } from "../lib/shortcut";
 import { newlyReachable, presetName } from "../lib/providers";
 import type { AppInfo, DiscoveredProvider, ProviderEntry, ProviderPreset, ProviderStatus } from "../lib/types";
 import { primaryButton, secondaryButton } from "./AddProviderForm";
+import { sentence } from "./EmptyState";
 import type { SettingsSection } from "./SettingsPanel";
 
 interface Props {
@@ -26,6 +28,8 @@ interface Check {
 
 /** First-run card shown in the empty state until the user presses Done. */
 export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, onDone }: Props) {
+  const { chat } = useT();
+  const t = chat.welcome;
   const ollama = providers.find((p) => p.preset === "ollama");
   const ollamaId = ollama?.id ?? null;
   const canManage = providers.some((p) => p.canManageModels);
@@ -72,18 +76,13 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
   const fresh = check && check.providerId === ollamaId && check.tick === tick ? check : null;
   let ollamaLine: React.ReactNode;
   if (ollama === undefined) {
-    ollamaLine = "Ollama is not set up yet. Install Ollama from ollama.com, then press “Detect local servers”.";
+    ollamaLine = t.ollamaMissing;
   } else if (fresh === null) {
-    ollamaLine = "Checking for Ollama…";
+    ollamaLine = t.checkingOllama;
   } else if (fresh.status?.state === "available") {
-    ollamaLine = `Ollama is running${fresh.status.version ? ` (version ${fresh.status.version})` : ""}.`;
+    ollamaLine = t.ollamaRunning(fresh.status.version);
   } else {
-    ollamaLine = (
-      <>
-        Ollama was not found at <code>{ollama.endpoint}</code>. Install Ollama from ollama.com and start it, then press
-        “Detect local servers”.
-      </>
-    );
+    ollamaLine = sentence(t.ollamaNotFound(<code>{ollama.endpoint}</code>));
   }
 
   const detect = () => {
@@ -131,30 +130,31 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
-      <h1 className="text-[15px] font-semibold tracking-tight">Welcome to Sky</h1>
+      <h1 className="text-[15px] font-semibold tracking-tight">{t.title}</h1>
       <p className="selectable max-w-sm text-[12px] leading-relaxed text-muted">
-        Sky chats with models running on this computer. Nothing is sent anywhere unless you add a cloud provider and choose
-        it yourself.
+        {t.intro}
       </p>
       <p role="status" className="selectable max-w-sm text-[12px] leading-relaxed font-medium">
         {ollamaLine}
       </p>
       {info?.shortcutRegistered && (
         <p className="text-[12px] text-muted">
-          Press{" "}
-          <kbd className="rounded border border-line px-1 font-sans text-[11px]">
-            {formatShortcut(info.shortcut, navigator.platform)}
-          </kbd>{" "}
-          anywhere to show or hide Sky.
+          {sentence(
+            chat.pressShortcut(
+              <kbd className="rounded border border-line px-1 font-sans text-[11px]">
+                {formatShortcut(info.shortcut, navigator.platform)}
+              </kbd>,
+            ),
+          )}
         </p>
       )}
       {found && (
         <div role="status" className="flex max-w-sm flex-col gap-1.5 text-[12px]">
           {candidates.length === 0 ? (
-            <p className="text-muted">No new local servers found on their default ports.</p>
+            <p className="text-muted">{t.noneFound}</p>
           ) : (
             <>
-              <p className="font-medium">Found local servers:</p>
+              <p className="font-medium">{t.found}</p>
               <ul className="flex flex-col gap-1">
                 {candidates.map((d) => (
                   <li key={`${d.preset}:${d.baseUrl}`} className="flex items-center gap-2">
@@ -166,10 +166,10 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
                       type="button"
                       aria-disabled={addingFound === `${d.preset}:${d.baseUrl}` || undefined}
                       onClick={() => add(d)}
-                      aria-label={`Add ${presetName(presets, d.preset)} at ${d.baseUrl}`}
+                      aria-label={t.addAt(presetName(presets, d.preset), d.baseUrl)}
                       className={`${secondaryButton} aria-disabled:opacity-40`}
                     >
-                      {addingFound === `${d.preset}:${d.baseUrl}` ? "Adding…" : "Add"}
+                      {addingFound === `${d.preset}:${d.baseUrl}` ? t.adding : t.add}
                     </button>
                   </li>
                 ))}
@@ -202,15 +202,15 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
           }}
           className={`${secondaryButton} aria-disabled:opacity-40`}
         >
-          {detecting ? "Detecting…" : "Detect local servers"}
+          {detecting ? t.detecting : t.detect}
         </button>
         {canManage && (
           <button type="button" onClick={() => onOpenSettings("models")} className={secondaryButton}>
-            Get a model
+            {t.getModel}
           </button>
         )}
         <button type="button" onClick={() => onOpenSettings("general")} className={secondaryButton}>
-          Open settings
+          {t.openSettings}
         </button>
         <button
           type="button"
@@ -220,7 +220,7 @@ export function Welcome({ providers, info, warnings, onChanged, onOpenSettings, 
           }}
           className={`${primaryButton} aria-disabled:opacity-30`}
         >
-          Done
+          {t.done}
         </button>
       </div>
     </div>

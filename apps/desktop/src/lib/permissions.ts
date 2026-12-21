@@ -1,7 +1,10 @@
 /**
  * Types and display logic for the permission system. The types mirror
- * `crates/sky-permissions` and `apps/desktop/src-tauri/src/permissions.rs`.
+ * `crates/sky-permissions` and `apps/desktop/src-tauri/src/permissions.rs`. Texts live in the
+ * `permissions` catalogue area.
  */
+
+import { catalogs, type Catalog } from "../i18n/catalog";
 
 export type Capability =
   | "screen.capture"
@@ -95,142 +98,46 @@ export interface AuditEntry {
 
 export type PromptEvent = { type: "prompt"; prompt: PendingPrompt } | { type: "stopped"; stopped: boolean };
 
-const CAPABILITY_TEXT: Record<Capability, { label: string; description: string }> = {
-  "screen.capture": {
-    label: "Take screenshots",
-    description: "See what is on your screen.",
-  },
-  "screen.accessibility": {
-    label: "Read windows",
-    description: "Read text and controls of other apps through accessibility interfaces.",
-  },
-  "audio.record": {
-    label: "Use the microphone",
-    description: "Record audio for speech recognition.",
-  },
-  "input.keyboard": {
-    label: "Type",
-    description: "Press keys and type text in other apps.",
-  },
-  "input.mouse": {
-    label: "Use the mouse",
-    description: "Move the pointer, click and scroll.",
-  },
-  "app.launch": { label: "Open apps", description: "Start applications." },
-  "app.control": {
-    label: "Control apps",
-    description: "Focus, move and close windows of other apps.",
-  },
-  "file.read": {
-    label: "Read files",
-    description: "Open and read files in folders you allow.",
-  },
-  "file.write": {
-    label: "Write files",
-    description: "Create and change files in folders you allow.",
-  },
-  "file.delete": {
-    label: "Delete files",
-    description: "Delete files. Confirmed every time.",
-  },
-  "shell.execute": {
-    label: "Run commands",
-    description: "Run programs and shell commands. Confirmed every time.",
-  },
-  "clipboard.read": {
-    label: "Read the clipboard",
-    description: "See what you copied.",
-  },
-  "clipboard.write": {
-    label: "Write the clipboard",
-    description: "Replace what is on the clipboard.",
-  },
-  "network.remote": {
-    label: "Send data off this device",
-    description: "Send content to a server on another machine.",
-  },
-  "memory.read": {
-    label: "Read memory",
-    description: "Use facts Sky remembered earlier.",
-  },
-  "memory.write": {
-    label: "Remember things",
-    description: "Store facts for later conversations.",
-  },
-  "system.settings": {
-    label: "Change system settings",
-    description: "Change settings of the operating system. Confirmed every time.",
-  },
-};
+type PermissionsText = Catalog["permissions"];
+const EN = catalogs.en.permissions;
 
 /** Lookup that tolerates identifiers a newer backend may send. */
 function lookup<T>(table: Record<string, T>, key: string): T | undefined {
   return (table as Partial<Record<string, T>>)[key];
 }
 
-export function capabilityLabel(c: Capability): string {
-  return lookup(CAPABILITY_TEXT, c)?.label ?? c;
+/** Name of a capability (English unless `t` is given); an unknown id is shown as it is. */
+export function capabilityLabel(c: Capability, t: PermissionsText = EN): string {
+  return lookup(t.capabilities, c)?.label ?? c;
 }
 
-export function capabilityDescription(c: Capability): string {
-  return lookup(CAPABILITY_TEXT, c)?.description ?? "";
+export function capabilityDescription(c: Capability, t: PermissionsText = EN): string {
+  return lookup(t.capabilities, c)?.description ?? "";
 }
 
-export const RISK_LABEL: Record<Risk, string> = {
-  low: "Low risk",
-  medium: "Medium risk",
-  high: "High risk",
-  critical: "Critical",
-};
+/** English labels; prefer `t.permissions.risk` (and `choice`, `mode`) from the catalogue. */
+export const RISK_LABEL: Record<Risk, string> = EN.risk;
 
-export const CHOICE_LABEL: Record<Choice, string> = {
-  allowOnce: "Allow once",
-  allowSession: "Allow for this session",
-  allowAlways: "Always allow",
-  deny: "Deny",
-  denyAlways: "Always deny",
-};
+export const CHOICE_LABEL: Record<Choice, string> = EN.choice;
 
-export const MODE_LABEL: Record<Mode, string> = {
-  allowSession: "Allowed this session",
-  allowAlways: "Always allowed",
-  askAlways: "Always ask",
-  denyAlways: "Always denied",
-};
+export const MODE_LABEL: Record<Mode, string> = EN.mode;
 
-const REASON_LABEL: Record<Reason, string> = {
-  grantAlways: "Allowed (permanent permission)",
-  grantSession: "Allowed (this session)",
-  userOnce: "Allowed once",
-  userSession: "Allowed for the session",
-  userAlways: "Allowed permanently",
-  policyDeny: "Blocked (always denied)",
-  userDenied: "Denied",
-  userDeniedAlways: "Denied permanently",
-  emergencyStop: "Blocked (emergency stop)",
-  timeout: "Not answered in time",
-  tooManyPrompts: "Blocked (too many questions)",
-  invalidRequest: "Blocked (malformed request)",
-  cancelled: "Withdrawn",
-  noPrompter: "Blocked (no window to ask)",
-};
-
-export function reasonLabel(r: Reason): string {
-  return lookup(REASON_LABEL, r) ?? r;
+export function reasonLabel(r: Reason, t: PermissionsText = EN): string {
+  return lookup(t.reason, r) ?? r;
 }
 
 /** Human-readable form of a scope string. Unknown forms are shown as they are. */
-export function describeScope(scope: string): string {
-  if (scope === "*") return "Everywhere";
+export function describeScope(scope: string, t: PermissionsText = EN): string {
+  if (scope === "*") return t.scope.everywhere;
   const colon = scope.indexOf(":");
   if (colon < 0) return scope;
   const kind = scope.slice(0, colon);
   const value = scope.slice(colon + 1);
   switch (kind) {
     case "app":
-      return `App: ${value}`;
+      return t.scope.app(value);
     case "host":
-      return `Server: ${value}`;
+      return t.scope.server(value);
     case "path":
       return value;
     default:

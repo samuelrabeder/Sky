@@ -1,0 +1,238 @@
+/* The Sky Dot (V6-3): a 40 px blue glass sphere in a transparent 56 px window. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+.dock {
+  --dot: 40px;
+  display: grid;
+  place-items: center;
+  width: 100vw;
+  height: 100vh;
+}
+
+.orb {
+  position: relative;
+  display: block;
+  width: var(--dot);
+  height: var(--dot);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.orb > * {
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.orb:focus-visible {
+  outline: 2px solid #136cda;
+  outline-offset: 4px;
+}
+
+.sphere {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  background:
+    radial-gradient(ellipse at 28% 22%, #bbfaff, transparent 45%),
+    linear-gradient(145deg, #53ddff 7%, #128dff 43%, #0749ef 74%, #0b2bbe);
+  box-shadow: 0 2px 8px #0a3cc055;
+}
+.sphere i,
+.sphere::after,
+.halo,
+.halo::after {
+  position: absolute;
+  display: block;
+}
+.swirl,
+.crest,
+.beam {
+  width: 135%;
+  height: 82%;
+  border-radius: 52% 47% 60% 41%;
+  transform-origin: 50% 50%;
+}
+.swirl {
+  left: -48%;
+  top: 1%;
+  background: radial-gradient(ellipse at 78% 89%, #e7ffff 8%, #88e9ff 28%, #4bbaff6e 52%, transparent 73%);
+  transform: rotate(-27deg);
+}
+.crest {
+  left: 10%;
+  top: 39%;
+  background: linear-gradient(170deg, #d9ffff 2%, #49caff 24%, #1166fa 56%, #192cdf 70%);
+  transform: rotate(-33deg);
+  box-shadow: 0 -1px 5px #96efffaa;
+}
+.beam {
+  left: -50%;
+  top: 50%;
+  background: linear-gradient(165deg, #38daff 12%, #1685ff 35%, #143ee1 69%, #a7efff 95%);
+  transform: rotate(21deg);
+  box-shadow: 0 -1px 3px #d8fdffb0;
+}
+.sphere::after {
+  content: "";
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 -0.5px 2px #ddffffab,
+    inset 0 0 0 0.7px #c2faff8a;
+  background: radial-gradient(ellipse 42% 19% at 43% 13%, #ffffffa8, transparent);
+}
+
+.halo,
+.halo::after {
+  content: "";
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+}
+.halo::after {
+  opacity: 0;
+}
+.orb:hover .halo,
+[data-phase="armed"] .halo,
+[data-phase="typing"] .halo {
+  border-color: #168cff74;
+}
+[data-phase="listening"] .halo,
+[data-phase="listening"] .halo::after {
+  border-color: #1998ff;
+  opacity: 0.85;
+}
+[data-phase="thinking"] .halo,
+[data-phase="working"] .halo {
+  border: 2px solid #2898ff32;
+  border-top-color: #057bfc;
+  border-right-color: #62d5ff;
+}
+[data-phase="writing"] .halo {
+  border-color: #1387ff;
+  border-style: dashed;
+}
+[data-phase="paused"] .halo {
+  border-color: #ec9e27;
+}
+[data-phase="error"] .halo {
+  border-color: #e35c59;
+}
+
+.wave {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+}
+.wave i {
+  position: static;
+  width: 6%;
+  margin: 0 2.5%;
+  height: 18%;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px #0051bb77;
+}
+.wave i:nth-child(2),
+.wave i:nth-child(4) {
+  height: 36%;
+}
+.wave i:nth-child(3) {
+  height: 53%;
+}
+[data-phase="speaking"] .wave,
+[data-phase="listening"] .wave {
+  opacity: 1;
+}
+
+@keyframes sky-dot-flow {
+  to {
+    transform: translate3d(-9%, 9%, 0) rotate(-17deg);
+  }
+}
+@keyframes sky-dot-emanate {
+  from {
+    transform: scale(0.97);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+@keyframes sky-dot-revolve {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes sky-dot-voice {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  45% {
+    transform: scaleY(1.1);
+  }
+  72% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes sky-dot-breath {
+  to {
+    transform: scale(1.075);
+  }
+}
+
+/* Motion only for active states; idle, typing, armed, paused and error are still. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-phase="listening"] .halo,
+  [data-phase="listening"] .halo::after {
+    animation: sky-dot-emanate 1.65s ease-out infinite;
+  }
+  [data-phase="listening"] .halo::after {
+    animation-delay: 0.64s;
+  }
+  [data-phase="speaking"] .sphere {
+    animation: sky-dot-breath 0.46s ease-in-out infinite alternate;
+  }
+  [data-phase="thinking"] .halo,
+  [data-phase="working"] .halo {
+    animation: sky-dot-revolve 0.86s linear infinite;
+  }
+  [data-phase="writing"] .halo {
+    animation: sky-dot-revolve 5s linear infinite reverse;
+  }
+  [data-phase="listening"] .crest,
+  [data-phase="working"] .crest {
+    animation: sky-dot-flow 1.1s ease-in-out infinite alternate;
+  }
+  [data-phase="speaking"] .wave i,
+  [data-phase="listening"] .wave i {
+    animation: sky-dot-voice 0.57s ease-in-out infinite;
+  }
+  .wave i:nth-child(2) {
+    animation-delay: -0.21s;
+  }
+  .wave i:nth-child(3) {
+    animation-delay: -0.32s;
+  }
+  .wave i:nth-child(4) {
+    animation-delay: -0.44s;
+  }
+  .wave i:nth-child(5) {
+    animation-delay: -0.13s;
+  }
+}

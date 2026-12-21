@@ -22,6 +22,7 @@ import {
   withoutFinalNewline,
   type HastNode,
 } from "../lib/markdown";
+import { useT } from "../i18n";
 import { mayContainCode, mayContainMath, normalizeMathDelimiters, splitBlocks } from "../lib/markdownSource";
 import { CopyButton } from "./CopyButton";
 import { SaveCodeButton, type SaveStatus } from "./SaveCodeButton";
@@ -122,14 +123,10 @@ const components = {
       </span>
     );
   },
-  img({ alt, src }) {
+  img: function MarkdownImage({ alt, src }: { alt?: string; src?: string }) {
+    const t = useT().chat.code;
     const url = src ?? "";
-    return (
-      <span className={`${muted} break-all`}>
-        [image{alt ? `: ${stripBidi(alt)}` : ""}
-        {url ? ` (${shownUrl(url)})` : ""}, not loaded]
-      </span>
-    );
+    return <span className={`${muted} break-all`}>{t.image(alt ? stripBidi(alt) : null, url ? shownUrl(url) : null)}</span>;
   },
   pre({ node }) {
     const code = asNode(node)?.children?.find((c) => c.type === "element" && c.tagName === "code");
@@ -161,16 +158,19 @@ const components = {
   h5: heading(5, "text-[13px]"),
   h6: heading(6, "text-[13px]"),
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-  table: ({ children }) => (
-    <div
-      tabIndex={0}
-      role="region"
-      aria-label="Table"
-      className="my-2 overflow-x-auto p-px focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-    >
-      <table className="border-collapse text-[12px]">{children}</table>
-    </div>
-  ),
+  table: function MarkdownTable({ children }: { children?: ReactNode }) {
+    const t = useT().chat.code;
+    return (
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={t.table}
+        className="my-2 overflow-x-auto p-px focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+      >
+        <table className="border-collapse text-[12px]">{children}</table>
+      </div>
+    );
+  },
   th: ({ children, ...props }) => (
     <th className={`border border-line px-2 py-1 font-semibold ${alignClass(props)}`}>
       {children}
@@ -179,7 +179,8 @@ const components = {
   td: ({ children, ...props }) => (
     <td className={`border border-line px-2 py-1 ${alignClass(props)}`}>{children}</td>
   ),
-  input({ type, checked }) {
+  input: function MarkdownCheckbox({ type, checked }: { type?: string; checked?: boolean }) {
+    const t = useT().chat.code;
     if (type !== "checkbox") return null;
     return (
       <input
@@ -187,7 +188,7 @@ const components = {
         checked={checked === true}
         disabled
         readOnly
-        aria-label={checked === true ? "Done" : "Not done"}
+        aria-label={checked === true ? t.done : t.notDone}
         className="mr-1.5 align-middle"
       />
     );
@@ -214,7 +215,8 @@ function renderTokens(nodes: readonly HastNode[] | undefined, depth = 0): ReactN
 }
 
 function CodeBlock({ language, code, tokens }: { language: string | null; code: string; tokens?: HastNode[] }) {
-  const name = language ?? "code";
+  const t = useT().chat;
+  const name = language ?? t.code.code;
   const [saved, setSaved] = useState<SaveStatus | null>(null);
   const streaming = useContext(StreamingContext);
   return (
@@ -222,12 +224,12 @@ function CodeBlock({ language, code, tokens }: { language: string | null; code: 
       <div className="flex items-center justify-between bg-sunken px-2 py-0.5">
         <span className={`text-[11px] ${muted}`}>{name}</span>
         <span className="flex items-center gap-0.5">
-          <CopyButton text={code} label={language ? `Copy ${language} code` : "Copy code"} />
+          <CopyButton text={code} label={t.code.copy(language)} what={t.code.copyWhat(language)} />
           <SaveCodeButton code={code} language={language} disabled={streaming} onStatus={setSaved} />
         </span>
       </div>
       <div role="status" aria-live="polite" className="selectable px-2 text-[11px] break-all empty:hidden">
-        {saved?.kind === "saved" && <span className="text-ok">Saved to {saved.path}</span>}
+        {saved?.kind === "saved" && <span className="text-ok">{t.code.savedTo(saved.path)}</span>}
       </div>
       {saved?.kind === "error" && (
         <p role="alert" className="selectable px-2 text-[11px] break-words text-danger">
@@ -237,7 +239,7 @@ function CodeBlock({ language, code, tokens }: { language: string | null; code: 
       <pre
         tabIndex={0}
         role="region"
-        aria-label={`${name} code`}
+        aria-label={t.code.region(language)}
         className="overflow-x-auto px-3 py-2 font-mono text-[12px] leading-snug focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none focus-visible:ring-inset"
       >
         <code className="hljs">{tokens ? renderTokens(tokens) : code}</code>

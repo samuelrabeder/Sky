@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { formatError } from "../lib/errors";
 import { isImeKey } from "../lib/ime";
 import {
@@ -26,6 +27,7 @@ interface Props {
 
 /** Edits name and base URL of a configured provider (`update_provider`). */
 export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: Props) {
+  const t = useT().providers;
   const [form, setForm] = useState<EditForm>(() => editDefaults(provider));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
     first.current?.focus();
   }, []);
 
-  const validation = validateEditForm(provider, presetKind, form);
+  const validation = validateEditForm(provider, presetKind, form, t);
   const host = endpointHost(form.baseUrl);
   const patch = (change: Partial<EditForm>) => {
     setForm((f) => updateEditForm(f, change));
@@ -56,7 +58,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
 
   return (
     <form
-      aria-label={`Edit ${provider.name}`}
+      aria-label={t.editLabel(provider.name)}
       className="flex flex-col gap-3 rounded-lg border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -74,7 +76,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
         }
       }}
     >
-      <Field id={ids.name} label="Name">
+      <Field id={ids.name} label={t.name}>
         <input
           id={ids.name}
           ref={first}
@@ -88,7 +90,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
           className={inputClass}
         />
       </Field>
-      <Field id={ids.url} label="Base URL">
+      <Field id={ids.url} label={t.baseUrl}>
         <input
           id={ids.url}
           type="url"
@@ -106,7 +108,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
         />
         {locked && (
           <span id={ids.lock} className="text-[11px] text-muted">
-            Set by SKY_OLLAMA_URL. Unset that variable to change the address here.
+            {t.lockedByEnv}
           </span>
         )}
       </Field>
@@ -126,7 +128,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
             }}
             className="mt-0.5 size-3.5 shrink-0 accent-accent"
           />
-          <span>{consentText(host, true)}</span>
+          <span>{consentText(host, true, t)}</span>
         </label>
       )}
       {validation.errors.length > 0 && (
@@ -150,7 +152,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
           aria-disabled={pending || undefined}
           className={`${secondaryButton} aria-disabled:opacity-40`}
         >
-          Cancel
+          {t.cancel}
         </button>
         <button
           type="submit"
@@ -158,7 +160,7 @@ export function EditProviderForm({ provider, presetKind, onSubmit, onCancel }: P
           aria-disabled={pending || undefined}
           className={`${primaryButton} aria-disabled:opacity-30`}
         >
-          {pending ? "Saving…" : "Save changes"}
+          {pending ? t.saving : t.saveChanges}
         </button>
       </div>
     </form>

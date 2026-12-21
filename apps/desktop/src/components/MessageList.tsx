@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useT, type Catalog } from "../i18n";
 import { imageDataUrl } from "../lib/attachments";
 import type { Summary } from "../lib/compress";
 import type { Turn, TurnImage } from "../lib/conversation";
@@ -44,6 +45,7 @@ export function MessageList({
   branches,
   onSelectBranch,
 }: Props) {
+  const t = useT().chat.messages;
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const frame = useRef(0);
@@ -89,7 +91,7 @@ export function MessageList({
         onScroll={onScroll}
         className="flex-1 overflow-y-auto px-4 py-4"
         role="log"
-        aria-label="Conversation"
+        aria-label={t.conversation}
         // Streaming rewrites the last message dozens of times a second; announce only when done.
         aria-live={streaming ? "off" : "polite"}
         aria-busy={streaming}
@@ -117,20 +119,20 @@ export function MessageList({
         </div>
       </div>
       <div role="status" aria-live="polite" className="sr-only">
-        {last?.role === "assistant" && <span key={last.id}>{announcement(last)}</span>}
+        {last?.role === "assistant" && <span key={last.id}>{announcement(last, t)}</span>}
       </div>
     </>
   );
 }
 
-function announcement(turn: Turn): string {
+function announcement(turn: Turn, t: Catalog["chat"]["messages"]): string {
   switch (turn.status) {
     case "done":
-      return "Response complete.";
+      return t.responseComplete;
     case "cancelled":
-      return "Response stopped.";
+      return t.responseStopped;
     case "interrupted":
-      return "Response interrupted.";
+      return t.responseInterrupted;
     case "error":
     case "streaming":
       return ""; // errors are announced by their own role="alert"
@@ -156,44 +158,46 @@ interface MessageProps {
 function BranchSwitcher({
   branch,
   busy,
-  noun,
+  kind,
   onSelect,
 }: {
   branch: BranchInfo;
   busy: boolean;
-  noun: string;
+  kind: "message" | "reply";
   onSelect: ((turnId: string) => void) | undefined;
 }) {
+  const t = useT().chat.messages;
+  const reply = kind === "reply";
   const go = (id: string | null) => {
     if (id !== null) onSelect?.(id);
   };
   const button =
     "grid h-5 min-w-5 place-items-center rounded px-1 text-[12px] leading-none text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40";
-  const why = busy ? "Wait for the reply to finish" : null;
+  const why = busy ? t.waitForReply : null;
   return (
-    <span role="group" aria-label={`${noun} versions`} className="inline-flex items-center gap-0.5">
+    <span role="group" aria-label={reply ? t.replyVersions : t.messageVersions} className="inline-flex items-center gap-0.5">
       <button
         type="button"
         className={button}
-        aria-label={`Previous version of this ${noun.toLowerCase()}`}
-        title={why ?? "Previous version"}
+        aria-label={reply ? t.previousReplyVersion : t.previousMessageVersion}
+        title={why ?? t.previousVersion}
         disabled={busy || branch.previousId === null}
         onClick={() => go(branch.previousId)}
       >
         <span aria-hidden="true">‹</span>
       </button>
       <span className="text-[11px] tabular-nums text-muted" aria-live="polite">
-        <span className="sr-only">Version </span>
+        <span className="sr-only">{t.versionPrefix}</span>
         {branch.position}
         <span aria-hidden="true">/</span>
-        <span className="sr-only"> of </span>
+        <span className="sr-only">{t.versionOf}</span>
         {branch.count}
       </span>
       <button
         type="button"
         className={button}
-        aria-label={`Next version of this ${noun.toLowerCase()}`}
-        title={why ?? "Next version"}
+        aria-label={reply ? t.nextReplyVersion : t.nextMessageVersion}
+        title={why ?? t.nextVersion}
         disabled={busy || branch.nextId === null}
         onClick={() => go(branch.nextId)}
       >
@@ -205,24 +209,25 @@ function BranchSwitcher({
 
 /** The collapsible note that older messages were replaced by a summary in requests. */
 function SummaryItem({ text }: { text: string }) {
+  const t = useT().chat.messages;
   return (
     <details className="group self-stretch rounded-lg border border-line px-3 py-1.5 text-[12px]">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
         <span aria-hidden="true" className="transition-transform group-open:rotate-90">
           ›
         </span>
-        Earlier messages were summarised
+        {t.summarised}
       </summary>
       <div
         tabIndex={0}
         role="region"
-        aria-label="Summary of earlier messages"
+        aria-label={t.summaryRegion}
         className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
       >
         {text}
       </div>
       <p className="mt-1 text-[11px] text-muted">
-        The messages above stay here. For the next requests the model gets this summary instead of them.
+        {t.summaryNote}
       </p>
     </details>
   );
@@ -256,16 +261,18 @@ const Message = memo(function Message(props: MessageProps) {
     branch,
     onSelectBranch,
   } = props;
+  const { chat } = useT();
+  const t = chat.messages;
   if (turn.role === "user") {
     return (
-      <article aria-label="Your message" className="animate-in flex flex-col items-end gap-0.5 self-end max-w-[85%]">
+      <article aria-label={t.yourMessage} className="animate-in flex flex-col items-end gap-0.5 self-end max-w-[85%]">
         <div
           className={`selectable whitespace-pre-wrap break-words rounded-[22px] bg-sunken px-4 py-2.5 text-[14px] leading-relaxed text-fg ${
             turn.id === editingId ? "ring-2 ring-accent" : ""
           }`}
         >
           {turn.attachments && (
-            <ul aria-label="Attachments" className="mb-1 flex flex-wrap items-start gap-1.5 empty:hidden">
+            <ul aria-label={chat.composer.attachments} className="mb-1 flex flex-wrap items-start gap-1.5 empty:hidden">
               {turn.attachments.images.map((image, i) => (
                 <li key={i}>
                   <Thumbnail image={image} />
@@ -284,20 +291,20 @@ const Message = memo(function Message(props: MessageProps) {
           )}
           {turn.attachments ? turn.attachments.shown : turn.content}
         </div>
-        {turn.id === editingId && <Meta>Being edited</Meta>}
+        {turn.id === editingId && <Meta>{t.beingEdited}</Meta>}
         {(branch || (isLastUser && editingId === null)) && (
           <div className="flex items-center gap-1">
-            {branch && <BranchSwitcher branch={branch} busy={busy || editingId !== null} noun="Message" onSelect={onSelectBranch} />}
+            {branch && <BranchSwitcher branch={branch} busy={busy || editingId !== null} kind="message" onSelect={onSelectBranch} />}
             {isLastUser && editingId === null && (
               <button
                 type="button"
-                aria-label="Edit last message"
-                title={busy ? "Wait for the reply to finish" : "Edit last message"}
+                aria-label={t.editLast}
+                title={busy ? t.waitForReply : t.editLast}
                 disabled={busy}
                 onClick={onEdit}
                 className={actionButton}
               >
-                Edit
+                {t.edit}
               </button>
             )}
           </div>
@@ -313,29 +320,29 @@ const Message = memo(function Message(props: MessageProps) {
           ...(turn.promptTokens !== undefined && { promptTokens: turn.promptTokens }),
           ...(turn.completionTokens !== undefined && { completionTokens: turn.completionTokens }),
           ...(turn.tokensPerSecond !== undefined && { tokensPerSecond: turn.tokensPerSecond }),
-        })
+        }, chat.usage)
       : null;
   return (
-    <article aria-label="Sky's reply" className="animate-in flex flex-col gap-1">
+    <article aria-label={t.skyReply} className="animate-in flex flex-col gap-1">
       {turn.provider?.remote && (
         <span className="flex items-center gap-1.5">
-          <RemoteBadge label={turn.provider.badge ?? "Network"} title={`Sent to ${turn.provider.name}`} />
+          <RemoteBadge kind={turn.provider.badge ?? "Network"} title={t.sentTo(turn.provider.name)} />
           <Meta>{turn.provider.name}</Meta>
         </span>
       )}
-      {turn.redacted && <Meta>{redactionNotice(turn.redacted.count, turn.redacted.kinds)}</Meta>}
+      {turn.redacted && <Meta>{redactionNotice(turn.redacted.count, turn.redacted.kinds, chat.notices)}</Meta>}
       {turn.reasoning && (
         <details className="group text-[12px]">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">
               ›
             </span>
-            Reasoning
+            {t.reasoning}
           </summary>
           <div
             tabIndex={0}
             role="region"
-            aria-label="Reasoning text"
+            aria-label={t.reasoningText}
             className="selectable mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-control pl-3 text-[12px] leading-relaxed text-muted focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
             {turn.reasoning}
@@ -345,7 +352,7 @@ const Message = memo(function Message(props: MessageProps) {
       <div className="selectable break-words text-[14px] leading-relaxed">
         {waiting ? (
           <span className="text-muted">
-            {summarising ? "Summarising earlier messages…" : "Thinking…"}
+            {summarising ? t.summarising : t.thinking}
           </span>
         ) : (
           <Markdown content={turn.content} streaming={streaming} />
@@ -357,8 +364,8 @@ const Message = memo(function Message(props: MessageProps) {
           />
         )}
       </div>
-      {turn.status === "cancelled" && <Meta>Stopped</Meta>}
-      {turn.status === "interrupted" && <Meta>Interrupted — Sky closed before this reply finished</Meta>}
+      {turn.status === "cancelled" && <Meta>{t.stopped}</Meta>}
+      {turn.status === "interrupted" && <Meta>{t.interrupted}</Meta>}
       {turn.status === "error" && (
         <div role="alert" className="selectable flex flex-col items-start gap-1 text-[12px] text-danger">
           <p>{turn.error}</p>
@@ -368,24 +375,24 @@ const Message = memo(function Message(props: MessageProps) {
               onClick={onNewChat}
               className="rounded-full border border-danger/40 px-3 py-0.5 hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
             >
-              Start a new chat
+              {chat.app.startNewChat}
             </button>
           )}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1">
-        {branch && <BranchSwitcher branch={branch} busy={busy || editingId !== null} noun="Reply" onSelect={onSelectBranch} />}
-        <CopyButton text={turn.content} label="Copy reply" disabled={busy || turn.content === ""} />
+        {branch && <BranchSwitcher branch={branch} busy={busy || editingId !== null} kind="reply" onSelect={onSelectBranch} />}
+        <CopyButton text={turn.content} label={t.copyReply} what={t.copyReplyWhat} disabled={busy || turn.content === ""} />
         {isLast && (
           <button
             type="button"
-            aria-label="Regenerate reply"
-            title={busy ? "Wait for the reply to finish" : "Regenerate reply"}
+            aria-label={t.regenerateReply}
+            title={busy ? t.waitForReply : t.regenerateReply}
             disabled={busy || !canRegenerate}
             onClick={onRegenerate}
             className={actionButton}
           >
-            Regenerate
+            {t.regenerate}
           </button>
         )}
         {usage !== null && <Meta>{usage}</Meta>}

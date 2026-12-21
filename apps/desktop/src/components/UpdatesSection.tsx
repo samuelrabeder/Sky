@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { errorMessage } from "../lib/api";
 import {
   formatCheckTime,
@@ -11,8 +12,12 @@ import {
 } from "../lib/updates";
 import { dangerButton, primaryButton, secondaryButton } from "./AddProviderForm";
 
+/** File name pattern of the backups a rollback leaves behind (shown as code, not translated). */
+const BACKUP_PATTERN = "*.before-restore-*";
+
 /** Version, channel, checking, installing and going back. */
 export function UpdatesSection() {
+  const t = useT().updates;
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,20 +71,20 @@ export function UpdatesSection() {
   };
 
   if (!status) {
-    return <p className="text-[12px] text-muted">{error ?? "Loading…"}</p>;
+    return <p className="text-[12px] text-muted">{error ?? t.loading}</p>;
   }
 
-  const notice = launchNotice(status.launch);
-  const progress = progressText(status.progress);
+  const notice = launchNotice(status.launch, t);
+  const progress = progressText(status.progress, t);
   const working = busy || status.progress.phase !== "idle";
-  const channelHint = UPDATE_CHANNELS.find((c) => c.value === status.channel)?.hint;
+  const channelHint = UPDATE_CHANNELS.includes(status.channel) ? t.channels[status.channel].hint : undefined;
 
   return (
     <div className="flex flex-col gap-3 text-[12px]">
       <div>
         <div className="font-semibold">Sky {status.currentVersion}</div>
         <div className="text-muted">
-          {status.runningChannel} channel build · installed as {status.source}
+          {t.build(status.runningChannel, status.source)}
         </div>
       </div>
 
@@ -96,7 +101,7 @@ export function UpdatesSection() {
 
       <div className="flex flex-col gap-1">
         <label htmlFor="update-channel" className="font-semibold">
-          Release channel
+          {t.channel}
         </label>
         <select
           id="update-channel"
@@ -108,8 +113,8 @@ export function UpdatesSection() {
           className="w-40 rounded-lg border border-line bg-surface px-2 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50"
         >
           {UPDATE_CHANNELS.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
+            <option key={c} value={c}>
+              {t.channels[c].label}
             </option>
           ))}
         </select>
@@ -129,26 +134,21 @@ export function UpdatesSection() {
               onChange={(e) => void run(() => updatesApi.setPrefs(status.channel, e.target.checked))}
             />
             <span>
-              Check for updates once a day
-              <span className="block text-muted">
-                Off by default. A check downloads one small file from the update server and sends no
-                identifier. Sky never installs anything without you.
-              </span>
+              {t.autoCheck}
+              <span className="block text-muted">{t.autoCheckHint}</span>
             </span>
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={secondaryButton} disabled={working} onClick={() => void run(updatesApi.check)}>
-              Check now
+              {t.checkNow}
             </button>
-            <span className="text-muted">
-              Last checked: {formatCheckTime(status.lastCheckAt)}
-            </span>
+            <span className="text-muted">{t.lastChecked(formatCheckTime(status.lastCheckAt, t))}</span>
           </div>
 
           {status.available ? (
             <div className="flex flex-col gap-2 rounded-lg border border-line p-2.5">
-              <div className="font-semibold">Sky {status.available.version} is available</div>
+              <div className="font-semibold">{t.available(status.available.version)}</div>
               {status.available.notes && (
                 <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-sans text-muted">
                   {status.available.notes}
@@ -164,15 +164,13 @@ export function UpdatesSection() {
                     if (version) void run(async () => (await updatesApi.install(version), null));
                   }}
                 >
-                  Install and restart
+                  {t.install}
                 </button>
               </div>
-              <span className="text-muted">
-                Your settings are backed up first, so you can go back.
-              </span>
+              <span className="text-muted">{t.backupHint}</span>
             </div>
           ) : (
-            status.lastCheckAt !== null && <p>Sky is up to date on the {status.channel} channel.</p>
+            status.lastCheckAt !== null && <p>{t.upToDate(status.channel)}</p>
           )}
         </>
       )}
@@ -190,10 +188,9 @@ export function UpdatesSection() {
 
       {status.rollbackTarget && !status.unavailableReason && (
         <div className="flex flex-col gap-2 border-t border-line pt-3">
-          <div className="font-semibold">Go back to {status.rollbackTarget}</div>
+          <div className="font-semibold">{t.rollbackTitle(status.rollbackTarget)}</div>
           <p className="text-muted">
-            Installs {status.rollbackTarget} again and restores the settings saved before the last update. Changes
-            made since then are kept as <code>*.before-restore-*</code> files, not deleted.
+            {t.rollbackBody(status.rollbackTarget, <code key="file">{BACKUP_PATTERN}</code>)}
           </p>
           {confirmRollback ? (
             <div className="flex gap-2">
@@ -203,16 +200,16 @@ export function UpdatesSection() {
                 disabled={working}
                 onClick={() => void run(async () => (await updatesApi.rollback(), null))}
               >
-                Go back and restart
+                {t.rollbackConfirm}
               </button>
               <button type="button" className={secondaryButton} onClick={() => setConfirmRollback(false)}>
-                Cancel
+                {t.cancel}
               </button>
             </div>
           ) : (
             <div>
               <button type="button" className={secondaryButton} disabled={working} onClick={() => setConfirmRollback(true)}>
-                Go back to {status.rollbackTarget}…
+                {t.rollbackButton(status.rollbackTarget)}
               </button>
             </div>
           )}
@@ -221,12 +218,12 @@ export function UpdatesSection() {
 
       {status.history.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-muted">History</summary>
+          <summary className="cursor-pointer text-muted">{t.history}</summary>
           <ul className="mt-1 flex flex-col gap-0.5">
             {[...status.history].reverse().map((h) => (
               <li key={`${h.at}-${h.kind}-${h.to}`}>
-                {h.kind === "updated" ? "Updated" : h.kind === "rolledBack" ? "Went back" : "Not installed"}{" "}
-                {h.from} → {h.to} · {new Date(h.at * 1000).toLocaleDateString()}
+                {t.historyKind[h.kind === "updated" || h.kind === "rolledBack" ? h.kind : "notApplied"]}{" "}
+                {h.from} → {h.to} · {t.formatDate(new Date(h.at * 1000))}
               </li>
             ))}
           </ul>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useT, type Catalog } from "../i18n";
 import { errorMessage } from "../lib/api";
 import { trapFocusIndex } from "../lib/focus";
 import {
@@ -73,6 +74,7 @@ const smallButton =
  */
 export function HistoryPanel(props: Props) {
   const { conversations, listError, storeError, onClose, onNewChat, onRetry, docked = false } = props;
+  const t = useT().history;
   const panel = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const newChatButton = useRef<HTMLButtonElement>(null);
@@ -164,13 +166,13 @@ export function HistoryPanel(props: Props) {
     <>
         <div className={`flex items-center gap-2 px-3 ${docked ? "h-14 shrink-0" : "pt-2.5 pb-1.5"}`}>
           <h2 id={titleId} className="flex-1 text-[13px] font-semibold tracking-tight">
-            {docked ? <span className="text-[17px] tracking-[-0.03em]">Sky</span> : "Chats"}
-            {docked && <span className="sr-only"> chats</span>}
+            {docked ? <span className="text-[17px] tracking-[-0.03em]">Sky</span> : t.chats}
+            {docked && <span className="sr-only">{t.railHeadingSuffix}</span>}
           </h2>
           <button
             type="button"
-            aria-label={docked ? "Hide chats" : "Close chats"}
-            title={docked ? "Hide chats" : "Close (Esc)"}
+            aria-label={docked ? t.hideChats : t.closeChats}
+            title={docked ? t.hideChats : t.closeEsc}
             onClick={onClose}
             className="grid size-8 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
@@ -185,15 +187,15 @@ export function HistoryPanel(props: Props) {
             onClick={() => onNewChat(false)}
           >
             <Plus width={12} height={12} />
-            New chat
+            {t.newChat}
           </button>
           <button
             type="button"
             className={smallButton}
-            title="Not saved: discarded when you leave it"
+            title={t.temporaryHint}
             onClick={() => onNewChat(true)}
           >
-            New temporary chat
+            {t.newTemporaryChat}
           </button>
         </div>
         <div className="px-3 pb-2">
@@ -203,8 +205,8 @@ export function HistoryPanel(props: Props) {
             value={input}
             maxLength={SEARCH_MAX_CHARS}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Search chats"
-            aria-label="Search chats"
+            placeholder={t.search}
+            aria-label={t.search}
             disabled={storeError !== null}
             className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50"
           />
@@ -212,12 +214,10 @@ export function HistoryPanel(props: Props) {
         {(storeError || listError) && (
           <div role="alert" className="selectable mx-3 mb-2 flex flex-col items-start gap-1 text-[11px] text-warn">
             <p className="break-words">
-              {storeError
-                ? `Chats are not being saved: ${storeError} New chats are kept in memory only until Sky closes.`
-                : `Saved chats could not be listed: ${listError ?? ""}`}
+              {storeError ? t.notSaving(storeError) : t.listFailed(listError ?? "")}
             </p>
             <button type="button" className={smallButton} onClick={onRetry}>
-              Try again
+              {t.tryAgain}
             </button>
           </div>
         )}
@@ -233,7 +233,7 @@ export function HistoryPanel(props: Props) {
         )}
         {/* Announces how many chats a search found (the list itself is not a live region). */}
         <p role="status" aria-live="polite" className="sr-only">
-          {searching && shownResults ? resultCountText(shownResults) : ""}
+          {searching && shownResults ? resultCountText(shownResults, t) : ""}
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
           {searching ? (
@@ -245,7 +245,7 @@ export function HistoryPanel(props: Props) {
           ) : (
             <>
               {props.memoryChats.length > 0 && (
-                <Section title="Not saved">
+                <Section title={t.notSaved}>
                   {props.memoryChats.map((chat) => (
                     <MemoryRow
                       key={chat.key}
@@ -261,25 +261,25 @@ export function HistoryPanel(props: Props) {
               )}
               {groups === null && storeError === null && listError === null && (
                 <p role="status" className="px-2 py-1 text-[12px] text-muted">
-                  Loading chats…
+                  {t.loading}
                 </p>
               )}
               {groups && groups.pinned.length > 0 && (
-                <Section title="Pinned">
+                <Section title={t.pinned}>
                   {groups.pinned.map((c) => (
                     <Row key={c.id} conversation={c} row={row} setRow={setRow} act={act} focusSearch={focusSearch} {...props} />
                   ))}
                 </Section>
               )}
               {groups && groups.recent.length > 0 && (
-                <Section title={groups.pinned.length > 0 ? "Recent" : "Saved chats"}>
+                <Section title={groups.pinned.length > 0 ? t.recent : t.saved}>
                   {groups.recent.map((c) => (
                     <Row key={c.id} conversation={c} row={row} setRow={setRow} act={act} focusSearch={focusSearch} {...props} />
                   ))}
                 </Section>
               )}
               {groups && groups.pinned.length + groups.recent.length === 0 && (
-                <p className="px-2 py-1 text-[12px] text-muted">No saved chats yet.</p>
+                <p className="px-2 py-1 text-[12px] text-muted">{t.empty}</p>
               )}
             </>
           )}
@@ -291,7 +291,7 @@ export function HistoryPanel(props: Props) {
             onConfirm={async () => {
               setNotice(null);
               try {
-                setNotice(deleteAllNotice(await props.onDeleteAll()));
+                setNotice(deleteAllNotice(await props.onDeleteAll(), t));
                 setRow(null);
                 focusSearch();
               } catch (err) {
@@ -339,6 +339,7 @@ export function HistoryPanel(props: Props) {
 
 /** "Delete all chats…" with an inline confirmation at the foot of the panel. */
 function DeleteAll({ count, running, onConfirm }: { count: number; running: boolean; onConfirm: () => Promise<void> }) {
+  const t = useT().history;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const textId = useId();
@@ -349,10 +350,10 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
           type="button"
           className={`${smallButton} text-danger`}
           disabled={running}
-          title={running ? "Stop the running replies first" : undefined}
+          title={running ? t.stopRunningFirst : undefined}
           onClick={() => setConfirming(true)}
         >
-          Delete all chats…
+          {t.deleteAllChats}
         </button>
       </div>
     );
@@ -360,8 +361,7 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
   return (
     <div role="group" aria-labelledby={textId} className="flex flex-col gap-1.5 border-t border-line px-3 py-2">
       <p id={textId} className="text-[11px] text-muted">
-        Delete all {count === 1 ? "1 saved chat" : `${count} saved chats`}? This cannot be undone. Sky also cleans its own
-        backup copies of the database, so restoring an earlier version after an update does not bring them back.
+        {t.deleteAllQuestion(count)}
       </p>
       <div className="flex gap-1.5">
         <button
@@ -378,10 +378,10 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
             });
           }}
         >
-          {busy ? "Deleting…" : "Delete all"}
+          {busy ? t.deleting : t.deleteAll}
         </button>
         <button type="button" className={smallButton} disabled={busy} onClick={() => setConfirming(false)}>
-          Cancel
+          {t.cancel}
         </button>
       </div>
     </div>
@@ -389,10 +389,10 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
 }
 
 /** "3 chats found" for the live region of a search. */
-export function resultCountText(results: { hits: readonly unknown[] } | { error: string }): string {
-  if ("error" in results) return "Search failed.";
+export function resultCountText(results: { hits: readonly unknown[] } | { error: string }, t: Catalog["history"]): string {
+  if ("error" in results) return t.searchFailed;
   const n = results.hits.length;
-  return n === 0 ? "No matching chats." : n === 1 ? "1 result." : `${n} results.`;
+  return n === 0 ? t.noMatches : t.results(n);
 }
 
 /** A chat that exists in memory only: open it, or discard it (with a confirmation) when idle. */
@@ -411,11 +411,12 @@ function MemoryRow({
   onOpen: (key: string) => void;
   onDiscard: (key: string) => void;
 }) {
+  const t = useT().history;
   const rowId = `memory:${chat.key}`;
   const confirming = row?.id === rowId && row.mode === "delete";
   const discardButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
-  const title = displayTitle(chat.title);
+  const title = displayTitle(chat.title, t);
   useEffect(() => {
     if (confirming) confirmButton.current?.focus();
   }, [confirming]);
@@ -425,7 +426,7 @@ function MemoryRow({
         <button type="button" className={rowButton} onClick={() => onOpen(chat.key)}>
           <RowTitle title={chat.title} streaming={chat.streaming} />
           <span className="ml-1 text-[10px] text-muted">
-            {chat.temporary ? "Temporary" : "Not saved"}
+            {chat.temporary ? t.temporary : t.notSaved}
           </span>
         </button>
         {!chat.streaming && (
@@ -433,18 +434,18 @@ function MemoryRow({
             ref={discardButton}
             type="button"
             className={`${actionButton} shrink-0`}
-            aria-label={`Discard ${title}`}
+            aria-label={t.discardNamed(title)}
             aria-expanded={confirming}
             onClick={() => setRow(confirming ? null : { id: rowId, mode: "delete" })}
           >
-            Discard
+            {t.discard}
           </button>
         )}
       </div>
       {confirming && !chat.streaming && (
         <div
           role="group"
-          aria-label="Confirm discard"
+          aria-label={t.confirmDiscard}
           className="flex flex-col gap-1 px-2 pb-1.5 text-[11px]"
           onKeyDown={(e) => {
             // eslint-disable-next-line @typescript-eslint/no-deprecated -- keyCode 229: IME composition in WebKit
@@ -455,7 +456,7 @@ function MemoryRow({
             discardButton.current?.focus();
           }}
         >
-          <p className="break-words">Discard “{title}”? It was never saved and cannot be brought back.</p>
+          <p className="break-words">{t.discardQuestion(title)}</p>
           <div className="flex gap-1">
             <button
               ref={confirmButton}
@@ -467,7 +468,7 @@ function MemoryRow({
                 focusSearch();
               }}
             >
-              Discard
+              {t.discard}
             </button>
             <button
               type="button"
@@ -477,7 +478,7 @@ function MemoryRow({
                 discardButton.current?.focus();
               }}
             >
-              Cancel
+              {t.cancel}
             </button>
           </div>
         </div>
@@ -499,13 +500,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function RowTitle({ title, streaming }: { title: string; streaming: boolean }) {
+  const t = useT().history;
   return (
     <>
       {streaming && (
         <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 rounded-full bg-accent align-middle motion-safe:animate-pulse" />
       )}
-      {displayTitle(title)}
-      {streaming && <span className="sr-only"> (replying)</span>}
+      {displayTitle(title, t)}
+      {streaming && <span className="sr-only">{t.replying}</span>}
     </>
   );
 }
@@ -519,10 +521,11 @@ export function SearchResults({
   currentConversationId: string | null;
   onOpen: (id: string) => void;
 }) {
+  const t = useT().history;
   if (results === null) {
     return (
       <p role="status" className="px-2 py-1 text-[12px] text-muted">
-        Searching…
+        {t.searching}
       </p>
     );
   }
@@ -536,12 +539,12 @@ export function SearchResults({
   if (results.hits.length === 0) {
     return (
       <p role="status" className="px-2 py-1 text-[12px] text-muted">
-        No matching chats.
+        {t.noMatches}
       </p>
     );
   }
   return (
-    <ul aria-label="Search results" className="flex flex-col">
+    <ul aria-label={t.searchResults} className="flex flex-col">
       {results.hits.map((hit, i) => (
         <li key={`${hit.conversationId}-${hit.messageId ?? "title"}-${i}`}>
           <button
@@ -550,7 +553,7 @@ export function SearchResults({
             onClick={() => onOpen(hit.conversationId)}
             className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
-            <span className="w-full truncate text-[12px] font-medium">{displayTitle(hit.title)}</span>
+            <span className="w-full truncate text-[12px] font-medium">{displayTitle(hit.title, t)}</span>
             {hit.snippet !== "" && (
               <span className="line-clamp-2 text-[11px] text-muted">
                 {/* Text nodes only: the snippet is never parsed as HTML. */}
@@ -582,9 +585,10 @@ interface RowProps extends Props {
 }
 
 function Row({ conversation: c, row, setRow, act, focusSearch, currentConversationId, streaming, onOpen, onRename, onPin, onDelete, onExport }: RowProps) {
+  const t = useT().history;
   const mode = row?.id === c.id ? row.mode : null;
   const running = streaming.has(c.id);
-  const title = displayTitle(c.title);
+  const title = displayTitle(c.title, t);
   const moreButton = useRef<HTMLButtonElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -620,7 +624,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
         <button
           ref={moreButton}
           type="button"
-          aria-label={`Actions for ${title}`}
+          aria-label={t.actionsFor(title)}
           aria-expanded={mode !== null}
           onClick={() => {
             setRow(mode === null ? { id: c.id, mode: "actions" } : null);
@@ -631,12 +635,12 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
         </button>
       </div>
       {mode === "actions" && (
-        <div role="group" aria-label={`Actions for ${title}`} className="flex flex-wrap gap-0.5 px-1.5 pb-1">
+        <div role="group" aria-label={t.actionsFor(title)} className="flex flex-wrap gap-0.5 px-1.5 pb-1">
           <button type="button" className={actionButton} onClick={() => {
             setDraft(c.title);
             setRow({ id: c.id, mode: "rename" });
           }}>
-            Rename
+            {t.rename}
           </button>
           <button
             type="button"
@@ -646,36 +650,36 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
               return null;
             })}
           >
-            {c.pinned ? "Unpin" : "Pin"}
+            {c.pinned ? t.unpin : t.pin}
           </button>
           <button
             type="button"
             className={actionButton}
             onClick={() => void act(async () => {
               const path = await onExport(c.id, "markdown");
-              return path ? `Exported to ${path}` : null;
+              return path ? t.exportedTo(path) : null;
             })}
           >
-            Export Markdown
+            {t.exportMarkdown}
           </button>
           <button
             type="button"
             className={actionButton}
             onClick={() => void act(async () => {
               const path = await onExport(c.id, "json");
-              return path ? `Exported to ${path}` : null;
+              return path ? t.exportedTo(path) : null;
             })}
           >
-            Export JSON
+            {t.exportJson}
           </button>
           <button
             type="button"
             className={`${actionButton} text-danger`}
             disabled={running}
-            title={running ? "Stop the reply first" : undefined}
+            title={running ? t.stopReplyFirst : undefined}
             onClick={() => setRow({ id: c.id, mode: "delete" })}
           >
-            Delete
+            {t.delete}
           </button>
         </div>
       )}
@@ -704,7 +708,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
             ref={renameInput}
             value={draft}
             maxLength={TITLE_LIMIT}
-            aria-label="Chat title"
+            aria-label={t.chatTitle}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               // eslint-disable-next-line @typescript-eslint/no-deprecated -- keyCode 229: IME composition in WebKit
@@ -716,16 +720,16 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
             className="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           />
           <button type="submit" className={smallButton}>
-            Save
+            {t.save}
           </button>
           <button type="button" className={smallButton} onClick={back}>
-            Cancel
+            {t.cancel}
           </button>
         </form>
       )}
       {mode === "delete" && (
-        <div role="group" aria-label="Confirm delete" className="flex flex-col gap-1 px-2 pb-1.5 text-[11px]">
-          <p className="break-words">Delete “{title}”? This cannot be undone.</p>
+        <div role="group" aria-label={t.confirmDelete} className="flex flex-col gap-1 px-2 pb-1.5 text-[11px]">
+          <p className="break-words">{t.deleteQuestion(title)}</p>
           <div className="flex gap-1">
             <button
               ref={confirmButton}
@@ -733,7 +737,7 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
               className={`${smallButton} border-danger/40 text-danger`}
               onClick={() => void act(async () => {
                 await onDelete(c.id);
-                return "Chat deleted.";
+                return t.deleted;
               }).then((ok) => {
                 if (ok) {
                   setRow(null);
@@ -741,10 +745,10 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
                 }
               })}
             >
-              Delete
+              {t.delete}
             </button>
             <button type="button" className={smallButton} onClick={back}>
-              Cancel
+              {t.cancel}
             </button>
           </div>
         </div>

@@ -37,6 +37,8 @@ export default defineConfig({
     // The Content-Security-Policy has no `data:` in font-src: small fonts (KaTeX) must stay files.
     assetsInlineLimit: 0,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // Two pages: the chat window and the Sky Dot window (V6-3), which loads only its own small bundle.
+    rolldownOptions: { input: { main: "index.html", dot: "dot.html" } },
   },
   test: {
     environment: "node",

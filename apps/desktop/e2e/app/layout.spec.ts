@@ -117,6 +117,7 @@ test('theme "light" wins over a dark OS, and "dark" over a light OS', async ({ p
   await openReady(page, {
     settings: {
       theme: "light",
+      language: "system",
       hotkey: "CommandOrControl+Shift+Space",
       autostart: false,
       alwaysOnTop: false,

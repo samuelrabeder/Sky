@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { contextMeter, type MeterLevel } from "../lib/usage";
 
 const TEXT: Record<MeterLevel, string> = {
@@ -16,6 +17,7 @@ const BAR: Record<MeterLevel, string> = {
  * An estimate, never exact: the label starts with "≈".
  */
 export function ContextMeter({ estimate, contextWindow }: { estimate: number; contextWindow: number | null }) {
+  const t = useT().chat.meter;
   const meter = contextMeter(estimate, contextWindow);
   const percent = meter.ratio === null ? null : Math.round(meter.ratio * 100);
   return (
@@ -23,16 +25,16 @@ export function ContextMeter({ estimate, contextWindow }: { estimate: number; co
       <span
         {...(percent !== null && {
           role: "meter",
-          "aria-label": "Context window use",
+          "aria-label": t.label,
           "aria-valuemin": 0,
           "aria-valuemax": 100,
           "aria-valuenow": percent,
-          "aria-valuetext": `Context ${meter.label} tokens, about ${percent} percent of the window (estimate)`,
+          "aria-valuetext": t.valueText(meter.label, percent),
         })}
         className="inline-flex min-w-0 items-center gap-2"
       >
-        <span className={`truncate tabular-nums ${TEXT[meter.level]}`} title="Estimated tokens of the next request / context window of the model">
-          Context {meter.label}
+        <span className={`truncate tabular-nums ${TEXT[meter.level]}`} title={t.title}>
+          {t.shown(meter.label)}
         </span>
         {percent !== null && (
           <span aria-hidden="true" className="h-1 w-16 min-w-4 shrink overflow-hidden rounded-full bg-sunken">
@@ -42,7 +44,7 @@ export function ContextMeter({ estimate, contextWindow }: { estimate: number; co
       </span>
       {/* Always present, so a change to "Filling up" or "Almost full" is announced. */}
       <span role="status" aria-live="polite" className={TEXT[meter.level]}>
-        {meter.level === "danger" ? "Almost full" : meter.level === "warn" ? "Filling up" : ""}
+        {meter.level === "danger" ? t.almostFull : meter.level === "warn" ? t.fillingUp : ""}
       </span>
     </div>
   );

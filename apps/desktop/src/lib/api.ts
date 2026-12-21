@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { DotState } from "./dot";
 import { formatError } from "./errors";
 import type {
   AuditEntry,
@@ -51,6 +52,8 @@ export const api = {
   providerStatus: (providerId: string) => invoke<ProviderStatus>("provider_status", { providerId }),
   listModels: (providerId: string) => invoke<ModelInfo[]>("list_models", { providerId }),
   cancelChat: (requestId: string) => invoke<boolean>("cancel_chat", { requestId }),
+  /** Tells the Sky Dot what the chat is doing (V6-3). */
+  dotSetState: (state: DotState) => invoke<null>("dot_set_state", { state }),
   getSettings: () => invoke<AppSettings>("get_settings"),
   /** Returns the stored result. Rejects with `invalidSetting` / `settingFailed`; the old value stays. */
   updateSettings: (patch: SettingsPatch) => invoke<AppSettings>("update_settings", { patch }),

@@ -1,10 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useLang, useT } from "../i18n";
 import type { usePull } from "../hooks/usePull";
 import { api, errorMessage } from "../lib/api";
 import { neighborAfterRemoval } from "../lib/focus";
 import { formatBytes, formatTimestamp } from "../lib/format";
 import { isImeKey } from "../lib/ime";
-import { describeOtherPull, pullAnnouncement, pullPercent, pullTotals, validateModelName } from "../lib/pull";
+import {
+  describeOtherPull,
+  pullAnnouncement,
+  pullPercent,
+  pullStatus,
+  pullTotals,
+  validateModelName,
+} from "../lib/pull";
 import type { ModelDetails, ModelInfo, ProviderEntry } from "../lib/types";
 import { dangerButton, Field, inputClass, primaryButton, secondaryButton } from "./AddProviderForm";
 import { CapabilityBadges } from "./Badges";
@@ -30,6 +38,7 @@ type DetailsState =
 
 /** Installed models of providers that can manage them (Ollama): details, pull and delete. */
 export function ModelsSection({ providers, currentProviderId, pull, onChanged }: Props) {
+  const t = useT().models;
   const managers = providers.filter((p) => p.canManageModels);
   const [chosen, setChosen] = useState<string>(currentProviderId);
   const active = managers.find((p) => p.id === chosen) ?? managers.find((p) => p.id === currentProviderId) ?? managers[0];
@@ -59,10 +68,7 @@ export function ModelsSection({ providers, currentProviderId, pull, onChanged }:
 
   if (!active) {
     return (
-      <p className="text-[12px] text-muted">
-        None of your providers can manage models. Ollama can: add it in the Providers section to pull and delete models
-        here.
-      </p>
+      <p className="text-[12px] text-muted">{t.noManager}</p>
     );
   }
 
@@ -71,7 +77,7 @@ export function ModelsSection({ providers, currentProviderId, pull, onChanged }:
   return (
     <div className="flex flex-col gap-4">
       {managers.length > 1 && (
-        <Field id={providerField} label="Provider">
+        <Field id={providerField} label={t.provider}>
           <select
             id={providerField}
             value={active.id}
@@ -91,7 +97,7 @@ export function ModelsSection({ providers, currentProviderId, pull, onChanged }:
         key={active.id}
         provider={active}
         listing={current}
-        onReload={() => setReloadTick((t) => t + 1)}
+        onReload={() => setReloadTick((n) => n + 1)}
         onChanged={onChanged}
       />
     </div>
@@ -107,6 +113,8 @@ function PullPanel({
   providers: ProviderEntry[];
   pull: ReturnType<typeof usePull>;
 }) {
+  const t = useT().models;
+  const lang = useLang();
   const [name, setName] = useState("");
   const nameId = useId();
   const hintId = useId();
@@ -114,7 +122,7 @@ function PullPanel({
   const running = state?.phase === "running";
   const here = state !== null && state.providerId === provider.id;
   const otherName = state && !here ? (providers.find((p) => p.id === state.providerId)?.name ?? state.providerId) : "";
-  const problem = validateModelName(name);
+  const problem = validateModelName(name, t.pull);
   const showProblem = name.trim() !== "" && problem !== null;
   const input = useRef<HTMLInputElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -157,8 +165,8 @@ function PullPanel({
   const totals = state && here ? pullTotals(state.progress) : null;
 
   return (
-    <section aria-label="Get a model" className="flex flex-col gap-2">
-      <h2 className="text-[12px] font-semibold">Get a model</h2>
+    <section aria-label={t.getModel} className="flex flex-col gap-2">
+      <h2 className="text-[12px] font-semibold">{t.getModel}</h2>
       <form
         className="flex flex-col gap-2"
         onSubmit={(e) => {
@@ -166,7 +174,7 @@ function PullPanel({
           submit();
         }}
       >
-        <Field id={nameId} label="Model name">
+        <Field id={nameId} label={t.modelName}>
           <input
             id={nameId}
             ref={input}
@@ -174,7 +182,7 @@ function PullPanel({
             value={name}
             spellCheck={false}
             autoComplete="off"
-            placeholder="name or name:tag"
+            placeholder={t.modelNamePlaceholder}
             readOnly={running}
             aria-disabled={running || undefined}
             aria-describedby={hintId}
@@ -190,12 +198,12 @@ function PullPanel({
           />
         </Field>
         <p id={hintId} className="text-[11px] text-muted">
-          Downloads the model with {provider.name}, which fetches it from its own model library over the network.
+          {t.pullHint(provider.name)}
           {showProblem && <span className="block text-danger">{problem}</span>}
         </p>
         <div>
           <button type="submit" disabled={running || name.trim() === "" || problem !== null} className={primaryButton}>
-            Download
+            {t.download}
           </button>
         </div>
       </form>
@@ -203,12 +211,12 @@ function PullPanel({
       {state && !here && (
         <div className="flex flex-col gap-1.5 rounded-lg border border-line p-2">
           <p role="status" className="selectable text-[12px] break-words">
-            {describeOtherPull(state.phase, state.model, otherName)}
+            {describeOtherPull(state.phase, state.model, otherName, t.pull)}
           </p>
           {!running && (
             <div>
               <button type="button" onClick={pull.dismiss} className={secondaryButton}>
-                Dismiss
+                {t.dismiss}
               </button>
             </div>
           )}
@@ -221,11 +229,11 @@ function PullPanel({
             <>
               <div
                 role="progressbar"
-                aria-label={`Downloading ${state.model}`}
+                aria-label={t.downloadingLabel(state.model)}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={percent ?? undefined}
-                aria-valuetext={percent === null ? state.progress.status : `${percent} percent`}
+                aria-valuetext={percent === null ? pullStatus(state.progress, t.pull) : t.percent(percent)}
                 className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
               >
                 <div
@@ -234,24 +242,24 @@ function PullPanel({
                 />
               </div>
               <p className="selectable text-[11px] break-words text-muted">
-                {state.progress.status}
+                {pullStatus(state.progress, t.pull)}
                 {percent !== null && ` · ${percent}%`}
-                {totals && ` · ${formatBytes(totals.completed) ?? ""} / ${formatBytes(totals.total) ?? ""}`}
+                {totals && ` · ${formatBytes(totals.completed, lang) ?? ""} / ${formatBytes(totals.total, lang) ?? ""}`}
               </p>
               <div>
                 <button ref={cancelButton} type="button" onClick={pull.cancel} className={secondaryButton}>
-                  Cancel download
+                  {t.cancelDownload}
                 </button>
               </div>
             </>
           )}
           {state.phase === "completed" && (
-            <p className="text-[12px] text-ok">Downloaded {state.model}.</p>
+            <p className="text-[12px] text-ok">{t.downloaded(state.model)}</p>
           )}
-          {state.phase === "cancelled" && <p className="text-[12px]">Download cancelled.</p>}
+          {state.phase === "cancelled" && <p className="text-[12px]">{t.cancelled}</p>}
           {state.phase === "failed" && (
             <p role="alert" className="selectable text-[12px] break-words text-danger">
-              {state.error ?? "The download failed."}
+              {state.error ?? t.failed}
             </p>
           )}
           {!running && (
@@ -265,19 +273,19 @@ function PullPanel({
                 }}
                 className={secondaryButton}
               >
-                Dismiss
+                {t.dismiss}
               </button>
             </div>
           )}
           {/* Announced politely; changes only when the status changes or progress passes a 10 % step. */}
           <div role="status" aria-live="polite" className="sr-only">
             {running
-              ? pullAnnouncement(state.progress)
+              ? pullAnnouncement(state.progress, t.pull)
               : state.phase === "completed"
-                ? `Downloaded ${state.model}`
+                ? t.announceDownloaded(state.model)
                 : state.phase === "cancelled"
-                  ? "Download cancelled"
-                  : `Download failed. ${state.error ?? ""}`}
+                  ? t.announceCancelled
+                  : t.announceFailed(state.error)}
           </div>
         </div>
       )}
@@ -292,6 +300,8 @@ function InstalledModels(props: {
   onChanged: () => Promise<void>;
 }) {
   const { provider, listing } = props;
+  const t = useT().models;
+  const lang = useLang();
   const [details, setDetails] = useState<DetailsState | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -350,7 +360,7 @@ function InstalledModels(props: {
         };
         setConfirming(null);
         setDetails((cur) => (cur?.modelId === modelId ? null : cur));
-        setNotice(`Deleted ${modelId}.`);
+        setNotice(t.deleted(modelId));
         props.onReload();
         await props.onChanged();
       })
@@ -359,28 +369,28 @@ function InstalledModels(props: {
   };
 
   return (
-    <section aria-label="Installed models" className="flex flex-col gap-2">
+    <section aria-label={t.installed} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[12px] font-semibold">Installed models</h2>
+        <h2 className="flex-1 text-[12px] font-semibold">{t.installed}</h2>
         <button ref={refreshButton} type="button" onClick={props.onReload} className={secondaryButton}>
-          Refresh list
+          {t.refresh}
         </button>
       </div>
       {listing === null && (
         <p role="status" className="text-[12px] text-muted">
-          Loading models…
+          {t.loading}
         </p>
       )}
       {listing?.error && (
         <p role="alert" className="selectable text-[12px] break-words text-danger">
-          Could not list the models of {provider.name}: {listing.error}
+          {t.listFailed(provider.name, listing.error)}
         </p>
       )}
       {listing?.models?.length === 0 && (
-        <p className="text-[12px] text-muted">No models installed yet.</p>
+        <p className="text-[12px] text-muted">{t.noneInstalled}</p>
       )}
       {listing?.models && listing.models.length > 0 && (
-        <ul aria-label={`Models of ${provider.name}`} className="flex flex-col gap-2">
+        <ul aria-label={t.modelsOf(provider.name)} className="flex flex-col gap-2">
           {listing.models.map((m) => {
             const open = details?.modelId === m.id;
             const traits = [m.parameterSize, m.quantization].filter(Boolean).join(" · ");
@@ -403,7 +413,7 @@ function InstalledModels(props: {
                   </span>
                   {m.sizeBytes !== null && (
                     <span className="shrink-0 text-[11px] text-muted">
-                      {formatBytes(m.sizeBytes)}
+                      {formatBytes(m.sizeBytes, lang)}
                     </span>
                   )}
                 </div>
@@ -412,11 +422,13 @@ function InstalledModels(props: {
                 {open && <DetailsView state={details} />}
                 {open && details.status === "ready" && <ModelPlanView providerId={provider.id} modelId={m.id} />}
                 {confirming === m.id ? (
-                  <div role="alertdialog" aria-label={`Delete ${m.displayName}`} className="flex flex-col gap-2 text-[12px]">
+                  <div role="alertdialog" aria-label={t.deleteLabel(m.displayName)} className="flex flex-col gap-2 text-[12px]">
                     <p>
-                      Delete {m.displayName}
-                      {m.sizeBytes !== null ? ` (${formatBytes(m.sizeBytes) ?? ""})` : ""} from {provider.name}? You would
-                      need to download it again to use it.
+                      {t.deleteConfirm(
+                        m.displayName,
+                        m.sizeBytes !== null ? (formatBytes(m.sizeBytes, lang) ?? "") : null,
+                        provider.name,
+                      )}
                     </p>
                     <div className="flex justify-end gap-2">
                       <button
@@ -428,7 +440,7 @@ function InstalledModels(props: {
                         }}
                         className={`${secondaryButton} aria-disabled:opacity-40`}
                       >
-                        Cancel
+                        {t.cancel}
                       </button>
                       <button
                         type="button"
@@ -438,7 +450,7 @@ function InstalledModels(props: {
                         }}
                         className={`${dangerButton} aria-disabled:opacity-40`}
                       >
-                        {deleting ? "Deleting…" : "Delete"}
+                        {deleting ? t.deleting : t.delete}
                       </button>
                     </div>
                   </div>
@@ -451,11 +463,11 @@ function InstalledModels(props: {
                       }}
                       type="button"
                       aria-expanded={open}
-                      aria-label={`${open ? "Hide" : "Show"} details of ${m.displayName}`}
+                      aria-label={open ? t.hideDetailsOf(m.displayName) : t.showDetailsOf(m.displayName)}
                       onClick={() => toggleDetails(m.id)}
                       className={secondaryButton}
                     >
-                      {open ? "Hide details" : "Details"}
+                      {open ? t.hideDetails : t.details}
                     </button>
                     <button
                       ref={(el) => {
@@ -464,7 +476,7 @@ function InstalledModels(props: {
                       }}
                       type="button"
                       disabled={deleting}
-                      aria-label={`Delete ${m.displayName}`}
+                      aria-label={t.deleteLabel(m.displayName)}
                       onClick={() => {
                         setError(null);
                         setNotice(null);
@@ -472,7 +484,7 @@ function InstalledModels(props: {
                       }}
                       className={secondaryButton}
                     >
-                      Delete
+                      {t.delete}
                     </button>
                   </div>
                 )}
@@ -494,11 +506,13 @@ function InstalledModels(props: {
 }
 
 function DetailsView({ state }: { state: DetailsState | null }) {
+  const t = useT().models;
+  const lang = useLang();
   if (!state) return null;
   if (state.status === "loading") {
     return (
       <p role="status" className="text-[12px] text-muted">
-        Loading details…
+        {t.loadingDetails}
       </p>
     );
   }
@@ -511,13 +525,13 @@ function DetailsView({ state }: { state: DetailsState | null }) {
   }
   const d = state.details;
   const rows: [string, string | null][] = [
-    ["Family", d.family],
-    ["Families", d.families.length > 0 ? d.families.join(", ") : null],
-    ["Parameters", d.parameterSize],
-    ["Quantization", d.quantization],
-    ["Format", d.format],
-    ["Size", formatBytes(d.sizeBytes)],
-    ["Modified", formatTimestamp(d.modifiedAt)],
+    [t.family, d.family],
+    [t.families, d.families.length > 0 ? d.families.join(", ") : null],
+    [t.parameters, d.parameterSize],
+    [t.quantization, d.quantization],
+    [t.format, d.format],
+    [t.size, formatBytes(d.sizeBytes, lang)],
+    [t.modified, formatTimestamp(d.modifiedAt, lang)],
   ];
   return (
     <div className="flex flex-col gap-2">
@@ -535,7 +549,7 @@ function DetailsView({ state }: { state: DetailsState | null }) {
       {d.license && (
         <details className="text-[11px]">
           <summary className="cursor-pointer focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
-            Licence
+            {t.licence}
           </summary>
           <pre className="selectable mt-1 max-h-40 overflow-y-auto font-sans break-words whitespace-pre-wrap text-muted">
             {d.license}

@@ -149,7 +149,26 @@ describe("Tauri configuration", () => {
     expect(extra.filter((p) => !reviewed.includes(p))).toEqual([]);
   });
 
+  it("grants the Dot window (V6-3) only its state, state events and the way back to the chat", () => {
+    const caps = JSON.parse(readFileSync(join(TAURI, "capabilities", "dot.json"), "utf8")) as {
+      windows: string[];
+      permissions: (string | object)[];
+      remote?: unknown;
+      webviews?: unknown;
+    };
+    expect(caps.windows).toEqual(["dot"]);
+    expect(caps.remote).toBeUndefined();
+    expect(caps.webviews).toBeUndefined();
+    // Not dot_set_state: only the chat window decides what the Dot shows.
+    expect(caps.permissions).toEqual([
+      "allow-dot-state",
+      "allow-dot-activate",
+      "core:event:allow-listen",
+      "core:event:allow-unlisten",
+    ]);
+  });
+
   it("ships no other capability files", () => {
-    expect(readdirSync(join(TAURI, "capabilities"))).toEqual(["default.json"]);
+    expect(readdirSync(join(TAURI, "capabilities")).sort()).toEqual(["default.json", "dot.json"]);
   });
 });

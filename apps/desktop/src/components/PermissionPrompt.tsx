@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import {
-  CHOICE_LABEL,
-  RISK_LABEL,
   capabilityDescription,
   capabilityLabel,
   describeScope,
@@ -28,6 +27,7 @@ const button =
  * denies, so a stray key press never allows anything.
  */
 export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
+  const { permissionPrompt: t, permissions } = useT();
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,32 +75,31 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
         }`}
       >
         <p className="text-[11px] text-muted">
-          Permission request from {prompt.source}
-          {queued > 0 ? ` · ${queued} more waiting` : ""}
+          {t.from(prompt.source)}
+          {queued > 0 ? t.moreWaiting(queued) : ""}
         </p>
         <h2 id={titleId} className="mt-0.5 text-[14px] font-semibold">
-          {capabilityLabel(prompt.capability)}
+          {capabilityLabel(prompt.capability, permissions)}
         </h2>
         <div id={descId} className="mt-1 space-y-1.5 text-[12px] leading-relaxed">
           {prompt.summary && <p className="break-words">{prompt.summary}</p>}
           <p className="break-all text-muted">
-            <span className="font-medium">Applies to: </span>
-            {describeScope(prompt.scope)}
+            <span className="font-medium">{t.appliesTo}</span>
+            {describeScope(prompt.scope, permissions)}
           </p>
-          <p className="text-muted">{capabilityDescription(prompt.capability)}</p>
+          <p className="text-muted">{capabilityDescription(prompt.capability, permissions)}</p>
           <p className={critical ? "font-medium text-danger" : "text-muted"}>
-            {RISK_LABEL[prompt.risk]}
-            {critical ? ". This is confirmed every time and cannot be remembered." : ""}
+            {critical ? t.critical(permissions.risk[prompt.risk]) : permissions.risk[prompt.risk]}
           </p>
           {prompt.tainted && (
             <p
               role="note"
               className="rounded-md bg-warn-soft px-2 py-1 text-warn"
             >
-              Content from your screen, a web page or a file influenced this request. Only allow it if you expected it.
+              {t.tainted}
             </p>
           )}
-          {prompt.pinned && <p className="text-muted">You chose to be asked every time for this.</p>}
+          {prompt.pinned && <p className="text-muted">{t.pinned}</p>}
         </div>
         <div className="mt-3 flex flex-wrap justify-end gap-1.5">
           {choices.map((choice, index) => {
@@ -118,13 +117,13 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
                     : "bg-sunken hover:bg-hover"
                 }`}
               >
-                {CHOICE_LABEL[choice]}
+                {permissions.choice[choice]}
               </button>
             );
           })}
         </div>
         <p className="mt-2 text-right text-[11px] text-muted" aria-live="off">
-          Denied automatically in {secondsLeft(prompt, now)} s
+          {t.deniedIn(secondsLeft(prompt, now))}
         </p>
         {error && (
           <p role="alert" className="mt-1 text-[11px] text-danger">

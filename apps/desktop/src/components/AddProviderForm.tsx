@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useT } from "../i18n";
 import {
   buildAddRequest,
   consentText,
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
+  const t = useT().providers;
   const [presetId, setPresetId] = useState<PresetId | "">(presets[0]?.preset ?? "");
   const preset = presets.find((p) => p.preset === presetId);
   const [form, setForm] = useState<AddForm>(() => (presets[0] ? formDefaults(presets[0]) : emptyForm));
@@ -36,10 +38,10 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
   }, []);
 
   if (!preset) {
-    return <p className="text-[12px] text-muted">No provider presets available.</p>;
+    return <p className="text-[12px] text-muted">{t.noPresets}</p>;
   }
 
-  const validation = validateAddForm(preset, form);
+  const validation = validateAddForm(preset, form, t);
   const host = endpointHost(form.baseUrl);
   const showKey = preset.requiresApiKey || preset.preset === "custom";
   const patch = (next: Partial<AddForm>) => {
@@ -62,7 +64,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
 
   return (
     <form
-      aria-label="Add provider"
+      aria-label={t.add}
       className="flex flex-col gap-3 rounded-xl border border-line p-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -75,7 +77,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
         }
       }}
     >
-      <Field id={ids.preset} label="Provider type">
+      <Field id={ids.preset} label={t.presetType}>
         <select
           ref={first}
           id={ids.preset}
@@ -90,14 +92,14 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
           }}
           className={inputClass}
         >
-          <optgroup label="Local">
+          <optgroup label={t.local}>
             {groups.local.map((p) => (
               <option key={p.preset} value={p.preset}>
                 {p.name}
               </option>
             ))}
           </optgroup>
-          <optgroup label="Cloud">
+          <optgroup label={t.cloud}>
             {groups.remote.map((p) => (
               <option key={p.preset} value={p.preset}>
                 {p.name}
@@ -106,7 +108,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
           </optgroup>
         </select>
       </Field>
-      <Field id={ids.name} label="Name (optional)">
+      <Field id={ids.name} label={t.nameOptional}>
         <input
           id={ids.name}
           type="text"
@@ -117,7 +119,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
           className={inputClass}
         />
       </Field>
-      <Field id={ids.url} label={preset.defaultBaseUrl === null ? "Base URL (required)" : "Base URL"}>
+      <Field id={ids.url} label={preset.defaultBaseUrl === null ? t.baseUrlRequired : t.baseUrl}>
         <input
           id={ids.url}
           type="url"
@@ -125,7 +127,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
           spellCheck={false}
           autoComplete="off"
           value={form.baseUrl}
-          placeholder="https://host/v1"
+          placeholder={t.baseUrlPlaceholder}
           disabled={pending}
           onChange={(e) => patch({ baseUrl: e.target.value })}
           className={`${inputClass} selectable`}
@@ -133,7 +135,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
       </Field>
       {isInsecureHttp(form.baseUrl) && <InsecureTransportWarning host={host} />}
       {showKey && (
-        <Field id={ids.key} label={preset.requiresApiKey ? "API key" : "API key (optional)"}>
+        <Field id={ids.key} label={preset.requiresApiKey ? t.apiKey : t.apiKeyOptional}>
           <input
             id={ids.key}
             type="password"
@@ -146,7 +148,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
             className={`${inputClass} selectable`}
           />
           <span id={ids.hint} className="text-[11px] text-muted">
-            Stored in the operating system's credential store. Sky never shows it again.
+            {t.apiKeyHint}
           </span>
         </Field>
       )}
@@ -163,7 +165,7 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
             onChange={(e) => patch({ consent: e.target.checked })}
             className="mt-0.5 size-3.5 shrink-0 accent-accent"
           />
-          <span>{consentText(host)}</span>
+          <span>{consentText(host, false, t)}</span>
         </label>
       )}
       {form.baseUrl.trim() !== "" && validation.errors.length > 0 && (
@@ -180,10 +182,10 @@ export function AddProviderForm({ presets, onSubmit, onCancel }: Props) {
       )}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={pending} className={secondaryButton}>
-          Cancel
+          {t.cancel}
         </button>
         <button type="submit" disabled={!validation.canSubmit || pending} className={primaryButton}>
-          {pending ? "Adding…" : "Add provider"}
+          {pending ? t.adding : t.add}
         </button>
       </div>
     </form>

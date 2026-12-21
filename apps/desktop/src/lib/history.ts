@@ -1,3 +1,4 @@
+import type { Catalog } from "../i18n/catalog";
 import { ipcErrorCode } from "./errors";
 import type { ConversationSummary, DeleteAllReport } from "./types";
 
@@ -77,9 +78,9 @@ export function snippetParts(snippet: string): SnippetPart[] {
 }
 
 /** A title for display: stored chats without one yet read "New chat". */
-export function displayTitle(title: string): string {
+export function displayTitle(title: string, t: Catalog["history"]): string {
   const trimmed = title.trim();
-  return trimmed === "" ? "New chat" : trimmed;
+  return trimmed === "" ? t.newChat : trimmed;
 }
 
 /**
@@ -93,17 +94,13 @@ export function storeWideError(err: unknown): boolean {
 }
 
 /** The panel's message after all chats were deleted. */
-export function deleteAllNotice(report: DeleteAllReport): { text: string; error: boolean } {
-  const chats = report.deleted === 1 ? "1 chat" : `${report.deleted} chats`;
+export function deleteAllNotice(report: DeleteAllReport, t: Catalog["history"]): { text: string; error: boolean } {
   if (report.residue !== null) {
-    return {
-      text: `Deleted ${chats}, but some of Sky's backup copies could not be cleaned, so history may remain there (${report.residue}).`,
-      error: true,
-    };
+    return { text: t.deletedAllResidue(report.deleted, report.residue), error: true };
   }
   const copies = report.copiesDeleted + report.snapshotsCleaned;
   return {
-    text: copies > 0 ? `Deleted ${chats} and cleaned ${copies === 1 ? "1 backup copy" : `${copies} backup copies`}.` : `Deleted ${chats}.`,
+    text: copies > 0 ? t.deletedAllCleaned(report.deleted, copies) : t.deletedAll(report.deleted),
     error: false,
   };
 }

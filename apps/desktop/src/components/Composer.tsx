@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { composeMessage, formatBytes, imageDataUrl, MAX_IMAGES } from "../lib/attachments";
 import {
   NO_ATTACHMENTS,
@@ -48,6 +49,8 @@ interface Props {
   focusOnMount?: boolean;
   /** The user typed in the composer. */
   onInput: () => void;
+  /** Whether the draft holds text, after every change (typing, sending, editing); for the Sky Dot. */
+  onDraftChange?: (hasText: boolean) => void;
   /** Model vision capability: false blocks images, null is unknown (allowed with a label). */
   vision: boolean | null;
   /** "Images are sent to <host> as they are" for non-local providers; null for local ones. */
@@ -74,17 +77,24 @@ export function Composer({
   focusNonce,
   focusOnMount = false,
   onInput,
+  onDraftChange,
   vision,
   imageWarning,
   baseTokens,
   contextWindow,
   pause,
 }: Props) {
+  const { chat } = useT();
+  const t = chat.composer;
   const [state, setState] = useState<ComposerText>({ text: "", stash: null });
   const [attached, setAttached] = useState<ComposerAttachments>(NO_ATTACHMENTS);
   const [notes, setNotes] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
   const text = state.text;
+  const hasText = text.trim() !== "";
+  useEffect(() => {
+    onDraftChange?.(hasText);
+  }, [hasText, onDraftChange]);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const editId = editing?.id ?? null;
@@ -154,10 +164,10 @@ export function Composer({
   const addFiles = async (picked: File[]) => {
     if (picked.length === 0) return;
     if (disabledRef.current) {
-      setNotes(["Files can be attached once a model is ready."]);
+      setNotes([t.attachWhenReady]);
       return;
     }
-    const result = await readAttachments(picked, countsRef.current, browserImageTools);
+    const result = await readAttachments(picked, countsRef.current, chat.attachments, browserImageTools);
     countsRef.current = {
       files: countsRef.current.files + result.files.length,
       images: countsRef.current.images + result.images.length,
@@ -169,10 +179,10 @@ export function Composer({
       const files = result.files.slice(0, Math.max(0, MAX_TEXT_FILES - prev.files.length));
       const images = result.images.slice(0, Math.max(0, MAX_IMAGES - prev.images.length));
       for (const f of result.files.slice(files.length)) {
-        overflow.push(`${f.name}: a message can have at most ${MAX_TEXT_FILES} text files.`);
+        overflow.push(chat.attachments.tooManyFiles(f.name, MAX_TEXT_FILES));
       }
       for (const i of result.images.slice(images.length)) {
-        overflow.push(`${i.name}: a message can have at most ${MAX_IMAGES} images.`);
+        overflow.push(chat.attachments.tooManyImages(i.name, MAX_IMAGES));
       }
       return { ...prev, files: [...prev.files, ...files], images: [...prev.images, ...images] };
     });
@@ -251,7 +261,7 @@ export function Composer({
           className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-neutral-900/60 text-[14px] font-semibold text-white"
         >
           <span className="rounded-2xl border-2 border-dashed border-white/70 px-6 py-4">
-            Drop files to attach them
+            {t.dropFiles}
           </span>
         </div>
       )}
@@ -259,24 +269,22 @@ export function Composer({
       {editing && (
         <div
           role="group"
-          aria-label="Editing last message"
+          aria-label={t.editing}
           className="mb-1.5 flex items-center justify-between gap-2 rounded-lg bg-warn-soft px-3 py-1 text-[11px] text-warn"
         >
-          <span>
-            Editing last message. Sending it replaces that message and the reply after it. Esc cancels.
-          </span>
+          <span>{t.editingHint}</span>
           <button
             type="button"
             onClick={onCancelEdit}
             className={`shrink-0 rounded-full border border-warn/30 px-2.5 py-0.5 hover:bg-warn/10 ${focusRing}`}
           >
-            Cancel
+            {t.cancel}
           </button>
         </div>
       )}
       {pause?.paused && (
         <p role="status" className="mb-1.5 px-1 text-[11px] text-warn">
-          Paused — the model is still writing. The text appears when you resume.
+          {t.paused}
         </p>
       )}
       {notes.length > 0 && (
@@ -293,21 +301,21 @@ export function Composer({
             }}
             className={`shrink-0 rounded-full px-2 py-0.5 hover:bg-danger/10 ${focusRing}`}
           >
-            Dismiss
+            {t.dismiss}
           </button>
         </div>
       )}
       {/* The V6 composer card: the message on top, its actions in a row below. */}
       <div className="flex flex-col gap-1 rounded-card border border-line bg-surface px-2 pt-2 pb-1.5 shadow-card focus-within:border-control focus-within:ring-2 focus-within:ring-accent/40">
         {(hasFiles || hasImages) && (
-          <ul aria-label="Attachments" className="flex flex-wrap items-center gap-1.5">
+          <ul aria-label={t.attachments} className="flex flex-wrap items-center gap-1.5">
             {attached.images.map((image) => (
               <li key={image.id} className="relative">
                 <Thumb image={image} />
                 <button
                   type="button"
-                  aria-label={`Remove image ${image.name}`}
-                  title="Remove"
+                  aria-label={t.removeImage(image.name)}
+                  title={t.remove}
                   onClick={() => {
                     setAttached((prev) => ({ ...prev, images: prev.images.filter((i) => i.id !== image.id) }));
                   }}
@@ -322,11 +330,11 @@ export function Composer({
                 <span className="max-w-[12rem] truncate" title={file.name}>
                   {file.name}
                 </span>
-                <span className="text-muted">{formatBytes(file.size)}</span>
+                <span className="text-muted">{formatBytes(file.size, chat.attachments)}</span>
                 <button
                   type="button"
-                  aria-label={`Remove file ${file.name}`}
-                  title="Remove"
+                  aria-label={t.removeFile(file.name)}
+                  title={t.remove}
                   onClick={() => {
                     setAttached((prev) => ({ ...prev, files: prev.files.filter((f) => f.id !== file.id) }));
                   }}
@@ -341,7 +349,7 @@ export function Composer({
         <textarea
           ref={area}
           rows={1}
-          aria-label="Message"
+          aria-label={t.message}
           value={text}
           disabled={disabled}
           placeholder={placeholder}
@@ -382,7 +390,7 @@ export function Composer({
             }}
           />
           <RoundButton
-            label="Attach files"
+            label={t.attachFiles}
             subtle
             disabled={disabled}
             onClick={() => picker.current?.click()}
@@ -393,16 +401,16 @@ export function Composer({
           {busy ? (
             <>
               {pause && (
-                <RoundButton label="Pause showing the reply" subtle pressed={pause.paused} onClick={pause.onToggle}>
+                <RoundButton label={t.pause} subtle pressed={pause.paused} onClick={pause.onToggle}>
                   {pause.paused ? <Play width={14} height={14} /> : <Pause width={14} height={14} />}
                 </RoundButton>
               )}
-              <RoundButton label="Stop" onClick={onStop}>
+              <RoundButton label={t.stop} onClick={onStop}>
                 <Square width={14} height={14} />
               </RoundButton>
             </>
           ) : (
-            <RoundButton label="Send (Enter)" onClick={submit} disabled={!canSend}>
+            <RoundButton label={t.send} onClick={submit} disabled={!canSend}>
               <ArrowUp width={17} height={17} />
             </RoundButton>
           )}
@@ -411,13 +419,12 @@ export function Composer({
       <div className="selectable px-1 pt-1 text-[11px] leading-relaxed empty:hidden">
         {blockedByVision && (
           <p role="alert" className="text-danger">
-            This model does not accept images. Remove the {attached.images.length === 1 ? "image" : "images"} or
-            choose another model.
+            {t.noVision(attached.images.length)}
           </p>
         )}
         {hasImages && vision === null && (
           <p role="status" className="text-warn">
-            This model may not accept images.
+            {t.maybeNoVision}
           </p>
         )}
         {hasImages && imageWarning && (
@@ -427,8 +434,7 @@ export function Composer({
         )}
         {needsText && !blockedByVision && (
           <p role="status" className="text-muted">
-            Add a message to send with the {attached.images.length === 1 ? "image" : "images"} (at most{" "}
-            {MAX_IMAGES} per message).
+            {t.needsText(attached.images.length, MAX_IMAGES)}
           </p>
         )}
       </div>

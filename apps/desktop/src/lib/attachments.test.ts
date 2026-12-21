@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { catalogs } from "../i18n/catalog";
 import {
   bytesToBase64,
   classifyFile,
@@ -27,30 +28,33 @@ import {
   withFinalNewline,
 } from "./attachments";
 
+const en = catalogs.en.chat.attachments;
+const de = catalogs.de.chat.attachments;
+
 describe("classifyFile", () => {
   it("accepts the four image types up to 10 MiB", () => {
     for (const type of ["image/png", "image/jpeg", "image/webp", "image/gif"]) {
-      expect(classifyFile({ name: "a", type, size: 10 })).toEqual({ kind: "image", mimeType: type });
+      expect(classifyFile({ name: "a", type, size: 10 }, en)).toEqual({ kind: "image", mimeType: type });
     }
-    expect(classifyFile({ name: "a.png", type: "image/png", size: MAX_IMAGE_BYTES }).kind).toBe("image");
-    const big = classifyFile({ name: "a.png", type: "image/png", size: MAX_IMAGE_BYTES + 1 });
+    expect(classifyFile({ name: "a.png", type: "image/png", size: MAX_IMAGE_BYTES }, en).kind).toBe("image");
+    const big = classifyFile({ name: "a.png", type: "image/png", size: MAX_IMAGE_BYTES + 1 }, en);
     expect(big).toMatchObject({ kind: "rejected" });
     expect(big.kind === "rejected" && big.reason).toContain("10 MiB");
   });
 
   it("refuses other image types such as SVG and BMP", () => {
     for (const type of ["image/svg+xml", "image/bmp", "image/tiff"]) {
-      expect(classifyFile({ name: "x", type, size: 5 }).kind).toBe("rejected");
+      expect(classifyFile({ name: "x", type, size: 5 }, en).kind).toBe("rejected");
     }
   });
 
   it("accepts text by MIME type or, without one, by extension, up to 512 KiB", () => {
-    expect(classifyFile({ name: "a.txt", type: "text/plain", size: 5 }).kind).toBe("text");
-    expect(classifyFile({ name: "a.json", type: "application/json", size: 5 }).kind).toBe("text");
-    expect(classifyFile({ name: "main.rs", type: "", size: 5 }).kind).toBe("text");
-    expect(classifyFile({ name: "run.sh", type: "application/octet-stream", size: 5 }).kind).toBe("text");
-    expect(classifyFile({ name: "a.txt", type: "text/plain", size: MAX_TEXT_BYTES }).kind).toBe("text");
-    const big = classifyFile({ name: "a.txt", type: "text/plain", size: MAX_TEXT_BYTES + 1 });
+    expect(classifyFile({ name: "a.txt", type: "text/plain", size: 5 }, en).kind).toBe("text");
+    expect(classifyFile({ name: "a.json", type: "application/json", size: 5 }, en).kind).toBe("text");
+    expect(classifyFile({ name: "main.rs", type: "", size: 5 }, en).kind).toBe("text");
+    expect(classifyFile({ name: "run.sh", type: "application/octet-stream", size: 5 }, en).kind).toBe("text");
+    expect(classifyFile({ name: "a.txt", type: "text/plain", size: MAX_TEXT_BYTES }, en).kind).toBe("text");
+    const big = classifyFile({ name: "a.txt", type: "text/plain", size: MAX_TEXT_BYTES + 1 }, en);
     expect(big.kind === "rejected" && big.reason).toContain("512 KiB");
   });
 
@@ -62,36 +66,36 @@ describe("classifyFile", () => {
       ["noext", ""],
       ["a.mp3", "audio/mpeg"],
     ] as const) {
-      const verdict = classifyFile({ name, type, size: 5 });
+      const verdict = classifyFile({ name, type, size: 5 }, en);
       expect(verdict.kind).toBe("rejected");
       expect(verdict.kind === "rejected" && verdict.reason).toContain(name);
     }
   });
 
   it("refuses empty files", () => {
-    expect(classifyFile({ name: "a.txt", type: "text/plain", size: 0 }).kind).toBe("rejected");
-    expect(classifyFile({ name: "a.png", type: "image/png", size: 0 }).kind).toBe("rejected");
+    expect(classifyFile({ name: "a.txt", type: "text/plain", size: 0 }, en).kind).toBe("rejected");
+    expect(classifyFile({ name: "a.png", type: "image/png", size: 0 }, en).kind).toBe("rejected");
   });
 
   it("ignores a MIME parameter and case", () => {
-    expect(classifyFile({ name: "a", type: "Text/Plain; charset=utf-8", size: 3 }).kind).toBe("text");
-    expect(classifyFile({ name: "a", type: "IMAGE/PNG", size: 3 }).kind).toBe("image");
+    expect(classifyFile({ name: "a", type: "Text/Plain; charset=utf-8", size: 3 }, en).kind).toBe("text");
+    expect(classifyFile({ name: "a", type: "IMAGE/PNG", size: 3 }, en).kind).toBe("image");
   });
 });
 
 describe("decodeText", () => {
   const enc = (s: string) => new TextEncoder().encode(s);
   it("decodes UTF-8 and drops a byte order mark", () => {
-    expect(decodeText(enc("héllo ✓"), "a.txt")).toEqual({ ok: true, text: "héllo ✓" });
-    expect(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]), "a.txt")).toEqual({ ok: true, text: "hi" });
+    expect(decodeText(enc("héllo ✓"), "a.txt", en)).toEqual({ ok: true, text: "héllo ✓" });
+    expect(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]), "a.txt", en)).toEqual({ ok: true, text: "hi" });
   });
   it("rejects NUL bytes, invalid UTF-8 and oversized input", () => {
-    const nul = decodeText(new Uint8Array([0x61, 0x00, 0x62]), "bin.dat");
+    const nul = decodeText(new Uint8Array([0x61, 0x00, 0x62]), "bin.dat", en);
     expect(nul.ok).toBe(false);
     expect(!nul.ok && nul.reason).toContain("binary");
-    expect(decodeText(new Uint8Array([0xff, 0xfe, 0x41]), "a.txt").ok).toBe(false);
-    expect(decodeText(new Uint8Array(MAX_TEXT_BYTES + 1).fill(97), "big.txt").ok).toBe(false);
-    expect(decodeText(new Uint8Array(MAX_TEXT_BYTES).fill(97), "ok.txt").ok).toBe(true);
+    expect(decodeText(new Uint8Array([0xff, 0xfe, 0x41]), "a.txt", en).ok).toBe(false);
+    expect(decodeText(new Uint8Array(MAX_TEXT_BYTES + 1).fill(97), "big.txt", en).ok).toBe(false);
+    expect(decodeText(new Uint8Array(MAX_TEXT_BYTES).fill(97), "ok.txt", en).ok).toBe(true);
   });
 });
 
@@ -141,11 +145,14 @@ describe("names", () => {
     expect(extensionOf("trailing.")).toBe("");
   });
   it("formatBytes", () => {
-    expect(formatBytes(1)).toBe("1 byte");
-    expect(formatBytes(512)).toBe("512 bytes");
-    expect(formatBytes(2048)).toBe("2 KiB");
-    expect(formatBytes(10 * 1024 * 1024)).toBe("10 MiB");
-    expect(formatBytes(1.5 * 1024 * 1024)).toBe("1.5 MiB");
+    expect(formatBytes(1, en)).toBe("1 byte");
+    expect(formatBytes(512, en)).toBe("512 bytes");
+    expect(formatBytes(2048, en)).toBe("2 KiB");
+    expect(formatBytes(10 * 1024 * 1024, en)).toBe("10 MiB");
+    expect(formatBytes(1.5 * 1024 * 1024, en)).toBe("1.5 MiB");
+    expect(formatBytes(1, de)).toBe("1 Byte");
+    expect(formatBytes(512, de)).toBe("512 Byte");
+    expect(classifyFile({ name: "a.txt", type: "text/plain", size: 0 }, de)).toEqual({ kind: "rejected", reason: "a.txt: Die Datei ist leer." });
   });
 });
 
@@ -202,29 +209,29 @@ describe("language to file name", () => {
 describe("imageProblem", () => {
   const image = (chars: number) => ({ mimeType: "image/png", data: "A".repeat(chars) });
   it("is null for a normal request", () => {
-    expect(imageProblem([{ images: [image(10)] }, {}])).toBeNull();
-    expect(imageProblem([])).toBeNull();
+    expect(imageProblem([{ images: [image(10)] }, {}], en)).toBeNull();
+    expect(imageProblem([], en)).toBeNull();
   });
   it("refuses more than four images in one message", () => {
-    expect(imageProblem([{ images: Array.from({ length: MAX_IMAGES + 1 }, () => image(1)) }])).toContain("at most 4");
+    expect(imageProblem([{ images: Array.from({ length: MAX_IMAGES + 1 }, () => image(1)) }], en)).toContain("at most 4");
   });
   it("refuses a request whose images are too large together", () => {
     const half = Math.ceil(MAX_REQUEST_IMAGE_CHARS / 2) + 1;
-    expect(imageProblem([{ images: [image(half)] }, { images: [image(half)] }])).toContain("too large");
+    expect(imageProblem([{ images: [image(half)] }, { images: [image(half)] }], en)).toContain("too large");
   });
 });
 
 describe("classifyFile with sniffed bytes", () => {
   const pngHead = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   it("treats an untyped or octet-stream file with image bytes as that image", () => {
-    expect(classifyFile({ name: "x", type: "", size: 10 }, pngHead)).toEqual({ kind: "image", mimeType: "image/png" });
-    expect(classifyFile({ name: "x.bin", type: "application/octet-stream", size: 10 }, pngHead)).toEqual({
+    expect(classifyFile({ name: "x", type: "", size: 10 }, en, pngHead)).toEqual({ kind: "image", mimeType: "image/png" });
+    expect(classifyFile({ name: "x.bin", type: "application/octet-stream", size: 10 }, en, pngHead)).toEqual({
       kind: "image",
       mimeType: "image/png",
     });
   });
   it("does not let bytes override a declared type", () => {
-    expect(classifyFile({ name: "x.txt", type: "text/plain", size: 10 }, pngHead)).toEqual({ kind: "text" });
+    expect(classifyFile({ name: "x.txt", type: "text/plain", size: 10 }, en, pngHead)).toEqual({ kind: "text" });
   });
 });
 
@@ -274,10 +281,10 @@ describe("request text limit", () => {
     }
   });
   it("refuses a request whose text is over the limit, counting all messages", () => {
-    expect(textProblem([{ content: "abc" }], 3)).toBeNull();
-    expect(textProblem([{ content: "ab" }, { content: "€" }], 4)).toMatch(/too large to send/);
-    expect(textProblem([{ content: "x".repeat(MAX_REQUEST_TEXT_BYTES) }])).toBeNull();
-    expect(textProblem([{ content: "x".repeat(MAX_REQUEST_TEXT_BYTES) }, { content: "y" }])).toMatch(/over 4 MiB/);
+    expect(textProblem([{ content: "abc" }], en, 3)).toBeNull();
+    expect(textProblem([{ content: "ab" }, { content: "€" }], en, 4)).toMatch(/too large to send/);
+    expect(textProblem([{ content: "x".repeat(MAX_REQUEST_TEXT_BYTES) }], en)).toBeNull();
+    expect(textProblem([{ content: "x".repeat(MAX_REQUEST_TEXT_BYTES) }, { content: "y" }], en)).toMatch(/over 4 MiB/);
   });
 });
 

@@ -70,7 +70,7 @@ macro_rules! feature_manifest {
 /// the order of the setup hooks.
 macro_rules! register_features {
     ($($name:ident),+ $(,)?) => {
-        $(mod $name;)+
+        $(pub(crate) mod $name;)+
 
         /// Every feature, in setup order.
         pub const FEATURES: &[Feature] = &[$($name::FEATURE),+];
@@ -89,7 +89,8 @@ register_features!(
     resources,
     permissions,
     updates,
-    conversations
+    conversations,
+    dot
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -277,6 +278,9 @@ mod tests {
             "update_check",
             "update_install",
             "update_rollback",
+            "dot_set_state",
+            "dot_state",
+            "dot_activate",
         ]);
         assert_eq!(all, expected);
     }
@@ -318,6 +322,27 @@ mod tests {
                 .collect(),
         );
         assert_eq!(granted, sets, "capabilities/default.json vs features");
+    }
+
+    /// The Dot window (V6-3) gets exactly its two read/activate commands and
+    /// event listening: no settings, chat, files or window control.
+    #[test]
+    fn the_dot_capability_grants_only_what_the_dot_needs() {
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/dot.json")).unwrap();
+        assert_eq!(caps["windows"], serde_json::json!(["dot"]));
+        assert_eq!(
+            caps["permissions"],
+            serde_json::json!([
+                "allow-dot-state",
+                "allow-dot-activate",
+                "core:event:allow-listen",
+                "core:event:allow-unlisten"
+            ])
+        );
+        let main: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
+        assert_eq!(main["windows"], serde_json::json!(["main"]));
     }
 
     /// `build.rs` wrote the permission set of every feature, and the set

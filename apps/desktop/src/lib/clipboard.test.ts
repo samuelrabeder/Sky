@@ -1,23 +1,27 @@
 import { describe, expect, it } from "vitest";
+import { catalogs } from "../i18n/catalog";
 import { copyButtonName, copyButtonText, copyText, pasteTakesFiles } from "./clipboard";
+
+const en = catalogs.en.chat.copy;
+const de = catalogs.de.chat.copy;
 
 describe("copyText", () => {
   it("reports success only after the clipboard accepted the text", async () => {
     const written: string[] = [];
-    const result = await copyText("hello", { writeText: (t) => (written.push(t), Promise.resolve()) });
+    const result = await copyText("hello", en, { writeText: (t) => (written.push(t), Promise.resolve()) });
     expect(result).toEqual({ ok: true });
     expect(written).toEqual(["hello"]);
   });
   it("reports a rejected write instead of faking success", async () => {
-    const result = await copyText("x", { writeText: () => Promise.reject(new Error("denied")) });
+    const result = await copyText("x", en, { writeText: () => Promise.reject(new Error("denied")) });
     expect(result).toEqual({ ok: false, reason: "denied" });
   });
   it("reports a rejection that carries no message", async () => {
-    const result = await copyText("x", { writeText: () => Promise.reject(new Error("")) });
+    const result = await copyText("x", en, { writeText: () => Promise.reject(new Error("")) });
     expect(result).toEqual({ ok: false, reason: "The clipboard refused the text." });
   });
   it("reports a synchronously throwing clipboard", async () => {
-    const result = await copyText("x", {
+    const result = await copyText("x", en, {
       writeText: () => {
         throw new Error("boom");
       },
@@ -25,23 +29,28 @@ describe("copyText", () => {
     expect(result).toEqual({ ok: false, reason: "boom" });
   });
   it("reports a missing clipboard", async () => {
-    expect((await copyText("x", undefined)).ok).toBe(false);
-    expect((await copyText("x", {} as never)).ok).toBe(false);
+    expect(await copyText("x", de, undefined)).toEqual({ ok: false, reason: de.unavailable });
+    expect((await copyText("x", en, undefined)).ok).toBe(false);
+    expect((await copyText("x", en, {} as never)).ok).toBe(false);
   });
 });
 
 describe("copy button name", () => {
   it("always contains the visible text (label in name)", () => {
     for (const state of ["idle", "copied", "failed"] as const) {
-      for (const label of ["Copy reply", "Copy ts code", "Copy code"]) {
-        expect(copyButtonName(state, label)).toContain(copyButtonText(state));
+      for (const lang of ["en", "de"] as const) {
+        const t = catalogs[lang].chat.copy;
+        const { copyReply, copyReplyWhat } = catalogs[lang].chat.messages;
+        // Case-insensitive, as speech input matches names ("Antwort kopieren" / "Kopieren").
+        expect(copyButtonName(state, copyReply, copyReplyWhat, t).toLowerCase()).toContain(copyButtonText(state, t).toLowerCase());
       }
     }
   });
   it("follows the state and keeps what is copied", () => {
-    expect(copyButtonName("idle", "Copy ts code")).toBe("Copy ts code");
-    expect(copyButtonName("copied", "Copy ts code")).toBe("Copied: ts code");
-    expect(copyButtonName("failed", "Copy reply")).toBe("Copy failed: reply");
+    expect(copyButtonName("idle", "Copy ts code", "ts code", en)).toBe("Copy ts code");
+    expect(copyButtonName("copied", "Copy ts code", "ts code", en)).toBe("Copied: ts code");
+    expect(copyButtonName("failed", "Copy reply", "reply", en)).toBe("Copy failed: reply");
+    expect(copyButtonName("copied", "Antwort kopieren", "Antwort", de)).toBe("Kopiert: Antwort");
   });
 });
 
