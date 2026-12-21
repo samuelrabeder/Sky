@@ -28,7 +28,7 @@ On Windows and macOS the per-user application-data folders are private to the us
 
 | Flow | Condition | Safeguards |
 |---|---|---|
-| Chat to a remote provider | User added it and confirmed the host | Redaction of recognisable secrets (see below); "Cloud"/"Network" badges; "Not encrypted" warning for plain http |
+| Chat to a remote provider | User added it and confirmed the host, in the window and again in a native dialog that names the host (R-08), and selected it after it answered a status check with the saved key (V6-8) | No fallback in either direction: a chat goes only to the provider the user selected (`chat_requests_never_fall_back_to_another_provider`); a remote provider whose key is missing or rejected is not selected and the current one stays; a remembered remote provider is not restored at startup. Redaction of recognisable secrets (see below); "Cloud"/"Network" badges; "Not encrypted" warning for plain http |
 | Model download | User pressed Download | Made by Ollama, not by Sky |
 | Future: screen/voice to a remote model | Planned | Requires `network.remote` permission plus provider consent; tainted tasks always ask |
 

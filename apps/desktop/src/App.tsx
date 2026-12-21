@@ -10,6 +10,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorMessage, isTauri } from "./lib/api";
 import { dotState, ERROR_MS } from "./lib/dot";
+import { lacksImageData, turnsLackingImages } from "./lib/lazyImages";
 import { useWindowFocus } from "./hooks/useWindowFocus";
 import { cancelWithRetry } from "./lib/cancel";
 import { composeMessage, imageProblem, textProblem, withoutImages } from "./lib/attachments";
@@ -59,6 +60,7 @@ import {
   resolveProviderId,
   resolveStartupProviderId,
   startupDefaultUsable,
+  switchAllowed,
   switchNeedsConfirmation,
 } from "./lib/providers";
 import { endpointHost } from "./lib/providerForm";
@@ -507,11 +509,41 @@ export default function App() {
     void api.cancelChat(id).catch(() => undefined);
   }, []);
 
+  /**
+   * V6-8: a remote provider is selected only after it answered a status check with its saved key.
+   * Otherwise the selection stays and the reason is shown; nothing is sent anywhere. Resolves false
+   * when another pick happened meanwhile.
+   */
+  const authorizeSwitch = useCallback(
+    async (target: ProviderEntry): Promise<boolean> => {
+      if (target.kind !== "remote") return true;
+      const seq = pickSeq.current;
+      let status: ProviderStatus | null = null;
+      let failure: string | null = null;
+      try {
+        status = await api.providerStatus(target.id);
+      } catch (err) {
+        failure = errorMessage(err);
+      }
+      if (seq !== pickSeq.current) return false;
+      if (switchAllowed(target, status)) return true;
+      const strings = tRef.current.chat.app;
+      const reason = failure ?? (status?.state === "unavailable" ? status.reason : strings.noAnswer);
+      patch(currentSession().key, { sendError: strings.switchRefused(target.name, reason) });
+      return false;
+    },
+    [currentSession, patch],
+  );
+
   const selectProvider = useCallback(
-    (id: string, clearConversation = false) => {
+    async (id: string, clearConversation = false) => {
+      if (currentSession().active || id === providerIdRef.current) return;
+      pickSeq.current++;
+      const candidate = providersRef.current.find((p) => p.id === id);
+      if (!candidate || !(await authorizeSwitch(candidate))) return;
+      // The check may have taken a moment: take the state as it is now.
       const shown = currentSession();
       if (shown.active || id === providerIdRef.current) return;
-      pickSeq.current++;
       const known = providersRef.current;
       const target = known.find((p) => p.id === id);
       if (!target) return;
@@ -529,7 +561,7 @@ export default function App() {
       setConfirmFor(null);
       applyProvider(id);
     },
-    [applyProvider, currentSession, patch, startChat, cancelTitle, persistence],
+    [applyProvider, authorizeSwitch, currentSession, patch, startChat, cancelTitle, persistence],
   );
 
   const selectModel = useCallback(
@@ -577,12 +609,18 @@ export default function App() {
    * "Continue with X": the user approves sending the shown chat to the provider it was held with,
    * at the host it has now (for this app run only), and that provider is selected.
    */
-  const continueHeld = useCallback(() => {
-    const session = currentSession();
-    if (session.active) return;
-    const held = heldWith(activePath(session.tree), session.providerId);
+  const continueHeld = useCallback(async () => {
+    const shown = currentSession();
+    if (shown.active) return;
+    const held = heldWith(activePath(shown.tree), shown.providerId);
     const target = held ? providersRef.current.find((p) => p.id === held.providerId) : undefined;
     if (!target) return;
+    if (target.id !== providerIdRef.current) {
+      pickSeq.current++;
+      if (!(await authorizeSwitch(target))) return;
+    }
+    const session = currentSession();
+    if (session.key !== shown.key || session.active) return;
     approvedRef.current.add(approvalKey(pointOf(target)));
     setApproved(new Set(approvedRef.current));
     setConfirmFor(null);
@@ -594,7 +632,7 @@ export default function App() {
       commitModel(target.id, session.model);
     }
     setFocusNonce((n) => n + 1);
-  }, [currentSession, patch, applyProvider, commitModel, cancelTitle, persistence]);
+  }, [currentSession, patch, applyProvider, authorizeSwitch, commitModel, cancelTitle, persistence]);
 
   useEffect(() => {
     // Settings come first: the default chat model decides which provider is selected at startup.
@@ -1136,6 +1174,48 @@ export default function App() {
     [providers, patch],
   );
 
+  // --- Image bytes of stored chats (ADR 0013): loaded per message after the chat opens ---
+  const imageLoads = useRef(new Set<string>());
+  const loadImages = useCallback(
+    (key: string, ids: readonly string[]) => {
+      for (const id of ids) {
+        if (imageLoads.current.has(id)) continue;
+        imageLoads.current.add(id);
+        api
+          .getMessageImages(id)
+          .then((images) => {
+            treeAction(key, { type: "images", id, images: images.map(({ mimeType, data }) => ({ mimeType, data: data ?? "" })) });
+            const turn = sessionOf(key)?.tree.turns.find((t) => t.id === id);
+            // Stored images that do not match the message are not mixed in (see withImageData).
+            if (turn && lacksImageData(turn)) {
+              patch(key, { sendError: tRef.current.chat.app.imagesLoadFailed(tRef.current.chat.app.imagesMismatch) });
+            }
+          })
+          .catch((e: unknown) => {
+            if (sessionOf(key)) patch(key, { sendError: tRef.current.chat.app.imagesLoadFailed(errorMessage(e)) });
+          })
+          .finally(() => {
+            imageLoads.current.delete(id);
+          });
+      }
+    },
+    [treeAction, sessionOf, patch],
+  );
+  /**
+   * Whether every image of `turns` has its bytes. If not, they are requested (again, after a
+   * failure) and the user is told to try again in a moment.
+   */
+  const imagesReady = useCallback(
+    (key: string, turns: readonly Turn[]): boolean => {
+      const missing = turnsLackingImages(turns);
+      if (missing.length === 0) return true;
+      patch(key, { sendError: tRef.current.chat.app.imagesLoading });
+      loadImages(key, missing);
+      return false;
+    },
+    [patch, loadImages],
+  );
+
   const send = useCallback(
     (message: Outgoing): boolean => {
       const session = currentSession();
@@ -1150,6 +1230,7 @@ export default function App() {
       // An edited message becomes a new version next to the old one: the history is what came
       // before it, and the new turn hangs where the edited one did.
       const before = editIndex >= 0 ? path.slice(0, editIndex) : path;
+      if (!imagesReady(session.key, before) || message.images.some((i) => i.data === "")) return false;
       const parentId = editIndex >= 0 ? (path[editIndex]?.parentId ?? null) : (path[path.length - 1]?.id ?? null);
       const entries = historyEntries(before);
       const content = composeMessage(message.typed, message.files);
@@ -1185,7 +1266,7 @@ export default function App() {
       if (started) setEdit(null);
       return started;
     },
-    [model, status, run, editing, currentSession, targetFor],
+    [model, status, run, editing, currentSession, targetFor, imagesReady],
   );
 
   /** Asks again for the last reply of the shown branch; the new reply becomes another version. */
@@ -1198,6 +1279,7 @@ export default function App() {
     if (question?.role !== "user" || lastTurn.parentId !== question.id) return;
     const target = targetFor(session, path);
     if (!target) return;
+    if (!imagesReady(session.key, path.slice(0, -1))) return;
     const assistantId = crypto.randomUUID();
     const entries = historyEntries(path.slice(0, -1));
     const history = entries.map((e) => e.message);
@@ -1211,7 +1293,7 @@ export default function App() {
     );
     // Keep the keyboard where it can work: the replaced reply's buttons are gone.
     if (started) setFocusNonce((n) => n + 1);
-  }, [model, status, run, currentSession, targetFor]);
+  }, [model, status, run, currentSession, targetFor, imagesReady]);
 
   /** Shows another version of a turn: the branch below it down to its newest leaf. */
   const selectBranch = useCallback(
@@ -1237,7 +1319,7 @@ export default function App() {
     let index = path.length - 1;
     while (index >= 0 && path[index]?.role !== "user") index--;
     const turn: Turn | undefined = path[index];
-    if (!turn) return;
+    if (!turn || !imagesReady(session.key, [turn])) return;
     const encoder = new TextEncoder();
     setEdit({
       turnId: turn.id,
@@ -1250,7 +1332,7 @@ export default function App() {
       })),
       images: (turn.attachments?.images ?? []).map((img, i) => ({ id: `edit-image-${i}`, ...img })),
     });
-  }, [currentSession]);
+  }, [currentSession, imagesReady]);
 
   /** Typing in the composer makes the notes about the previous request stale. */
   const onComposerInput = useCallback(() => {
@@ -1552,6 +1634,14 @@ export default function App() {
     typing: hasDraft && focused,
     voice: null,
   });
+  // The shown branch's images are fetched right after the chat opens, so sending again, editing
+  // or regenerating rarely waits for them.
+  const lackingImages = turns.some(lacksImageData);
+  useEffect(() => {
+    if (!lackingImages || current.loading) return;
+    loadImages(current.key, turnsLackingImages(turns));
+  }, [lackingImages, current.loading, current.key, turns, loadImages]);
+
   useEffect(() => {
     if (!isTauri()) return;
     api.dotSetState(dot).catch((e: unknown) => {
@@ -1645,7 +1735,7 @@ export default function App() {
               status={status}
               models={models}
               model={model}
-              onProviderChange={selectProvider}
+              onProviderChange={(id, clear) => void selectProvider(id, clear)}
               onModelChange={selectModel}
               onNewChat={newChat}
               onHide={hide}
@@ -1757,7 +1847,7 @@ export default function App() {
                 />
               )}
               {heldText !== null && heldEntry && (
-                <HeldBanner text={heldText} providerName={heldEntry.name} onContinue={continueHeld} onNewChat={newChat} />
+                <HeldBanner text={heldText} providerName={heldEntry.name} onContinue={() => void continueHeld()} onNewChat={newChat} />
               )}
               {/* The Dot's state for screen readers; typing is left out (it would echo every draft). */}
               <p role="status" className="sr-only">

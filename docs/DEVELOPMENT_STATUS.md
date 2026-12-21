@@ -204,6 +204,21 @@ PR #18 (public export flow, split secret fixtures, per-thread task pool, `sky-be
 | Practical test, WebKitGTK under Xvfb with Openbox and two RandR monitors (800 px each), Ollama | Passed: Dot at 372,5 on the left and 1172,5 on the right monitor (expected values), follows the pointer's monitor when the chat is shown, 56×56, `WM_HINTS` input = False; a focused xterm stayed the active window while the Dot changed state, was hovered and while a reply streamed; a click on the Dot showed and activated the chat; Dot state followed the chat (reading along / thinking / ready, seen in its tooltip); draft + editor focus → ready. Idle CPU over 20 s: both WebKit processes 0.0 % and 0.1 %, main process 0.3 %. Screenshot `docs/assets/qa/dot-webkit-reading-along-vs-editor-focus.png` |
 | Not verified | Transparency on a compositing desktop (Xvfb has no compositor: corners look black on the black root window); GNOME/KDE focus rules; Wayland (no global positioning there); Windows and macOS; the no-tray exit path (on Xvfb the tray icon is created even without a tray host, so closing hides). Observed, cause not confirmed: under Openbox the global shortcut once needed a second press to hide the chat right after showing it (1 of 8 presses); not checked whether this predates V6-3 |
 
+### Core list item 5: lazy images and delete all (2026-12-21)
+
+- `get_conversation` returns images without their bytes when a thumbnail stands in for them; `get_message_images` loads one message's images (ADR 0013). The chat window loads the shown branch's image bytes right after opening; send, regenerate and edit wait for them with a notice, and load errors are shown and retried.
+- "Delete all chats" already existed in the chat list (two-step confirmation); it now has an end-to-end test.
+- Harness: an in-memory conversation store for the fake backend (`src/lab/harness/store.ts`, opt-in per scenario), mirroring the outline/image split.
+
+| Check | Result |
+|---|---|
+| `cargo test -p sky-store -p sky-desktop` | 92 + 206 passed (1 ignored); new store tests for the outline and `message_images` |
+| clippy (Rust 1.100), fmt | clean; no dependency change (last `cargo audit`: 0 vulnerabilities) |
+| tsc, ESLint, Vitest | clean; 841 passed (new `lib/lazyImages.test.ts`) |
+| Playwright | full run 253 passed, 6 skipped; new `e2e/app/stored.spec.ts` (reopened image chat resends the image bytes; load error then retry; delete all with cancel and confirm), 3× repeated stable |
+| Measurement (release, 10 user messages × 4 images × 4.2 MB) | open: full read 869 ms / 225 MB JSON → outline 38 ms / 0.9 MB; one message's images 47 ms / 22.5 MB |
+| Practical test, WebKitGTK under Xvfb with Ollama | Passed: the seeded image chat opened from the chat list with thumbnails in under a second; sending a new message passed the image check and got a reply (older turns were trimmed by the context plan as expected for the 512-token test model). WebView RSS after the bytes were fetched: about 400 MB (the shown branch's images stay in memory, see ADR 0013) |
+
 ## Untested platforms and features
 
 Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runtime, keyring and autostart on Windows/macOS, autostart at a real login, real model downloads, real hosted APIs, LM Studio, installers (none exist).
@@ -212,8 +227,7 @@ Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runt
 
 Core task pool (MASTER_PLAN §0), in order:
 
-1. Delete all chats from the UI (backend command exists) and lazy image loading for `get_conversation`.
-2. ui-qa leftovers: APP-001…005, `ModelSelector`/`Modal` adoption.
-3. Merge review of PR 19 and PR 20 once they leave draft and are security-reviewed, with the regression gate.
-4. RC freeze on 24 Dec, 12:00 UTC (`integration/v1`, Linux X11).
-5. Follow-ups from V6-3: speaking wave bound to the audio level (with speech output), voice states from V6-4, optional setting to hide the Dot, practical test on a compositing desktop.
+1. ui-qa leftovers: APP-001…005, `ModelSelector`/`Modal` adoption.
+2. Merge review of PR 19 and PR 20 once they leave draft and are security-reviewed, with the regression gate.
+3. RC freeze on 24 Dec, 12:00 UTC (`integration/v1`, Linux X11).
+4. Follow-ups from V6-3: speaking wave bound to the audio level (with speech output), voice states from V6-4 (security R-28: while capture runs, `listening`/`armed` come from the Rust capture pipeline and the chat window cannot override them), optional setting to hide the Dot, practical test on a compositing desktop.

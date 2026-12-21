@@ -5,6 +5,7 @@ feature_manifest! {
         list_conversations,
         create_conversation,
         get_conversation,
+        get_message_images,
         append_message,
         update_message,
         set_active_leaf,

@@ -10,6 +10,10 @@ export const en = {
   emergencyStop: "Emergency stop",
   emergencyStopHint:
     "Stops running chats and downloads and refuses every action that needs permission until you resume. Also in the tray menu.",
+  /** Around the shortcut, which is shown as keys between the two parts. */
+  stopHotkeyBefore: "Works from anywhere with ",
+  stopHotkeyAfter: ", even while Sky is hidden.",
+  stopHotkeyNone: "No global shortcut is available for the emergency stop on this system.",
   resume: "Resume",
   whatSkyMayDo: "What Sky may do",
   whatSkyMayDoHint:
@@ -98,6 +102,9 @@ export const de: typeof en = {
   emergencyStop: "Not-Aus",
   emergencyStopHint:
     "Stoppt laufende Chats und Downloads und lehnt jede Aktion ab, die eine Berechtigung braucht, bis du auf „Fortsetzen“ klickst. Auch im Tray-Menü.",
+  stopHotkeyBefore: "Funktioniert überall mit ",
+  stopHotkeyAfter: ", auch wenn Sky ausgeblendet ist.",
+  stopHotkeyNone: "Auf diesem System ist kein globales Tastenkürzel für den Not-Aus verfügbar.",
   resume: "Fortsetzen",
   whatSkyMayDo: "Was Sky darf",
   whatSkyMayDoHint:

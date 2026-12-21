@@ -1,7 +1,11 @@
 //! Provider configuration, status and model lists.
 
-use sky_providers::{ModelInfo, ProviderError, ProviderPreset, ProviderStatus};
-use tauri::{AppHandle, State};
+use std::error::Error;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use sky_providers::{ModelInfo, ProviderError, ProviderInfo, ProviderPreset, ProviderStatus};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use super::{blocking, Feature};
 use crate::providers::{DiscoveredProvider, ProviderEntry};
@@ -13,8 +17,48 @@ include!("manifest.rs");
 pub const FEATURE: Feature = Feature {
     manifest: MANIFEST,
     handler,
-    setup: None,
+    setup: Some(setup),
 };
+
+/// Remote-provider consent is asked in a native dialog, outside the WebView
+/// (R-08): a WebView that claims the user agreed cannot add or redirect a
+/// provider to another machine on its own.
+fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
+    let handle = app.clone();
+    app.state::<AppState>()
+        .providers
+        .set_remote_consent(move |info| confirm_remote_natively(&handle, info));
+    Ok(())
+}
+
+/// One consent dialog at a time; a second request is refused at once.
+static CONSENT_OPEN: AtomicBool = AtomicBool::new(false);
+
+fn confirm_remote_natively(app: &AppHandle, info: &ProviderInfo) -> bool {
+    if CONSENT_OPEN.swap(true, Ordering::AcqRel) {
+        return false;
+    }
+    let host = crate::providers::host_of(&info.endpoint);
+    let mut dialog = app
+        .dialog()
+        .message(format!(
+            "\"{}\" sends your chats, including earlier messages, to {host}. They leave this computer. Continue only if you trust that server.",
+            info.name
+        ))
+        .title("Send chats to another computer?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            format!("Send to {host}"),
+            "Cancel".into(),
+        ));
+    if let Some(window) = app.get_webview_window(crate::shell::MAIN_WINDOW) {
+        dialog = dialog.parent(&window);
+    }
+    let agreed = dialog.blocking_show();
+    CONSENT_OPEN.store(false, Ordering::Release);
+    tracing::info!(agreed, "remote provider consent answered");
+    agreed
+}
 
 #[tauri::command]
 pub fn list_providers(state: State<'_, AppState>) -> Vec<ProviderEntry> {

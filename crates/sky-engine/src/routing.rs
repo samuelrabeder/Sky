@@ -92,9 +92,6 @@ pub struct Policy {
     pub allow_remote: bool,
     /// ...and only for providers listed here (explicit per-provider consent).
     pub consented_remote_providers: Vec<String>,
-    /// Allow [`fallback`] to pick a remote model after a local failure.
-    /// Off by default; needs its own consent.
-    pub remote_fallback: bool,
     /// Treat a capability the server did not report as present.
     pub allow_unknown_capabilities: bool,
     /// The user picked this model for everything.
@@ -344,25 +341,16 @@ pub fn route(task: &Task, candidates: &[Candidate], policy: &Policy) -> Decision
     }
 }
 
-/// Picks a replacement after `failed` could not serve the request (server
-/// down, out of memory). Local candidates are always eligible. A remote one
-/// is returned only if `policy.remote_fallback` is set and the provider is
-/// consented: the default never sends data off the machine because a local
-/// model failed.
-pub fn fallback<'a>(
-    decision: &'a Decision,
-    failed: &(String, String),
-    policy: &Policy,
-) -> Option<&'a Scored> {
-    decision.ranked.iter().find(|s| {
-        s.candidate.key() != *failed
-            && (s.candidate.locality == Locality::Local
-                || (policy.remote_fallback
-                    && policy.allow_remote
-                    && policy
-                        .consented_remote_providers
-                        .contains(&s.candidate.provider)))
-    })
+/// Picks a local replacement after `failed` could not serve the request
+/// (server down, out of memory). Only local candidates are eligible: Sky never
+/// falls back from a local model to a remote one on its own. Switching to a
+/// remote model needs the user's explicit choice for that request, made in
+/// the UI, not here.
+pub fn fallback<'a>(decision: &'a Decision, failed: &(String, String)) -> Option<&'a Scored> {
+    decision
+        .ranked
+        .iter()
+        .find(|s| s.candidate.key() != *failed && s.candidate.locality == Locality::Local)
 }
 
 #[cfg(test)]
@@ -597,9 +585,8 @@ mod tests {
         };
         let d = route(&task(TaskKind::Chat), &c, &p);
         let failed = ("ollama".to_string(), "mid".to_string());
-        let fb = fallback(&d, &failed, &p).unwrap();
+        let fb = fallback(&d, &failed).unwrap();
         assert_eq!(fb.candidate.locality, Locality::Local);
-        // all local models failed: no remote without the extra consent
         let only_remote = Decision {
             ranked: vec![Scored {
                 candidate: remote("hosted"),
@@ -607,12 +594,8 @@ mod tests {
             }],
             ..d.clone()
         };
-        assert!(fallback(&only_remote, &failed, &p).is_none());
-        let p2 = Policy {
-            remote_fallback: true,
-            ..p
-        };
-        assert!(fallback(&only_remote, &failed, &p2).is_some());
+        // all local models failed: never a remote replacement, even with consent
+        assert!(fallback(&only_remote, &failed).is_none());
     }
 
     #[test]

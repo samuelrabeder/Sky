@@ -21,8 +21,17 @@ allow = [
     "Unicode-3.0",
     "MPL-2.0",
     "CDLA-Permissive-2.0",
+    # Boost licence: permissive, no attribution in binaries required
+    # (clipboard-win, Windows clipboard via arboard).
+    "BSL-1.0",
 ]
 confidence-threshold = 0.9
+
+# Fonts embedded by egui. Only `sky-testbed` (a test application that is
+# never bundled or distributed) uses egui; Sky itself does not ship them.
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
 
 [licenses.private]
 ignore = true

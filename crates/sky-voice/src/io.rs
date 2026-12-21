@@ -385,12 +385,19 @@ mod tests {
         let mut s = BufferSource::new(&vec![0.5; 160 * 10], true);
         s.start().unwrap();
         let t0 = std::time::Instant::now();
-        while matches!(
-            s.next_frame(Duration::from_millis(5)).unwrap(),
-            CaptureEvent::Frame(_)
-        ) {}
+        let mut frames = 0;
+        loop {
+            match s.next_frame(Duration::from_millis(5)).unwrap() {
+                CaptureEvent::Frame(_) => frames += 1,
+                CaptureEvent::Ended => break,
+                CaptureEvent::Timeout => {}
+            }
+        }
         let el = t0.elapsed().as_millis();
-        assert!((80..=200).contains(&el), "10 frames took {el} ms");
+        assert_eq!(frames, 10);
+        // Never faster than real time: at least nine 10 ms gaps. A loaded CI runner may oversleep
+        // by a lot, so the upper bound only catches a hang.
+        assert!((90..5_000).contains(&el), "10 frames took {el} ms");
     }
 
     #[test]
@@ -471,7 +478,18 @@ mod tests {
     fn virtual_speaker_plays_in_real_time() {
         let sp = VirtualSpeaker::start(16_000).unwrap();
         sp.sink().enqueue(&vec![0.2; 3200], 16_000).unwrap();
-        std::thread::sleep(Duration::from_millis(400));
+        // 3200 samples are 200 ms of audio: not drained at once ...
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            sp.sink().stats().queued_samples > 0,
+            "drained faster than real time"
+        );
+        // ... but drained eventually. A loaded CI runner can delay the drain thread by far more
+        // than the audio is long, so wait for it instead of sleeping a fixed time.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while sp.sink().stats().queued_samples > 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert_eq!(sp.sink().stats().queued_samples, 0);
         let cap = sp.captured();
         assert!(cap.iter().filter(|s| **s > 0.1).count() >= 3000);

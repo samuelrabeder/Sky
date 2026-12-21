@@ -12,7 +12,7 @@ use super::Feature;
 use crate::error::AppError;
 use crate::permissions::{
     broker_error, overview, parse_scope, trigger_emergency_stop, PermissionOverview, PromptEvent,
-    MAX_AUDIT_PAGE,
+    StopHotkey, MAX_AUDIT_PAGE,
 };
 use crate::state::AppState;
 
@@ -24,9 +24,13 @@ pub const FEATURE: Feature = Feature {
     setup: Some(setup),
 };
 
-/// Connects the broker to the window, so questions can be asked.
+/// Connects the broker to the window, so questions can be asked, and
+/// registers the emergency-stop shortcut. Runs after the settings feature,
+/// so the show/hide shortcut is already known and keeps its combination.
 fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     crate::permissions::install_notifier(app);
+    app.manage(StopHotkey::default());
+    crate::permissions::register_stop_hotkey(app);
     Ok(())
 }
 
@@ -44,8 +48,11 @@ pub fn watch_permission_prompts(state: State<'_, AppState>, on_event: Channel<Pr
 }
 
 #[tauri::command]
-pub fn permission_overview(state: State<'_, AppState>) -> PermissionOverview {
-    overview(&state)
+pub fn permission_overview(
+    state: State<'_, AppState>,
+    hotkey: State<'_, StopHotkey>,
+) -> PermissionOverview {
+    overview(&state, &hotkey)
 }
 
 #[tauri::command]
@@ -69,7 +76,7 @@ async fn change(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         f(&state).map_err(broker_error)?;
-        Ok(overview(&state))
+        Ok(overview(&state, &app.state::<StopHotkey>()))
     })
     .await
     .map_err(|e| AppError::SettingFailed(format!("background task failed: {e}")))?
@@ -135,15 +142,21 @@ pub async fn clear_permission_audit(app: AppHandle) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub fn emergency_stop(state: State<'_, AppState>) -> PermissionOverview {
+pub fn emergency_stop(
+    state: State<'_, AppState>,
+    hotkey: State<'_, StopHotkey>,
+) -> PermissionOverview {
     trigger_emergency_stop(&state);
-    overview(&state)
+    overview(&state, &hotkey)
 }
 
 #[tauri::command]
-pub fn resume_permissions(state: State<'_, AppState>) -> PermissionOverview {
+pub fn resume_permissions(
+    state: State<'_, AppState>,
+    hotkey: State<'_, StopHotkey>,
+) -> PermissionOverview {
     state.permissions.resume();
     state.send_prompt_event(PromptEvent::Stopped { stopped: false });
-    overview(&state)
+    overview(&state, &hotkey)
 }
 

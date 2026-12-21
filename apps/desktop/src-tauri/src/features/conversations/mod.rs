@@ -11,7 +11,7 @@ use serde_json::Value;
 use sky_providers::{ChatMessage, ChatRequest, ImageAttachment, Role};
 use sky_store::conversations::{
     Conversation, ConversationError, ConversationSummary, ExportFormat, MessagePatch,
-    NewConversation, NewImage, NewMessage, SearchHit, StoredMessage,
+    NewConversation, NewImage, NewMessage, SearchHit, StoredImage, StoredMessage,
 };
 use tauri::AppHandle;
 
@@ -144,7 +144,11 @@ mod ops {
     }
 
     pub fn get(store: &Store, id: &str) -> R<Conversation> {
-        store.conversation(id).map_err(store_error)
+        store.conversation_outline(id).map_err(store_error)
+    }
+
+    pub fn images(store: &Store, message_id: &str) -> R<Vec<StoredImage>> {
+        store.message_images(message_id).map_err(store_error)
     }
 
     pub fn append(store: &Store, conversation_id: &str, mut message: NewMessage) -> R<StoredMessage> {
@@ -282,10 +286,20 @@ pub async fn create_conversation(
     .await
 }
 
-/// The conversation with its whole message tree, images included.
+/// The conversation with its whole message tree. Images with a thumbnail
+/// come without their bytes (ADR 0013); `get_message_images` loads them.
 #[tauri::command]
 pub async fn get_conversation(app: AppHandle, id: String) -> Result<Conversation, AppError> {
     blocking(&app, move |state| ops::get(&state.store, &id)).await
+}
+
+/// The images of one message with their bytes, for re-sending or editing it.
+#[tauri::command]
+pub async fn get_message_images(
+    app: AppHandle,
+    message_id: String,
+) -> Result<Vec<StoredImage>, AppError> {
+    blocking(&app, move |state| ops::images(&state.store, &message_id)).await
 }
 
 /// Adds a message and makes it the active leaf.

@@ -92,7 +92,21 @@ pub struct ProviderManager {
     builtin_saved: Mutex<Option<ProviderConfig>>,
     /// Endpoint forced by `SKY_OLLAMA_URL`, if it was valid.
     env_url: Option<String>,
+    /// Asks the user outside the WebView before a provider may send chats to
+    /// another machine (R-08). Without one (tests, headless tools) the
+    /// window's `confirm_remote` flag alone decides.
+    remote_consent: RwLock<Option<Arc<RemoteConsent>>>,
 }
+
+enum BuiltinUpdate {
+    Done(ProviderEntry),
+    /// The new endpoint is remote and needs the user's confirmation first.
+    Ask(ProviderInfo),
+}
+
+/// Shows the user where chats will go and returns whether they agreed.
+/// Called from a blocking worker thread, never from the async runtime.
+pub type RemoteConsent = dyn Fn(&ProviderInfo) -> bool + Send + Sync;
 
 impl ProviderManager {
     /// Loads the built-in Ollama provider (at `ollama_url` or the default)
@@ -150,6 +164,7 @@ impl ProviderManager {
             id_counter: AtomicU64::new(0),
             builtin_saved: Mutex::new(saved),
             env_url,
+            remote_consent: RwLock::new(None),
         };
 
         match build_provider(&builtin, None) {
@@ -195,6 +210,51 @@ impl ProviderManager {
         self.instances().iter().map(|i| i.entry.clone()).collect()
     }
 
+    /// Installs the out-of-WebView confirmation for remote providers.
+    pub fn set_remote_consent(
+        &self,
+        consent: impl Fn(&ProviderInfo) -> bool + Send + Sync + 'static,
+    ) {
+        *self
+            .remote_consent
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(consent));
+    }
+
+    fn has_remote_consent(&self) -> bool {
+        self.remote_consent
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    /// A remote provider needs the window's confirmation and, when a
+    /// confirmation outside the WebView is installed, the user's answer
+    /// there too. A WebView that sends `confirm_remote: true` on its own
+    /// therefore cannot add a remote provider.
+    fn check_remote_consent(
+        &self,
+        info: &ProviderInfo,
+        confirmed: bool,
+    ) -> Result<(), ProviderError> {
+        check_remote_consent(info, confirmed)?;
+        if info.kind != ProviderKind::Remote {
+            return Ok(());
+        }
+        let consent = self
+            .remote_consent
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        match consent {
+            Some(ask) if !ask(info) => Err(ProviderError::InvalidRequest(format!(
+                "sending chats to {} was not confirmed",
+                host_of(&info.endpoint)
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     /// Adds a provider. A remote provider needs `confirm_remote` (the user
     /// confirmed where messages will go). The key, if any, is stored before
     /// anything else changes, so a failing credential store leaves no
@@ -224,7 +284,7 @@ impl ProviderManager {
         let key = clean_key(api_key)?;
         let provider = build_provider(&config, key.clone())?;
         let info = provider.info();
-        check_remote_consent(&info, confirm_remote)?;
+        self.check_remote_consent(&info, confirm_remote)?;
         check_key_transport(&info, key.is_some())?;
         if let Some(key) = &key {
             self.store_key(&config.id, key)?;
@@ -272,7 +332,7 @@ impl ProviderManager {
         let provider = build_provider(&config, key.clone())?;
         let info = provider.info();
         if info.endpoint != old.info.endpoint || info.kind != old.info.kind {
-            check_remote_consent(&info, confirm_remote)?;
+            self.check_remote_consent(&info, confirm_remote)?;
         }
         check_key_transport(&info, key.is_some())?;
 
@@ -302,6 +362,35 @@ impl ProviderManager {
         base_url: Option<String>,
         confirm_remote: bool,
     ) -> Result<ProviderEntry, ProviderError> {
+        // The confirmation outside the WebView waits for the user, so it is
+        // asked without the instances lock; the update then runs again for
+        // exactly the endpoint the user saw.
+        match self.update_builtin_once(name.clone(), base_url.clone(), confirm_remote, None)? {
+            BuiltinUpdate::Done(entry) => Ok(entry),
+            BuiltinUpdate::Ask(info) => {
+                self.check_remote_consent(&info, confirm_remote)?;
+                match self.update_builtin_once(
+                    name,
+                    base_url,
+                    confirm_remote,
+                    Some(&info.endpoint),
+                )? {
+                    BuiltinUpdate::Done(entry) => Ok(entry),
+                    BuiltinUpdate::Ask(_) => Err(ProviderError::InvalidRequest(
+                        "the provider changed while the confirmation was open; try again".into(),
+                    )),
+                }
+            }
+        }
+    }
+
+    fn update_builtin_once(
+        &self,
+        name: Option<String>,
+        base_url: Option<String>,
+        confirm_remote: bool,
+        confirmed_endpoint: Option<&str>,
+    ) -> Result<BuiltinUpdate, ProviderError> {
         // Take the instances lock before reading the saved entry, so two
         // concurrent updates cannot both start from the same saved state.
         let mut instances = self.instances();
@@ -347,6 +436,12 @@ impl ProviderManager {
         let old = &instances[index].entry.info;
         if info.endpoint != old.endpoint || info.kind != old.kind {
             check_remote_consent(&info, confirm_remote)?;
+            if info.kind == ProviderKind::Remote
+                && self.has_remote_consent()
+                && confirmed_endpoint != Some(info.endpoint.as_str())
+            {
+                return Ok(BuiltinUpdate::Ask(info));
+            }
         }
         let saved = (!next.name.is_empty() || next.base_url.is_some()).then_some(next);
         self.write_file(&user_configs(&instances), saved.as_ref())?;
@@ -358,7 +453,7 @@ impl ProviderManager {
             config: effective,
             entry: entry.clone(),
         };
-        Ok(entry)
+        Ok(BuiltinUpdate::Done(entry))
     }
 
     /// Stores (or, with an empty key, deletes) a provider's API key.
@@ -696,7 +791,7 @@ fn same_url(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
-fn host_of(endpoint: &str) -> String {
+pub(crate) fn host_of(endpoint: &str) -> String {
     url::Url::parse(endpoint)
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))
@@ -785,6 +880,7 @@ fn clean_key(key: Option<String>) -> Result<Option<String>, ProviderError> {
 mod tests {
     use super::*;
     use crate::secrets::MemoryStore;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn manager(dir: &Path) -> (ProviderManager, Vec<String>) {
         ProviderManager::load(None, Some(dir), Arc::new(MemoryStore::default()))
@@ -1012,6 +1108,67 @@ mod tests {
             .is_ok());
         // Renaming alone does not.
         assert!(m.update(&id, Some("LAN".into()), None, false).is_ok());
+    }
+
+    #[test]
+    fn the_native_confirmation_decides_after_the_window_flag() {
+        let dir = tempdir();
+        let (m, _) = manager(&dir);
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let answer = Arc::new(AtomicBool::new(false));
+        {
+            let asked = asked.clone();
+            let answer = answer.clone();
+            m.set_remote_consent(move |info| {
+                asked.lock().unwrap().push(info.endpoint.clone());
+                answer.load(Ordering::SeqCst)
+            });
+        }
+        // The window's flag alone is not enough once a native question exists.
+        let err = m.add("openai", None, None, None, true).unwrap_err();
+        assert_eq!(err.code(), "invalidRequest");
+        assert!(err.to_string().contains("was not confirmed"), "{err}");
+        assert_eq!(m.entries().len(), 1, "nothing was added");
+        // Without the window's flag the user is not even asked.
+        assert!(m.add("openai", None, None, None, false).is_err());
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        // Local providers are never asked about.
+        let id = m.add("lmStudio", None, None, None, true).unwrap().info.id;
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        // Re-pointing at another machine asks again; agreeing applies it.
+        answer.store(true, Ordering::SeqCst);
+        m.update(&id, None, Some("http://192.168.1.20:1234/v1".into()), true)
+            .unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        assert!(m.add("openai", None, None, None, true).is_ok());
+    }
+
+    #[test]
+    fn the_builtin_provider_asks_without_holding_the_provider_lock() {
+        let dir = tempdir();
+        let (m, _) = manager(&dir);
+        let m = Arc::new(m);
+        let seen = Arc::new(AtomicBool::new(false));
+        {
+            let weak = Arc::downgrade(&m);
+            let seen = seen.clone();
+            m.set_remote_consent(move |_| {
+                // Listing providers while the question is open must not block.
+                let m = weak.upgrade().unwrap();
+                seen.store(m.entries().len() == 1, Ordering::SeqCst);
+                true
+            });
+        }
+        let entry = m
+            .update(
+                BUILTIN_OLLAMA_ID,
+                None,
+                Some("http://192.168.1.30:11434".into()),
+                true,
+            )
+            .unwrap();
+        assert!(seen.load(Ordering::SeqCst));
+        assert!(entry.info.endpoint.contains("192.168.1.30"));
     }
 
     #[test]

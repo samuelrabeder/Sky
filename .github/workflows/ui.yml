@@ -18,6 +18,8 @@ permissions:
 jobs:
   e2e:
     name: Lab and app end-to-end (Chromium)
+    # Runs only in the main repository; forks and mirrors skip it.
+    if: github.repository == 'samuelrabeder/Sky'
     runs-on: ubuntu-24.04
     defaults:
       run:

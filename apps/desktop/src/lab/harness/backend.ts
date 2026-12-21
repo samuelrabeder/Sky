@@ -14,6 +14,7 @@ import type {
   PullEvent,
   SettingsPatch,
 } from "../../lib/types";
+import { FakeStore, type StoreSeed } from "./store";
 
 // A scripted stand-in for the Rust commands in src-tauri/src/commands.rs. It is only loaded by
 // harness.html (a test entry point); the production build never includes it. Playwright drives
@@ -47,6 +48,11 @@ export interface Scenario {
   failOnce: Record<string, ProviderError>;
   /** Artificial latency of every command, in milliseconds. */
   latency: number;
+  /**
+   * Saved chats, read when the page loads. Null (the default): the conversation commands are
+   * unknown, so the app keeps chats in memory only, as with an unavailable store.
+   */
+  store: StoreSeed | null;
 }
 
 export interface RecordedCall {
@@ -153,6 +159,7 @@ export function defaultScenario(): Scenario {
     failures: {},
     failOnce: {},
     latency: 0,
+    store: null,
   };
 }
 
@@ -206,6 +213,7 @@ function recordable(args: unknown): unknown {
 
 export function installBackend(): SkyMock {
   const scenario: Scenario = { ...defaultScenario(), ...(window.__skyMockInit ?? {}) };
+  const store = scenario.store ? new FakeStore(scenario.store) : null;
   const calls: RecordedCall[] = [];
   /** Running chats and pulls: request id -> cancel. */
   const running = new Map<string, () => void>();
@@ -281,6 +289,8 @@ export function installBackend(): SkyMock {
     const failure = scenario.failures[cmd];
     if (failure) fail(failure);
 
+    const stored = store?.handle(cmd, args);
+    if (stored !== undefined) return stored;
     switch (cmd) {
       case "app_info":
         return scenario.appInfo;

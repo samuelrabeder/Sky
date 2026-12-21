@@ -1,4 +1,6 @@
 import { reducer, type Action, type Turn, type TurnAttachments, type TurnOrigin, type TurnProvider } from "./conversation";
+import { withImageData } from "./lazyImages";
+import type { StoredImage } from "./types";
 
 /**
  * A conversation as a tree of turns (chapter 07 part 3). Editing a user message or regenerating a
@@ -32,6 +34,8 @@ export type TreeAction =
   | { type: "select"; leafId: string }
   /** Replaces the whole tree (a conversation read from the store). */
   | { type: "load"; tree: Tree }
+  /** Fills in the image bytes of a stored user turn, loaded after the tree (see `lazyImages`). */
+  | { type: "images"; id: string; images: readonly Pick<StoredImage, "mimeType" | "data">[] }
   | Extract<Action, { type: "event" | "finish" | "cancelled" | "failed" }>;
 
 const parentOf = (t: Turn): string | null => t.parentId ?? null;
@@ -78,6 +82,16 @@ export function treeReducer(tree: Tree, action: TreeAction): Tree {
       return { ...tree, leafId: action.leafId };
     case "load":
       return action.tree;
+    case "images": {
+      const index = tree.turns.findIndex((t) => t.id === action.id);
+      const turn = tree.turns[index];
+      if (!turn) return tree;
+      const next = withImageData(turn, action.images);
+      if (next === turn) return tree;
+      const turns = [...tree.turns];
+      turns[index] = next;
+      return { ...tree, turns };
+    }
     default: {
       // Updates of one turn: the flat reducer already does them by id, on any list.
       const turns = reducer(tree.turns, action);

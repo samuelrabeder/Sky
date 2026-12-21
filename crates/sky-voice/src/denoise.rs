@@ -102,7 +102,7 @@ mod tests {
         let mut d = Denoiser::new().unwrap();
         let input = noise(16_000 * 2, 0.1, 42);
         let mut out = Vec::new();
-        for f in input.chunks_exact(FRAME_SAMPLES) {
+        for f in input.as_chunks::<FRAME_SAMPLES>().0 {
             out.extend(d.process_frame(f).unwrap());
         }
         let tail_in = rms(&input[16_000..]);

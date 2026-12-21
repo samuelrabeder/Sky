@@ -121,9 +121,17 @@ impl EspeakPhonemizer {
                     self.program
                 ))
             })?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(text.as_bytes())?;
-        }
+        // Write on a helper thread: with long input both pipes can fill up
+        // (espeak blocks writing its output while we block writing its input)
+        // if one thread did both in turn. Dropping the handle at the end of
+        // the thread closes stdin. If the child exits or is killed early the
+        // write fails and the thread ends; that error is not interesting.
+        let writer = child.stdin.take().map(|mut stdin| {
+            let text = text.to_owned();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(text.as_bytes());
+            })
+        });
         // Read on a helper thread so the timeout can be enforced.
         let mut stdout = child
             .stdout
@@ -150,6 +158,9 @@ impl EspeakPhonemizer {
                 }
                 None => std::thread::sleep(Duration::from_millis(2)),
             }
+        }
+        if let Some(writer) = writer {
+            let _ = writer.join();
         }
         reader
             .join()
@@ -238,5 +249,44 @@ mod tests {
         // Shell metacharacters travel as data through stdin, never through a shell.
         assert!(p.phonemize("a; echo hacked > /tmp/sky_pwned $(id)").is_ok());
         assert!(!std::path::Path::new("/tmp/sky_pwned").exists());
+    }
+
+    /// A program that never reads its input: a blocking write on the calling
+    /// thread would hang forever, past the timeout.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_ignores_its_input_times_out_instead_of_blocking() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("deaf-espeak");
+        std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut p = EspeakPhonemizer::new(script.to_string_lossy(), "en").unwrap();
+        p.timeout = Duration::from_millis(500);
+        // Several pipe buffers (64 KiB each) of input without punctuation.
+        let text = "hello world ".repeat(40_000);
+        let started = Instant::now();
+        let err = p.phonemize(&text).unwrap_err();
+        assert!(err.to_string().contains("timed out"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn long_input_is_phonemized_through_the_pipes() {
+        if !EspeakPhonemizer::available("espeak-ng") {
+            eprintln!("espeak-ng not installed; skipping");
+            return;
+        }
+        let mut p = EspeakPhonemizer::new("espeak-ng", "en").unwrap();
+        p.timeout = Duration::from_secs(20);
+        // One segment without punctuation (the phonemizer starts one espeak
+        // process per segment): more than a pipe buffer in and out.
+        let text = "hello world ".repeat(8_000);
+        let cps = p.phonemize(&text).unwrap();
+        assert!(cps.len() > 64 * 1024, "{}", cps.len());
     }
 }

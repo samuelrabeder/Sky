@@ -398,3 +398,45 @@ test("switching to a remote provider with a conversation asks first and starts a
   expect(calls[1]?.providerId).toBe("openai");
   expect(calls[1]?.request.messages).toEqual([{ role: "user", content: "New question" }]);
 });
+
+test("a remote provider is selected only after its key is accepted; nothing falls back to it (V6-8)", async ({ page }) => {
+  await openReady(page, {
+    providers: [
+      {
+        id: "ollama",
+        name: "Ollama",
+        kind: "local",
+        endpoint: "http://127.0.0.1:11434",
+        preset: "ollama",
+        requiresApiKey: false,
+        hasApiKey: false,
+        removable: false,
+        canManageModels: true,
+        endpointLocked: false,
+        insecureTransport: false,
+      },
+      OPENAI,
+    ],
+    models: { ollama: [model("local-model")], openai: [model("gpt-test")] },
+    status: { openai: { state: "unavailable", reason: "the API key was rejected" } },
+  });
+
+  await page.getByRole("button", { name: /^Provider and model:/ }).click();
+  await page.getByRole("radio", { name: /OpenAI/ }).click();
+  await expect(page.getByText("Sky stays with the current provider: OpenAI is not available (the API key was rejected).")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Provider and model: Ollama · local-model/ })).toBeVisible();
+
+  // The local provider keeps answering; no request goes to the rejected one.
+  await send(page, "Still local?");
+  await expect(replies(page).last()).toContainText("Hello from the fake backend.");
+  expect((await chatCalls(page)).map((c) => c.providerId)).toEqual(["ollama"]);
+
+  // Once the key works, the same pick switches.
+  await setScenario(page, { status: {} });
+  await page.getByRole("button", { name: /^Provider and model:/ }).click();
+  await page.getByRole("radio", { name: /OpenAI/ }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Switch to OpenAI" });
+  await confirm.getByRole("button", { name: "Switch" }).click();
+  await expect(page.getByRole("button", { name: /^Provider and model: OpenAI · gpt-test, remote provider$/ })).toBeVisible();
+});

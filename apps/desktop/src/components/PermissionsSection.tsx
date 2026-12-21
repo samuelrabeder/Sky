@@ -14,6 +14,7 @@ import {
   type Mode,
   type PermissionOverview,
 } from "../lib/permissions";
+import { formatShortcut } from "../lib/shortcut";
 import { stopState } from "../lib/stopState";
 
 const small =
@@ -91,6 +92,17 @@ export function PermissionsSection() {
           {t.emergencyStop}
         </h2>
         <p className="text-muted">{t.emergencyStopHint}</p>
+        <p className="text-muted">
+          {overview.stopHotkey ? (
+            <>
+              {t.stopHotkeyBefore}
+              <kbd className="font-mono">{formatShortcut(overview.stopHotkey, navigator.platform)}</kbd>
+              {t.stopHotkeyAfter}
+            </>
+          ) : (
+            t.stopHotkeyNone
+          )}
+        </p>
         <div>
           {stopped ? (
             <button type="button" className={small} disabled={busy} onClick={() => void run(permissionsApi.resume)}>

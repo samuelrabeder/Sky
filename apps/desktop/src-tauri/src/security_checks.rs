@@ -206,3 +206,29 @@ fn the_webview_has_no_updater_permission() {
         "the webview must reach the updater only through Sky's update commands"
     );
 }
+
+/// V6-8: a chat goes to exactly the provider the window named. The chat
+/// feature looks that one provider up and never looks at the others, so a
+/// failing provider cannot hand the request to another one (local or cloud).
+#[test]
+fn chat_requests_never_fall_back_to_another_provider() {
+    let chat = include_str!("features/chat/mod.rs");
+    let code = chat.split("#[cfg(test)]").next().unwrap_or(chat);
+    assert_eq!(
+        code.matches("providers.get(&provider_id)").count(),
+        1,
+        "the chat command must look up only the requested provider"
+    );
+    for forbidden in [
+        "entries()",
+        "registry()",
+        "instances()",
+        ".providers.list",
+        "fallback",
+    ] {
+        assert!(
+            !code.contains(forbidden),
+            "features/chat must not look at other providers ({forbidden})"
+        );
+    }
+}

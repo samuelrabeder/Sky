@@ -11,6 +11,7 @@ import {
   resolveStartupProviderId,
   conversationMustClear,
   startupDefaultUsable,
+  switchAllowed,
   switchNeedsConfirmation,
 } from "./providers";
 import type { DiscoveredProvider, ModelCapabilities, ModelInfo, ProviderEntry } from "./types";
@@ -97,6 +98,20 @@ describe("resolveStartupProviderId", () => {
   });
   it("does not treat a remote provider named ollama as the built-in one", () => {
     expect(resolveStartupProviderId([entry("ollama", "remote"), entry("lm", "local")], null)).toBe("lm");
+  });
+});
+
+describe("switchAllowed (V6-8)", () => {
+  const ok = { state: "available", version: null } as const;
+  const rejected = { state: "unavailable", reason: "the API key was rejected" } as const;
+  it("always allows a local provider", () => {
+    expect(switchAllowed({ kind: "local" }, null)).toBe(true);
+    expect(switchAllowed({ kind: "local" }, rejected)).toBe(true);
+  });
+  it("allows a remote provider only after a successful status check", () => {
+    expect(switchAllowed({ kind: "remote" }, ok)).toBe(true);
+    expect(switchAllowed({ kind: "remote" }, rejected)).toBe(false);
+    expect(switchAllowed({ kind: "remote" }, null)).toBe(false);
   });
 });
 

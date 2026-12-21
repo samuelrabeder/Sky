@@ -433,9 +433,15 @@ export interface ConversationSummary {
 /** An image stored with a message. `data` is base64 without a `data:` prefix. */
 export interface StoredImage {
   mimeType: string;
-  data: string;
+  /**
+   * Standard base64. Left out by `get_conversation` when a thumbnail stands in for the image;
+   * `get_message_images` returns it.
+   */
+  data?: string;
   /** Small preview (`data:` URL), when one was made at attach time. */
   thumb?: string;
+  /** Size of the image in bytes, also when `data` was left out. */
+  bytes: number;
 }
 
 /** Metadata of a text file whose text is already inlined into the message content. */
@@ -478,6 +484,14 @@ export interface Conversation {
   messages: StoredMessage[];
 }
 
+/** An image sent to the store with a new message: bytes are required. */
+export interface NewImage {
+  mimeType: string;
+  /** Standard base64. */
+  data: string;
+  thumb?: string;
+}
+
 export interface NewMessage {
   /** 1 to 64 characters from `[A-Za-z0-9_-]`; generated in Rust when omitted. */
   id?: string;
@@ -486,7 +500,7 @@ export interface NewMessage {
   content: string;
   reasoning?: string;
   files?: StoredFile[];
-  images?: StoredImage[];
+  images?: NewImage[];
   status: MessageStatus;
   error?: string;
   providerId?: string;

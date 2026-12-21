@@ -255,6 +255,8 @@ pub fn apple_gpu_from_brand(brand: &str) -> Option<GpuInfo> {
 
 /// Runs `program` and returns stdout, or `None` on failure or timeout.
 pub fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
+    /// Upper bound for captured output; detection tools print a few KiB.
+    const MAX_OUTPUT: u64 = 1024 * 1024;
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -262,19 +264,23 @@ pub fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Opti
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    // Drain stdout while the child runs, so a chatty tool cannot block on a
+    // full pipe and run into the timeout.
+    let stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("sky-hw-read".into())
+        .spawn(move || {
+            let mut out = Vec::new();
+            let res =
+                std::io::Read::read_to_end(&mut std::io::Read::take(stdout, MAX_OUTPUT), &mut out);
+            let _ = tx.send(res.ok().map(|_| out));
+        })
+        .ok()?;
     let start = Instant::now();
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                let mut out = String::new();
-                if let Some(mut s) = child.stdout.take() {
-                    std::io::Read::read_to_string(&mut s, &mut out).ok()?;
-                }
-                return Some(out);
-            }
+            Ok(Some(status)) => break status,
             Ok(None) if start.elapsed() < timeout => std::thread::sleep(Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
@@ -282,7 +288,17 @@ pub fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Opti
                 return None;
             }
         }
+    };
+    if !status.success() {
+        return None;
     }
+    // A grandchild may keep the pipe open after the child exited; never wait
+    // past the overall timeout for the rest of the output.
+    let left = timeout
+        .saturating_sub(start.elapsed())
+        .max(Duration::from_millis(100));
+    let bytes = rx.recv_timeout(left).ok()??;
+    String::from_utf8(bytes).ok()
 }
 
 /// Detects the hardware of this machine. Never fails: missing tools simply
@@ -506,6 +522,28 @@ mod tests {
             Duration::from_millis(200)
         )
         .is_none());
+    }
+
+    /// R-27: output larger than a pipe buffer (64 KiB on Linux) must not
+    /// stall the child until the timeout.
+    #[cfg(unix)]
+    #[test]
+    fn large_output_is_drained_while_the_child_runs() {
+        let out = run_with_timeout(
+            "sh",
+            &["-c", "head -c 300000 /dev/zero | tr '\\0' x"],
+            Duration::from_secs(5),
+        )
+        .expect("command finishes before the timeout");
+        assert_eq!(out.len(), 300_000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slow_program_hits_the_timeout() {
+        let t0 = Instant::now();
+        assert!(run_with_timeout("sleep", &["5"], Duration::from_millis(200)).is_none());
+        assert!(t0.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

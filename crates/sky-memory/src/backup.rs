@@ -161,7 +161,12 @@ impl MemoryEngine {
             let _ = std::fs::remove_file(&tmp);
             return Err(e);
         }
-        std::fs::File::open(&tmp)?.sync_all()?;
+        // Opened for writing: on Windows `sync_all` (FlushFileBuffers) on a read-only handle fails
+        // with "Access is denied".
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
         std::fs::rename(&tmp, &final_path)?;
         let size = std::fs::metadata(&final_path)?.len();
         Ok(BackupInfo {

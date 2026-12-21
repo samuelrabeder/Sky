@@ -181,7 +181,8 @@ function storedAttachments(message: StoredMessage): TurnAttachments | undefined 
   const images = (message.images ?? []).map((img, i) => ({
     name: `Image ${i + 1}`,
     mimeType: img.mimeType,
-    data: img.data,
+    // Empty until loaded when a thumbnail stands in for the image (lib/lazyImages).
+    data: img.data ?? "",
     ...(img.thumb !== undefined && { thumb: img.thumb }),
   }));
   if (files.length === 0 && images.length === 0) return undefined;

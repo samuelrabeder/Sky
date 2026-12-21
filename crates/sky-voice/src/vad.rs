@@ -130,7 +130,9 @@ mod tests {
 
     fn run(v: &mut EnergyVad, samples: &[f32]) -> Vec<bool> {
         samples
-            .chunks_exact(160)
+            .as_chunks::<160>()
+            .0
+            .iter()
             .map(|f| v.process(f).unwrap())
             .collect()
     }

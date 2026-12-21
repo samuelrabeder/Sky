@@ -84,6 +84,8 @@ export interface PermissionOverview {
   policies: PolicyView[];
   pending: PendingPrompt[];
   stopped: boolean;
+  /** Global shortcut that triggers the emergency stop; null when none could be registered. */
+  stopHotkey: string | null;
 }
 
 export interface AuditEntry {

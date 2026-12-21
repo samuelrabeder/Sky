@@ -259,6 +259,7 @@ mod tests {
             "delete_all_conversations",
             "search_conversations",
             "export_conversation",
+            "get_message_images",
             "resource_status",
             "model_plan",
             "unload_model",

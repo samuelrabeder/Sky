@@ -145,8 +145,10 @@ mod tests {
         let mut e = EchoCanceller::new(200).unwrap();
         let mut residual = Vec::new();
         for (f, m) in far
-            .chunks_exact(FRAME_SAMPLES)
-            .zip(echo.chunks_exact(FRAME_SAMPLES))
+            .as_chunks::<FRAME_SAMPLES>()
+            .0
+            .iter()
+            .zip(echo.as_chunks::<FRAME_SAMPLES>().0)
         {
             e.render(f);
             residual.extend(e.process_capture(m).unwrap());

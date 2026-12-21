@@ -47,7 +47,7 @@ Ollama itself keeps its models and may keep its own logs; that is outside Sky's 
 
 ## Your controls
 
-Today: choose which providers Sky talks to, remove a provider together with its stored key, set or revoke per-capability permissions (Settings → Permissions), use the emergency stop (Settings or tray), and quit Sky from the tray. Planned: a global hotkey for the emergency stop, deletion of all stored data in one step, and an opt-in for every remote service. Details: [security/PRIVACY.md](security/PRIVACY.md).
+Today: choose which providers Sky talks to, remove a provider together with its stored key, set or revoke per-capability permissions (Settings → Permissions), use the emergency stop (Settings, tray or global shortcut), and quit Sky from the tray. Planned: deletion of all stored data in one step, and an opt-in for every remote service. Details: [security/PRIVACY.md](security/PRIVACY.md).
 
 ## Questions
 

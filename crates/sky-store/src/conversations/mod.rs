@@ -200,14 +200,19 @@ fn base64_bytes<S: Serializer>(bytes: &[u8], s: S) -> std::result::Result<S::Ok,
 }
 
 /// An image stored with a message. `data` is serialised as standard base64.
+///
+/// [`Store::conversation_outline`] leaves `data` empty (not serialised) for
+/// images that have a thumbnail; [`Store::message_images`] loads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredImage {
     pub mime_type: String,
-    #[serde(serialize_with = "base64_bytes")]
+    #[serde(serialize_with = "base64_bytes", skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// Size of the image in bytes, also when `data` was left out.
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -690,6 +695,17 @@ fn message_from_row(row: &Row<'_>, read_only: bool) -> rusqlite::Result<StoredMe
     })
 }
 
+/// Columns read by [`image_from_row`]. With `with_data` false, the bytes of
+/// images that have a thumbnail are not read (the thumbnail stands in for
+/// them until [`Store::message_images`] is asked).
+fn image_columns(with_data: bool) -> &'static str {
+    if with_data {
+        "i.message_id, i.mime_type, i.data, i.thumb, length(i.data)"
+    } else {
+        "i.message_id, i.mime_type, CASE WHEN i.thumb IS NULL THEN i.data ELSE X'' END, i.thumb, length(i.data)"
+    }
+}
+
 fn image_from_row(row: &Row<'_>) -> rusqlite::Result<(String, StoredImage)> {
     Ok((
         row.get(0)?,
@@ -697,6 +713,8 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<(String, StoredImage)> {
             mime_type: row.get(1)?,
             data: row.get(2)?,
             thumb: row.get(3)?,
+            // `length()` of a BLOB is never negative.
+            bytes: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
         },
     ))
 }
@@ -750,10 +768,10 @@ fn load_message(conn: &Connection, id: &str, read_only: bool) -> Result<StoredMe
         )
         .optional()?
         .ok_or_else(message_not_found)?;
-    let mut stmt = conn.prepare(
-        "SELECT message_id, mime_type, data, thumb FROM message_images
-         WHERE message_id = ?1 ORDER BY idx",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM message_images i WHERE i.message_id = ?1 ORDER BY i.idx",
+        image_columns(true)
+    ))?;
     message.images = stmt
         .query_map([id], image_from_row)?
         .map(|r| r.map(|(_, image)| image))
@@ -904,6 +922,42 @@ impl Store {
 
     /// The conversation with every message (all branches) and image.
     pub fn conversation(&self, id: &str) -> Result<Conversation> {
+        self.load_conversation(id, true)
+    }
+
+    /// The conversation like [`Store::conversation`], but images that have a
+    /// thumbnail come without their bytes (`data` empty, `bytes` set): opening
+    /// a chat with many large images stays fast. [`Store::message_images`]
+    /// loads them when they are needed.
+    pub fn conversation_outline(&self, id: &str) -> Result<Conversation> {
+        self.load_conversation(id, false)
+    }
+
+    /// The images of one message, with their bytes, in order. Empty for a
+    /// message without images.
+    pub fn message_images(&self, message_id: &str) -> Result<Vec<StoredImage>> {
+        check_id("message id", message_id)?;
+        let conn = self.conn();
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1)",
+            [message_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(message_not_found());
+        }
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {} FROM message_images i WHERE i.message_id = ?1 ORDER BY i.idx",
+            image_columns(true)
+        ))?;
+        let images = stmt
+            .query_map([message_id], image_from_row)?
+            .map(|r| r.map(|(_, image)| image))
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(images)
+    }
+
+    fn load_conversation(&self, id: &str, with_image_data: bool) -> Result<Conversation> {
         check_id("conversation id", id)?;
         let read_only = self.read_only_reason().is_some();
         let conn = self.conn();
@@ -924,11 +978,12 @@ impl Store {
         let mut messages = stmt
             .query_map([id], |r| message_from_row(r, read_only))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut stmt = conn.prepare(
-            "SELECT i.message_id, i.mime_type, i.data, i.thumb
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {}
              FROM message_images i JOIN messages m ON m.id = i.message_id
              WHERE m.conversation_id = ?1 ORDER BY i.message_id, i.idx",
-        )?;
+            image_columns(with_image_data)
+        ))?;
         let mut images: HashMap<String, Vec<StoredImage>> = HashMap::new();
         for row in stmt.query_map([id], image_from_row)? {
             let (message_id, image) = row?;

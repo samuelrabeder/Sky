@@ -522,6 +522,59 @@ fn images_are_stored_as_bytes_and_returned_as_base64() {
 }
 
 #[test]
+fn the_outline_leaves_out_image_bytes_that_a_thumbnail_stands_in_for() {
+    let s = store();
+    let c = conv(&s);
+    let big = png(5000);
+    let small = png(7);
+    let mut m = msg(None, MessageRole::User, "look");
+    let mut thumbed = image(&big);
+    thumbed.thumb = Some(format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(png(10))
+    ));
+    m.images = vec![thumbed, image(&small)];
+    let id = s.append_message(&c, m).unwrap().id;
+    append(&s, &c, Some(&id), MessageRole::Assistant, "nice");
+
+    let outline = s.conversation_outline(&c).unwrap();
+    let images = &outline.messages[0].images;
+    assert!(images[0].data.is_empty());
+    assert_eq!(images[0].bytes, big.len() as u64);
+    assert!(images[0].thumb.is_some());
+    // Without a thumbnail there is nothing else to show: the bytes come along.
+    assert_eq!(images[1].data, small);
+    assert_eq!(images[1].bytes, small.len() as u64);
+    let wire = serde_json::to_value(&outline.messages[0]).unwrap();
+    assert!(wire["images"][0].get("data").is_none());
+    assert_eq!(wire["images"][0]["bytes"], big.len());
+    assert_eq!(wire["images"][1]["data"], STANDARD.encode(&small));
+
+    // Everything else matches the full conversation.
+    let mut full = s.conversation(&c).unwrap();
+    assert_eq!(full.messages[0].images[0].data, big);
+    full.messages[0].images[0].data.clear();
+    assert_eq!(full, outline);
+
+    let loaded = s.message_images(&id).unwrap();
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].data, big);
+    assert_eq!(loaded[1].data, small);
+    assert_eq!(loaded[0].bytes, big.len() as u64);
+}
+
+#[test]
+fn message_images_checks_the_message() {
+    let s = store();
+    let c = conv(&s);
+    let plain = append(&s, &c, None, MessageRole::User, "no pictures");
+    assert!(s.message_images(&plain).unwrap().is_empty());
+    assert!(is_not_found(s.message_images("missing")));
+    assert!(is_invalid(s.message_images("")));
+    assert!(is_invalid(s.message_images(&"x".repeat(65))));
+}
+
+#[test]
 fn image_rules_are_enforced() {
     let s = store();
     let c = conv(&s);

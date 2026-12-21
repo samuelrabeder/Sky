@@ -86,6 +86,17 @@ export function startupDefaultUsable(
 }
 
 /**
+ * Whether the selection may change to `target` now (V6-8). A local provider always may. A remote
+ * one only after it answered a status check with the saved credentials ("available"), so Sky never
+ * switches to a hosted provider whose key is missing or rejected. There is no fallback in either
+ * direction: when this is false the current provider stays selected.
+ */
+export function switchAllowed(target: Pick<ProviderInfo, "kind">, status: ProviderStatus | null): boolean {
+  if (target.kind === "local") return true;
+  return status?.state === "available";
+}
+
+/**
  * Whether the conversation must be cleared because the selected provider now sends messages to a
  * different kind of place than the one the earlier turns were produced for: it became remote, or
  * it stayed remote but its host changed. Earlier history is never sent to such a host.

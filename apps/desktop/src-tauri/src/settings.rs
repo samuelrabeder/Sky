@@ -230,7 +230,14 @@ impl Effects for SystemEffects<'_> {
     }
 
     fn check_hotkey(&self, accelerator: &str) -> Result<(), String> {
-        check_accelerator(accelerator)
+        check_accelerator(accelerator)?;
+        let stop = self.app.try_state::<crate::permissions::StopHotkey>();
+        if stop.is_some_and(|s| s.is(accelerator)) {
+            return Err(format!(
+                "{accelerator} is the emergency-stop shortcut; choose another combination."
+            ));
+        }
+        Ok(())
     }
 
     fn shortcut_registered(&self) -> bool {

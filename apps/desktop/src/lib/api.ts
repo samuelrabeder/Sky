@@ -34,6 +34,7 @@ import type {
   SearchHit,
   ResourceStatus,
   SettingsPatch,
+  StoredImage,
   StoredMessage,
   UpdateProviderArgs,
 } from "./types";
@@ -116,6 +117,8 @@ export const api = {
       ...(systemPrompt !== undefined && { systemPrompt }),
     }),
   getConversation: (id: string) => invoke<Conversation>("get_conversation", { id }),
+  /** The images of one stored message with their bytes (`getConversation` may leave them out). */
+  getMessageImages: (messageId: string) => invoke<StoredImage[]>("get_message_images", { messageId }),
   /** Also makes the new message the conversation's active leaf. */
   appendMessage: (conversationId: string, message: NewMessage) =>
     invoke<StoredMessage>("append_message", { conversationId, message }),
