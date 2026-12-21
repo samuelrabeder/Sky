@@ -16,8 +16,10 @@ import { estimateTokens, IMAGE_TOKENS } from "../lib/context";
 import { dragHasFiles } from "../lib/drop";
 import { browserImageTools, MAX_TEXT_FILES, readAttachments } from "../lib/readFiles";
 import { pasteTakesFiles } from "../lib/clipboard";
+import { useDictation } from "../hooks/useDictation";
+import { canAutoSend, insertDictation } from "../lib/voice";
 import { ContextMeter } from "./ContextMeter";
-import { ArrowUp, Close, Paperclip, Pause, Play, Square } from "./icons";
+import { ArrowUp, Close, Microphone, Paperclip, Pause, Play, Square } from "./icons";
 
 /** What a sent message carries besides its typed text. */
 export interface Outgoing {
@@ -60,6 +62,12 @@ interface Props {
   contextWindow: number | null;
   /** While a reply streams: the display pause (ADR 0007). Null hides the button. */
   pause: { paused: boolean; onToggle: () => void } | null;
+  /**
+   * Voice input. Null (or `enabled: false`) hides the microphone. `autoSend` is the setting and
+   * `localModel` says the selected model runs on this computer; both must hold for a dictation to
+   * be sent without a click (see `canAutoSend`).
+   */
+  voice?: { enabled: boolean; autoSend: boolean; localModel: boolean } | null;
 }
 
 const chip =
@@ -83,8 +91,9 @@ export function Composer({
   baseTokens,
   contextWindow,
   pause,
+  voice = null,
 }: Props) {
-  const { chat } = useT();
+  const { chat, voice: v } = useT();
   const t = chat.composer;
   const [state, setState] = useState<ComposerText>({ text: "", stash: null });
   const [attached, setAttached] = useState<ComposerAttachments>(NO_ATTACHMENTS);
@@ -161,6 +170,61 @@ export function Composer({
   useEffect(() => {
     disabledRef.current = disabled;
   }, [disabled]);
+
+  // Dictation: the text goes into the draft after what is there, never over it. It is sent
+  // directly only in the case `canAutoSend` allows. The latest state is read through a ref
+  // because the transcript arrives as an event, long after the render that started the recording.
+  const live = useRef({ text, files: attached.files.length, images: attached.images.length });
+  useEffect(() => {
+    live.current = { text, files: attached.files.length, images: attached.images.length };
+  });
+  const emptyAtStart = useRef(true);
+  const dictationEnabled = voice?.enabled === true;
+  const dictation = useDictation({
+    enabled: dictationEnabled,
+    onStart: () => {
+      const l = live.current;
+      emptyAtStart.current = l.text.trim() === "" && l.files + l.images === 0;
+    },
+    onTranscript: (spoken) => {
+      const l = live.current;
+      const allowed = canAutoSend({
+        enabled: voice?.autoSend === true,
+        draftEmptyAtStart: emptyAtStart.current,
+        draftEmptyNow: l.text.trim() === "",
+        hasAttachments: l.files + l.images > 0,
+        localModel: voice?.localModel === true,
+        canSend: !disabledRef.current && !busyRef.current,
+        editing: editIdRef.current !== null,
+      });
+      if (allowed && onSendRef.current({ typed: spoken.trim(), files: [], images: [] })) return;
+      setState((prev) => ({ ...prev, text: insertDictation(prev.text, spoken) }));
+      area.current?.focus();
+    },
+  });
+  const busyRef = useRef(busy);
+  const editIdRef = useRef(editId);
+  const onSendRef = useRef(onSend);
+  useEffect(() => {
+    busyRef.current = busy;
+    editIdRef.current = editId;
+    onSendRef.current = onSend;
+  });
+  const dictating = dictation.view.state !== "idle";
+  // Esc throws a running recording away. Capture phase, and only while recording, so the other Esc
+  // handlers (cancel an edit, close a panel) keep working the rest of the time.
+  const dictationState = dictation.view.state;
+  const cancelDictation = dictation.cancel;
+  useEffect(() => {
+    if (dictationState !== "listening") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      cancelDictation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dictationState, cancelDictation]);
   const addFiles = async (picked: File[]) => {
     if (picked.length === 0) return;
     if (disabledRef.current) {
@@ -397,6 +461,17 @@ export function Composer({
           >
             <Paperclip width={17} height={17} />
           </RoundButton>
+          {dictationEnabled && (
+            <RoundButton
+              label={dictation.view.state === "listening" ? v.finish : v.dictate}
+              subtle
+              pressed={dictation.view.state === "listening"}
+              disabled={disabled || dictation.view.state === "transcribing"}
+              onClick={dictation.toggle}
+            >
+              <Microphone width={17} height={17} />
+            </RoundButton>
+          )}
           <div className="flex-1" />
           {busy ? (
             <>
@@ -417,6 +492,40 @@ export function Composer({
         </div>
       </div>
       <div className="selectable px-1 pt-1 text-[11px] leading-relaxed empty:hidden">
+        {dictating && (
+          <div role="status" className="flex items-center gap-2 text-muted">
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-black/10 dark:bg-white/15"
+            >
+              <span
+                className="block h-full rounded-full bg-accent transition-[width] duration-100"
+                style={{ width: `${Math.round(dictation.view.level * 100)}%` }}
+              />
+            </span>
+            <span className="min-w-0 truncate">
+              {dictation.view.state === "transcribing"
+                ? v.transcribing
+                : dictation.view.partial !== ""
+                  ? dictation.view.partial
+                  : v.listening}
+            </span>
+          </div>
+        )}
+        {dictation.view.notice !== null && !dictating && (
+          <p role="alert" className="flex items-start justify-between gap-2 text-danger">
+            <span>
+              {dictation.view.notice.kind === "error" ? dictation.view.notice.message : v.notices[dictation.view.notice.kind]}
+            </span>
+            <button
+              type="button"
+              onClick={dictation.dismissNotice}
+              className={`shrink-0 rounded-full px-2 py-0.5 hover:bg-danger/10 ${focusRing}`}
+            >
+              {v.dismiss}
+            </button>
+          </p>
+        )}
         {blockedByVision && (
           <p role="alert" className="text-danger">
             {t.noVision(attached.images.length)}

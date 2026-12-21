@@ -51,8 +51,11 @@ pub async fn update_settings(app: AppHandle, patch: SettingsPatch) -> Result<App
     .await
 }
 
-/// Hands the resource settings to the governor (ADR 0021).
+/// Hands the resource settings to the governor (ADR 0021) and the voice settings to voice input
+/// (push-to-talk key, models). A push-to-talk key that cannot be registered is not an error of
+/// the update; `voice_status` reports it.
 fn apply_resources(app: &AppHandle, settings: &AppSettings) {
+    crate::voice::apply_settings(app, &settings.voice);
     if let Some(resources) = app.try_state::<ResourcesState>() {
         resources.apply_settings(settings.resources);
         crate::resources::announce_limits(app);

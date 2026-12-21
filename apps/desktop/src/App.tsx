@@ -1885,6 +1885,11 @@ export default function App() {
                 baseTokens={baseTokens}
                 contextWindow={selectedModel?.capabilities.contextWindow ?? null}
                 pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
+                voice={
+                  settings?.voice.enabled
+                    ? { enabled: true, autoSend: settings.voice.autoSend, localModel: provider?.kind === "local" }
+                    : null
+                }
               />
             </div>
           </div>

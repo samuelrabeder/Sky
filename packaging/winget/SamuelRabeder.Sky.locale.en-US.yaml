@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
 PackageIdentifier: SamuelRabeder.Sky
-PackageVersion: {{VERSION}}
+PackageVersion: "{{VERSION}}"
 PackageLocale: en-US
 Publisher: Samuel Rabeder
 PackageName: Sky

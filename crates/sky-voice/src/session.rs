@@ -44,6 +44,9 @@ pub struct SessionConfig {
     pub endpoint: EndpointConfig,
     /// Speech preparation parameters.
     pub chunker: ChunkerConfig,
+    /// Recognise spoken commands ("stop", "louder", ...) in the transcript. Off for dictation,
+    /// where every word belongs in the text.
+    pub voice_commands: bool,
 }
 
 impl Default for SessionConfig {
@@ -55,6 +58,7 @@ impl Default for SessionConfig {
             final_timeout_ms: 8_000,
             endpoint: EndpointConfig::default(),
             chunker: ChunkerConfig::default(),
+            voice_commands: true,
         }
     }
 }
@@ -404,9 +408,11 @@ impl Session {
             self.set_state(State::Idle, out);
             return;
         }
-        if let Some(cmd) = commands::parse(&text, &self.cfg.language) {
-            self.run_command(cmd, out);
-            return;
+        if self.cfg.voice_commands {
+            if let Some(cmd) = commands::parse(&text, &self.cfg.language) {
+                self.run_command(cmd, out);
+                return;
+            }
         }
         self.trace.transcript = now.saturating_sub(self.trace.speech_end);
         self.trace.submit = self.trace.transcript;

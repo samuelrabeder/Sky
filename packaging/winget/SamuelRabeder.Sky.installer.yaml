@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 PackageIdentifier: SamuelRabeder.Sky
-PackageVersion: {{VERSION}}
-InstallerType: nsis
+PackageVersion: "{{VERSION}}"
+InstallerType: nullsoft
 Scope: user
 InstallModes:
   - interactive
@@ -11,13 +11,13 @@ InstallerSwitches:
   Silent: /S
   SilentWithProgress: /S
 UpgradeBehavior: install
-ReleaseDate: {{DATE}}
+ReleaseDate: "{{DATE}}"
 Installers:
   - Architecture: x64
     InstallerUrl: {{DOWNLOAD_URL}}/Sky-{{VERSION}}-windows-x64-setup.exe
-    InstallerSha256: {{SHA256:WINDOWS_X64_SETUP_EXE}}
+    InstallerSha256: "{{SHA256:WINDOWS_X64_SETUP_EXE}}"
   - Architecture: arm64
     InstallerUrl: {{DOWNLOAD_URL}}/Sky-{{VERSION}}-windows-arm64-setup.exe
-    InstallerSha256: {{SHA256:WINDOWS_ARM64_SETUP_EXE}}
+    InstallerSha256: "{{SHA256:WINDOWS_ARM64_SETUP_EXE}}"
 ManifestType: installer
 ManifestVersion: 1.9.0

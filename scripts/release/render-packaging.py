@@ -73,22 +73,23 @@ def main() -> int:
         errors.append(f"{where}: unknown token {{{{{token}}}}}")
         return m.group(0)
 
-    written = 0
+    # Render everything first and write only when nothing is missing, so a
+    # failed run never leaves half-filled files behind.
+    rendered: list[tuple[Path, str]] = []
     for template in sorted(args.templates.rglob("*")):
         if not template.is_file() or template.name == "README.md":
             continue
         rel = template.relative_to(args.templates)
-        text = template.read_text(encoding="utf-8")
-        rendered = TOKEN.sub(lambda m: replace(m, rel), text)
-        target = args.out / str(rel).replace("VERSION", args.version)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rendered, encoding="utf-8", newline="\n")
-        written += 1
+        text = TOKEN.sub(lambda m: replace(m, rel), template.read_text(encoding="utf-8"))
+        rendered.append((args.out / str(rel).replace("VERSION", args.version), text))
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     if errors:
         return 1
-    print(f"rendered {written} files into {args.out}")
+    for target, text in rendered:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    print(f"rendered {len(rendered)} files into {args.out}")
     return 0
 
 

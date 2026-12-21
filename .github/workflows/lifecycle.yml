@@ -1,0 +1,152 @@
+name: Install lifecycle
+
+# Builds every installer twice, as the current version N and as N+1 (patch
+# bump, never committed), then installs N, upgrades to N+1, starts the app,
+# downgrades where the format allows it and uninstalls, on fresh runners.
+# Nothing is signed or uploaded except the test reports. Runs only in the
+# public repository (AGENTS.md rule 13).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: lifecycle-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lifecycle:
+    name: Lifecycle (${{ matrix.name }})
+    if: github.repository == 'samuelrabeder/Sky'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            stage_os: linux
+            arch: x64
+            bundles: deb,rpm,appimage
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            stage_os: windows
+            arch: x64
+            bundles: nsis,msi
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            stage_os: macos
+            arch: arm64
+            bundles: dmg
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            stage_os: macos
+            arch: x64
+            bundles: dmg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev xvfb rpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lifecycle-${{ matrix.name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build version N and N+1
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          python scripts/release/version.py check
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          IFS=, read -ra formats <<< "${{ matrix.bundles }}"
+          build() { # out-dir
+            version="$(python scripts/release/version.py get)"
+            rm -rf "target/${{ matrix.target }}/release/bundle"
+            (cd apps/desktop && npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" -- --locked)
+            python scripts/release/stage.py --os "${{ matrix.stage_os }}" --arch "${{ matrix.arch }}" \
+              --version "$version" --bundle-dir "target/${{ matrix.target }}/release/bundle" \
+              --out "$1" --only "${formats[@]}"
+          }
+          build lifecycle/old
+          python scripts/release/version.py bump patch
+          build lifecycle/new
+          git checkout -- Cargo.toml Cargo.lock apps/desktop/package.json apps/desktop/package-lock.json
+          ls -l lifecycle/old lifecycle/new
+
+      - name: Lifecycle (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo bash scripts/test/lifecycle-linux.sh \
+            --old-deb lifecycle/old/*.deb --new-deb lifecycle/new/*.deb \
+            --old-rpm lifecycle/old/*.rpm --rpm lifecycle/new/*.rpm \
+            --appimage lifecycle/new/*.AppImage --report lifecycle/report.md
+
+      - name: Lifecycle (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/test/lifecycle-windows.ps1 `
+            -OldSetup (Get-Item lifecycle/old/*-setup.exe).FullName -NewSetup (Get-Item lifecycle/new/*-setup.exe).FullName `
+            -OldMsi (Get-Item lifecycle/old/*.msi).FullName -NewMsi (Get-Item lifecycle/new/*.msi).FullName `
+            -Report lifecycle/report.md
+
+      - name: Lifecycle (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash scripts/test/lifecycle-macos.sh \
+            --old-dmg lifecycle/old/*.dmg --new-dmg lifecycle/new/*.dmg --report lifecycle/report.md
+
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          if [ -f lifecycle/report.md ]; then
+            { echo "### Install lifecycle (${{ matrix.name }})"; echo; cat lifecycle/report.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lifecycle-report-${{ matrix.name }}-${{ github.sha }}
+          path: lifecycle/report.md
+          if-no-files-found: ignore
+          retention-days: 14

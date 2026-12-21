@@ -20,10 +20,11 @@ const KEY_FIRST_RUN_COMPLETED: &str = "firstRunCompleted";
 const KEY_SYSTEM_PROMPT: &str = "systemPrompt";
 const KEY_AUTO_COMPRESS: &str = "autoCompress";
 const KEY_RESOURCES: &str = "resources";
+const KEY_VOICE: &str = "voice";
 
 /// Keys restored by [`Store::reset`]. `firstRunCompleted` is deliberately
 /// absent.
-const RESET_KEYS: [&str; 9] = [
+const RESET_KEYS: [&str; 10] = [
     KEY_THEME,
     KEY_LANGUAGE,
     KEY_HOTKEY,
@@ -33,6 +34,7 @@ const RESET_KEYS: [&str; 9] = [
     KEY_SYSTEM_PROMPT,
     KEY_AUTO_COMPRESS,
     KEY_RESOURCES,
+    KEY_VOICE,
 ];
 
 /// A store plus the problems met while opening it.
@@ -173,6 +175,9 @@ impl Store {
         if let Some(v) = &patch.resources {
             put(&tx, KEY_RESOURCES, v, now)?;
         }
+        if let Some(v) = &patch.voice {
+            put(&tx, KEY_VOICE, v, now)?;
+        }
         tx.commit()?;
         patch.apply_to(&mut result);
         Ok(result)
@@ -201,6 +206,7 @@ impl Store {
         result.system_prompt = defaults.system_prompt;
         result.auto_compress = defaults.auto_compress;
         result.resources = defaults.resources;
+        result.voice = defaults.voice;
         Ok(result)
     }
 
@@ -239,6 +245,7 @@ fn settings_from_rows(rows: &HashMap<String, String>) -> (AppSettings, Vec<Strin
     read_key(rows, KEY_SYSTEM_PROMPT, &mut s.system_prompt, &mut warnings);
     read_key(rows, KEY_AUTO_COMPRESS, &mut s.auto_compress, &mut warnings);
     read_key(rows, KEY_RESOURCES, &mut s.resources, &mut warnings);
+    read_key(rows, KEY_VOICE, &mut s.voice, &mut warnings);
     (s, warnings)
 }
 
@@ -371,6 +378,7 @@ mod tests {
                 system_prompt: "Be brief.".into(),
                 auto_compress: false,
                 resources: ResourceSettings::default(),
+                voice: crate::settings::VoiceSettings::default(),
             }
         );
     }
@@ -698,6 +706,33 @@ mod tests {
             store.reset().unwrap().resources,
             ResourceSettings::default()
         );
+    }
+
+    #[test]
+    fn voice_is_off_by_default_persists_and_reset_switches_it_off() {
+        let store = mem();
+        let d = store.settings().unwrap().voice;
+        assert!(!d.enabled && !d.auto_send);
+        let saved = store
+            .update(patch(
+                json!({"voice": {"enabled": true, "pttHotkey": "Alt+V",
+                "autoSend": true, "language": "en"}}),
+            ))
+            .unwrap()
+            .voice;
+        assert!(saved.enabled && saved.auto_send);
+        assert_eq!(store.settings().unwrap().voice, saved, "persisted");
+        assert!(store
+            .update(patch(json!({"voice": {"enabled": true, "pttHotkey": "",
+                "autoSend": false, "language": "auto"}})))
+            .is_err());
+        assert_eq!(
+            store.settings().unwrap().voice,
+            saved,
+            "failed update changes nothing"
+        );
+        assert_eq!(store.reset().unwrap().voice, d);
+        assert_eq!(store.settings().unwrap().voice, d);
     }
 
     #[test]

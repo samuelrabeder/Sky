@@ -9,6 +9,7 @@ import type {
   PermissionOverview,
   PromptEvent,
 } from "./permissions";
+import type { HotkeyCheck, VoiceStatus } from "./voice";
 import type {
   AddProviderArgs,
   AppInfo,
@@ -74,6 +75,13 @@ export const api = {
   cancelPull: (requestId: string) => invoke<boolean>("cancel_pull", { requestId }),
   /** ADR 0021: hardware, active budgets and the latest memory measurement. */
   resourceStatus: () => invoke<ResourceStatus>("resource_status"),
+  voiceStatus: () => invoke<VoiceStatus>("voice_status"),
+  /** Click on the microphone: starts a recording, or ends the running one (text arrives as `voice.transcript`). */
+  voiceToggle: () => invoke<null>("voice_toggle"),
+  /** Throws the running recording away; no text is delivered. */
+  voiceCancel: () => invoke<null>("voice_cancel"),
+  /** Checks a push-to-talk key before saving it; suggests another one when it is taken. */
+  voiceCheckHotkey: (accelerator: string) => invoke<HotkeyCheck>("voice_check_hotkey", { accelerator }),
   /** How a local model would run under the active profile; null when Sky cannot plan it. */
   modelPlan: (providerId: string, modelId: string) =>
     invoke<ModelPlan | null>("model_plan", { providerId, modelId }),

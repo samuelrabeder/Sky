@@ -1,0 +1,74 @@
+{
+  "scenario": "launch-to-visible-dot",
+  "method": "sky-bench launch --window 'Sky Dot' (xdotool search --onlyvisible, 20 ms polling); fresh HOME per run; release build (tauri build --no-bundle)",
+  "environment": {
+    "os": "linux x86_64",
+    "display": "Xvfb :99 1920x1080, software rendering",
+    "cpu": "Intel Xeon @ 2.30GHz, 4 logical cores",
+    "ramGiB": 15.7,
+    "gpu": null
+  },
+  "commit": "6f9fcdc",
+  "runs": [
+    {
+      "run": 1,
+      "cold": true,
+      "timeToDotMs": 3973.853788
+    },
+    {
+      "run": 2,
+      "cold": false,
+      "timeToDotMs": 229.356233
+    },
+    {
+      "run": 3,
+      "cold": false,
+      "timeToDotMs": 214.942386
+    },
+    {
+      "run": 4,
+      "cold": false,
+      "timeToDotMs": 208.65025
+    },
+    {
+      "run": 5,
+      "cold": false,
+      "timeToDotMs": 206.542644
+    },
+    {
+      "run": 6,
+      "cold": false,
+      "timeToDotMs": 211.438869
+    },
+    {
+      "run": 7,
+      "cold": false,
+      "timeToDotMs": 241.83971100000002
+    },
+    {
+      "run": 8,
+      "cold": false,
+      "timeToDotMs": 238.15347500000001
+    },
+    {
+      "run": 9,
+      "cold": false,
+      "timeToDotMs": 211.158758
+    },
+    {
+      "run": 10,
+      "cold": false,
+      "timeToDotMs": 235.216633
+    },
+    {
+      "run": 11,
+      "cold": false,
+      "timeToDotMs": 235.29716100000002
+    },
+    {
+      "run": 12,
+      "cold": false,
+      "timeToDotMs": 237.96191199999998
+    }
+  ]
+}

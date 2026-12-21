@@ -1,0 +1,255 @@
+name: Unsigned bundles
+
+# Builds the installers, portable archives and SBOMs for every platform and
+# keeps them as workflow artifacts (14 days). A final job checks the
+# combined checksums and renders the package-manager files as a preview.
+# Nothing is signed or notarised and nothing is a release: no tag, no
+# GitHub release, no updater manifest (the job checks that none can be
+# written without signatures). Releases and signing keys need a separate go
+# from the owner (docs/DISTRIBUTION.md).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bundles-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bundle:
+    name: Bundle (${{ matrix.name }})
+    # Runs only in the public repository (AGENTS.md rule 13): Actions cannot run in the dev repository.
+    if: github.repository == 'samuelrabeder/Sky'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            stage_os: linux
+            arch: x64
+            bundles: deb,rpm,appimage
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            stage_os: linux
+            arch: arm64
+            bundles: deb,rpm,appimage
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            stage_os: windows
+            arch: x64
+            bundles: nsis,msi
+          # Cross-built on x64 (Tauri's documented route). WiX 3 cannot build
+          # ARM64 MSI packages, so this target ships the NSIS installer only.
+          - name: windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            stage_os: windows
+            arch: arm64
+            bundles: nsis
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            stage_os: macos
+            arch: arm64
+            bundles: dmg
+          - name: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            stage_os: macos
+            arch: x64
+            bundles: dmg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: bundle-${{ matrix.name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          python scripts/release/version.py check
+          echo "version=$(python scripts/release/version.py get)" >> "$GITHUB_OUTPUT"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      # No TAURI_SIGNING_PRIVATE_KEY, no SKY_UPDATER_PUBKEY, no Apple or
+      # Windows signing secrets: the build has no updater and is unsigned.
+      - name: Build bundles
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          IFS=, read -ra formats <<< "${{ matrix.bundles }}"
+          npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" -- --locked
+
+      - name: Stage under canonical names
+        shell: bash
+        run: |
+          IFS=, read -ra formats <<< "${{ matrix.bundles }}"
+          python scripts/release/stage.py \
+            --os "${{ matrix.stage_os }}" --arch "${{ matrix.arch }}" \
+            --version "${{ steps.version.outputs.version }}" \
+            --bundle-dir "target/${{ matrix.target }}/release/bundle" \
+            --out dist \
+            --only "${formats[@]}"
+
+      - name: Portable archive
+        shell: bash
+        run: |
+          stem="Sky-${{ steps.version.outputs.version }}-${{ matrix.stage_os }}-${{ matrix.arch }}"
+          release="target/${{ matrix.target }}/release"
+          case "${{ matrix.stage_os }}" in
+            windows) program=(--binary "$release/sky-desktop.exe") ;;
+            macos) program=(--app "$release/bundle/macos/Sky.app") ;;
+            linux) program=(--appimage "dist/$stem.AppImage") ;;
+          esac
+          python scripts/release/portable.py \
+            --os "${{ matrix.stage_os }}" --arch "${{ matrix.arch }}" \
+            --version "${{ steps.version.outputs.version }}" "${program[@]}" --out dist
+
+      - name: SBOM (CycloneDX)
+        shell: bash
+        run: |
+          python scripts/release/sbom.py --target "${{ matrix.target }}" \
+            --version "${{ steps.version.outputs.version }}" \
+            --out "dist/Sky-${{ steps.version.outputs.version }}-${{ matrix.stage_os }}-${{ matrix.arch }}.cdx.json"
+
+      # One checksum file per platform; the preview job combines them.
+      - name: Checksums
+        shell: bash
+        run: |
+          python scripts/release/checksums.py generate dist --out "SHA256SUMS-${{ matrix.name }}"
+          python scripts/release/checksums.py verify dist --sums "SHA256SUMS-${{ matrix.name }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-${{ steps.version.outputs.version }}-${{ matrix.name }}-unsigned-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  preview:
+    name: Release preview (checksums, packaging, no publishing)
+    needs: bundle
+    if: github.repository == 'samuelrabeder/Sky'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sky-*-unsigned-${{ github.sha }}
+          path: release
+          merge-multiple: true
+
+      - name: Verify per-platform checksums and combine them
+        id: sums
+        shell: bash
+        run: |
+          version="$(python scripts/release/version.py get)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          cd release
+          for sums in SHA256SUMS-*; do sha256sum --strict -c "$sums"; done
+          rm SHA256SUMS-*
+          cd ..
+          python scripts/release/checksums.py generate release
+          python scripts/release/checksums.py verify release
+
+      - name: Render package-manager files (preview, not submitted)
+        run: |
+          python scripts/release/render-packaging.py --release-dir release \
+            --version "${{ steps.sums.outputs.version }}" --tag "v${{ steps.sums.outputs.version }}" \
+            --base-url "${{ github.server_url }}/${{ github.repository }}/releases" \
+            --out preview/packaging
+
+      # Schemas are pinned by commit and checked against winget-schemas.sha256
+      # by the validator; PyYAML and jsonschema are MIT.
+      - name: Validate package-manager files
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils flatpak-builder ruby
+          python -m pip install --disable-pip-version-check pyyaml==6.0.5 jsonschema==4.26.0
+          schemas="$RUNNER_TEMP/winget-schemas"
+          mkdir -p "$schemas"
+          base=https://raw.githubusercontent.com/microsoft/winget-cli/3cd30920bb9b603bf350f92ec8578a9be9d68543/schemas/JSON/manifests/v1.9.0
+          for name in installer defaultLocale version; do
+            curl -fsSL --retry 3 -o "$schemas/$name.json" "$base/manifest.$name.1.9.0.json"
+          done
+          python scripts/release/validate-packaging.py --dir preview/packaging \
+            --version "${{ steps.sums.outputs.version }}" --winget-schemas "$schemas"
+          SKY_WINGET_SCHEMAS="$schemas" python -m unittest discover -s scripts/release/tests -p 'test_validate_packaging.py' -v
+
+      # The files are unsigned, so the updater manifest must be refused.
+      - name: Updater manifest is refused without signatures
+        shell: bash
+        run: |
+          set +e
+          python scripts/release/updater-manifest.py --dir release \
+            --version "${{ steps.sums.outputs.version }}" --tag "v${{ steps.sums.outputs.version }}" \
+            --base-url "${{ github.server_url }}/${{ github.repository }}/releases" --out preview/latest.json
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ] || [ -e preview/latest.json ]; then
+            echo "::error::updater-manifest.py should refuse unsigned files (exit $code)"
+            exit 1
+          fi
+
+      - name: Collect preview
+        run: cp release/SHA256SUMS release/*.cdx.json preview/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-${{ steps.sums.outputs.version }}-release-preview-${{ github.sha }}
+          path: preview/
+          if-no-files-found: error
+          retention-days: 14

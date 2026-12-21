@@ -68,6 +68,9 @@ jobs:
         working-directory: apps/desktop
         run: npm test
 
+      - name: Release script tests
+        run: python3 -m unittest discover -s scripts/release/tests -v
+
   audit:
     name: Dependency audit
     # Runs only in the main repository; forks and mirrors skip it.
@@ -197,7 +200,7 @@ jobs:
 
       - name: Rust tests
         if: matrix.run_tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Build desktop app
         working-directory: apps/desktop

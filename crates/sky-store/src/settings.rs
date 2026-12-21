@@ -90,6 +90,56 @@ impl ResourceSettings {
     }
 }
 
+/// Push-to-talk key until the user picks another one. Ctrl+Space is free on most systems, but
+/// input-method switchers (IBus, Fcitx) often use it; Sky reports a conflict instead of guessing.
+pub const DEFAULT_PTT_HOTKEY: &str = "Control+Space";
+
+/// Language the dictation recognizer is told to expect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceLanguage {
+    /// The recognizer decides.
+    #[default]
+    Auto,
+    #[serde(rename = "de")]
+    German,
+    #[serde(rename = "en")]
+    English,
+}
+
+/// Voice input settings. Off until the user turns it on: the microphone and the models are only
+/// touched while this is enabled and a recording runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VoiceSettings {
+    pub enabled: bool,
+    /// Tauri accelerator of the push-to-talk key (hold to record).
+    pub ptt_hotkey: String,
+    /// Send the dictated text without a click. Only applies to an empty draft, without
+    /// attachments and with a local model (checked by the UI). Off by default.
+    pub auto_send: bool,
+    pub language: VoiceLanguage,
+}
+
+impl Default for VoiceSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            ptt_hotkey: DEFAULT_PTT_HOTKEY.to_owned(),
+            auto_send: false,
+            language: VoiceLanguage::Auto,
+        }
+    }
+}
+
+impl VoiceSettings {
+    fn validated(mut self) -> Result<Self, StoreError> {
+        self.ptt_hotkey = self.ptt_hotkey.trim().to_owned();
+        check_text("voice.pttHotkey", &self.ptt_hotkey, MAX_HOTKEY_LEN)?;
+        Ok(self)
+    }
+}
+
 /// A model on a specific provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -129,6 +179,8 @@ pub struct AppSettings {
     pub auto_compress: bool,
     /// Resource profile and budgets (ADR 0021).
     pub resources: ResourceSettings,
+    /// Voice input (dictation and push-to-talk). Off by default.
+    pub voice: VoiceSettings,
 }
 
 impl Default for AppSettings {
@@ -144,6 +196,7 @@ impl Default for AppSettings {
             system_prompt: String::new(),
             auto_compress: true,
             resources: ResourceSettings::default(),
+            voice: VoiceSettings::default(),
         }
     }
 }
@@ -179,6 +232,9 @@ pub struct SettingsPatch {
     /// Replaces the whole resource settings object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<ResourceSettings>,
+    /// Replaces the whole voice settings object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceSettings>,
 }
 
 /// Distinguishes an absent field (`None`) from an explicit `null`
@@ -207,6 +263,9 @@ impl SettingsPatch {
         }
         if let Some(r) = &self.resources {
             r.validate()?;
+        }
+        if let Some(v) = self.voice.take() {
+            self.voice = Some(v.validated()?);
         }
         if let Some(prompt) = self.system_prompt.take() {
             let prompt = prompt.trim().to_owned();
@@ -247,6 +306,9 @@ impl SettingsPatch {
         }
         if let Some(v) = self.resources {
             settings.resources = v;
+        }
+        if let Some(v) = &self.voice {
+            settings.voice.clone_from(v);
         }
     }
 }
@@ -312,6 +374,8 @@ mod tests {
                 "autoCompress": true,
                 "resources": {"profile": "balanced", "ramBudgetMib": null,
                     "vramBudgetMib": null, "idleUnloadSecs": null},
+                "voice": {"enabled": false, "pttHotkey": "Control+Space",
+                    "autoSend": false, "language": "auto"},
             })
         );
     }
@@ -393,6 +457,48 @@ mod tests {
         .validated()
         .is_ok());
         assert!(patch(json!({"defaultChatModel": null})).validated().is_ok());
+    }
+
+    #[test]
+    fn voice_settings_are_off_by_default_and_validated() {
+        let d = VoiceSettings::default();
+        assert!(
+            !d.enabled && !d.auto_send,
+            "voice input and auto-send are opt-in"
+        );
+        assert_eq!(d.ptt_hotkey, DEFAULT_PTT_HOTKEY);
+
+        let p = patch(json!({"voice": {"enabled": true, "pttHotkey": "  Alt+V ",
+            "autoSend": false, "language": "de"}}))
+        .validated()
+        .unwrap();
+        let mut s = AppSettings::default();
+        p.apply_to(&mut s);
+        assert!(s.voice.enabled);
+        assert_eq!(s.voice.ptt_hotkey, "Alt+V", "trimmed");
+        assert_eq!(s.voice.language, VoiceLanguage::German);
+        patch(json!({"theme": "dark"})).apply_to(&mut s);
+        assert!(s.voice.enabled, "absent field leaves it alone");
+
+        for bad in [
+            json!({"voice": {"enabled": true, "pttHotkey": " ", "autoSend": false, "language": "auto"}}),
+            json!({"voice": {"enabled": true, "pttHotkey": "a\nb", "autoSend": false, "language": "auto"}}),
+        ] {
+            assert!(
+                matches!(patch(bad.clone()).validated(), Err(StoreError::Invalid(_))),
+                "{bad}"
+            );
+        }
+        for bad in [
+            json!({"voice": {"enabled": true, "pttHotkey": "A", "autoSend": false, "language": "fr"}}),
+            json!({"voice": {"enabled": true, "pttHotkey": "A", "autoSend": false, "language": "auto", "x": 1}}),
+            json!({"voice": {"enabled": true}}),
+        ] {
+            assert!(
+                serde_json::from_value::<SettingsPatch>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

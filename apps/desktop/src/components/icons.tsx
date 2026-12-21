@@ -108,3 +108,10 @@ export const Pin = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 17v5M8 3h8l-1 7 3 4H6l3-4z" />
   </svg>
 );
+
+export const Microphone = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p} aria-hidden="true">
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </svg>
+);

@@ -210,6 +210,7 @@ test("a remote provider is marked on the picker, the composer and each reply", a
       systemPrompt: "",
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+      voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
     chat: [
       { delay: 10, event: { type: "redacted", count: 2, kinds: ["apiKey", "password"] } },

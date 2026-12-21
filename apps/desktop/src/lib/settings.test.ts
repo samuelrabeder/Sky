@@ -26,6 +26,7 @@ const base: AppSettings = {
   systemPrompt: "",
   autoCompress: true,
   resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+  voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
 };
 
 describe("preferredModelFor", () => {

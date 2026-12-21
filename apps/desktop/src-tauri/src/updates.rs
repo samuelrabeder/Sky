@@ -23,6 +23,7 @@ use sky_update::portable;
 use sky_update::snapshot::{self, DataLocations};
 use sky_update::source::{self, InstallSource, Os, ProcessFacts, UpdatePolicy};
 use sky_update::state::{HistoryEntry, LaunchOutcome, UpdateState, STATE_FILE};
+use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -62,6 +63,46 @@ pub fn early_portable_setup() {
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &dirs.webview_dir);
             }
         }
+    }
+}
+
+/// The portable folders of this copy, created, or `None` when Sky is not
+/// portable (or the folder is not writable).
+fn prepared_portable_dirs() -> Option<portable::PortableDirs> {
+    let exe = std::env::current_exe().ok()?;
+    let dirs = portable::detect(&exe, crate::cli::appimage_path().as_deref())?;
+    match portable::prepare(&dirs) {
+        Ok(()) => Some(dirs),
+        Err(e) => {
+            eprintln!(
+                "portable folder {} is not writable ({e}); using the normal folders",
+                dirs.root.display()
+            );
+            None
+        }
+    }
+}
+
+/// Tauri's directory override for a portable copy: every folder Tauri would
+/// otherwise place in the user profile goes into `sky-data/`. That covers
+/// Sky's log, caches and, on Windows and Linux, the WebView profile (local
+/// storage, caches), which follows the local data directory.
+pub fn portable_directories(dirs: &portable::PortableDirs) -> AppDirectoriesOverride {
+    AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+        config: Some(dirs.config_dir.clone()),
+        data: Some(dirs.data_dir.clone()),
+        local_data: Some(dirs.webview_dir.clone()),
+        cache: Some(dirs.cache_dir.clone()),
+        log: Some(dirs.log_dir.clone()),
+    })
+}
+
+/// Applies [`portable_directories`] when this copy is portable. Must run on
+/// the context before the app is built. (macOS keeps the WKWebView store in
+/// the user's Library; it cannot be pointed at a folder.)
+pub fn apply_portable_directories(context: &mut tauri::Context) {
+    if let Some(dirs) = prepared_portable_dirs() {
+        context.config_mut().app.app_directories_override = Some(portable_directories(&dirs));
     }
 }
 
@@ -573,6 +614,37 @@ pub fn ensure_auto_check<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_copies_keep_every_tauri_folder_inside_sky_data() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(portable::MARKER), b"").unwrap();
+        let dirs = portable::detect(&dir.path().join("sky-desktop"), None).unwrap();
+        let AppDirectoriesOverride::Directories(paths) = portable_directories(&dirs) else {
+            panic!("expected per-directory overrides");
+        };
+        let root = dir.path().join(portable::DATA_FOLDER);
+        for path in [
+            &paths.config,
+            &paths.data,
+            &paths.local_data,
+            &paths.cache,
+            &paths.log,
+        ] {
+            let path = path.as_ref().expect("every folder is overridden");
+            assert!(
+                path.starts_with(&root),
+                "{} is outside sky-data",
+                path.display()
+            );
+        }
+        // The WebView profile on Windows and Linux follows local_data.
+        assert_eq!(
+            paths.local_data.as_deref(),
+            Some(dirs.webview_dir.as_path())
+        );
+        assert_eq!(paths.log.as_deref(), Some(dirs.log_dir.as_path()));
+    }
 
     #[test]
     fn without_release_variables_the_build_has_no_feed() {

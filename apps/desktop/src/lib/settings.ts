@@ -1,5 +1,5 @@
 import type { Catalog } from "../i18n/catalog";
-import type { AppSettings, ModelRef, ProviderInfo, ResourceSettings, SettingsPatch } from "./types";
+import type { AppSettings, ModelRef, ProviderInfo, ResourceSettings, SettingsPatch, VoiceSettings } from "./types";
 
 /** Longest system prompt, in characters after trimming (ADR 0006); the backend enforces it too. */
 export const SYSTEM_PROMPT_MAX = 8000;
@@ -64,6 +64,13 @@ export function sameResources(a: ResourceSettings, b: ResourceSettings): boolean
   );
 }
 
+/** Same voice settings? */
+export function sameVoice(a: VoiceSettings, b: VoiceSettings): boolean {
+  return (
+    a.enabled === b.enabled && a.pttHotkey === b.pttHotkey && a.autoSend === b.autoSend && a.language === b.language
+  );
+}
+
 /** Keeps only the fields of `patch` that differ from `current`, so no-op saves are skipped. */
 export function changedFields(current: AppSettings, patch: SettingsPatch): SettingsPatch {
   const out: SettingsPatch = {};
@@ -85,6 +92,9 @@ export function changedFields(current: AppSettings, patch: SettingsPatch): Setti
   }
   if (patch.resources !== undefined && !sameResources(patch.resources, current.resources)) {
     out.resources = patch.resources;
+  }
+  if (patch.voice !== undefined && !sameVoice(patch.voice, current.voice)) {
+    out.voice = patch.voice;
   }
   if (patch.systemPrompt !== undefined && patch.systemPrompt.trim() !== current.systemPrompt.trim()) {
     out.systemPrompt = patch.systemPrompt;

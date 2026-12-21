@@ -18,7 +18,12 @@ pub struct PortableDirs {
     pub root: PathBuf,
     pub data_dir: PathBuf,
     pub config_dir: PathBuf,
-    /// WebView profile (cookies, cache); only redirected on Windows.
+    /// Sky's own log file (`sky.log`).
+    pub log_dir: PathBuf,
+    /// Caches that would otherwise go to the user's cache folder.
+    pub cache_dir: PathBuf,
+    /// WebView profile (local storage, cache). Redirected on Windows and
+    /// Linux; WKWebView on macOS cannot be pointed at a folder.
     pub webview_dir: PathBuf,
 }
 
@@ -51,6 +56,8 @@ pub fn detect(exe: &Path, appimage: Option<&Path>) -> Option<PortableDirs> {
     Some(PortableDirs {
         data_dir: root.join("data"),
         config_dir: root.join("config"),
+        log_dir: root.join("logs"),
+        cache_dir: root.join("caches"),
         webview_dir: root.join("webview"),
         root,
     })
@@ -58,7 +65,13 @@ pub fn detect(exe: &Path, appimage: Option<&Path>) -> Option<PortableDirs> {
 
 /// Creates the directories.
 pub fn prepare(dirs: &PortableDirs) -> std::io::Result<()> {
-    for d in [&dirs.data_dir, &dirs.config_dir, &dirs.webview_dir] {
+    for d in [
+        &dirs.data_dir,
+        &dirs.config_dir,
+        &dirs.log_dir,
+        &dirs.cache_dir,
+        &dirs.webview_dir,
+    ] {
         std::fs::create_dir_all(d)?;
     }
     Ok(())
@@ -80,6 +93,8 @@ mod tests {
         assert_eq!(dirs.data_dir, dir.path().join("sky-data/data"));
         prepare(&dirs).unwrap();
         assert!(dirs.config_dir.is_dir() && dirs.webview_dir.is_dir());
+        assert_eq!(dirs.log_dir, dir.path().join("sky-data/logs"));
+        assert!(dirs.log_dir.is_dir() && dirs.cache_dir.is_dir());
         prepare(&dirs).unwrap(); // idempotent
     }
 

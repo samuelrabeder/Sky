@@ -15,6 +15,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+default = []
+# Real speech recognition (sherpa-onnx) and microphone access (needs ALSA headers on Linux).
+# Without it the app has the voice settings and key handling but cannot record.
+voice = ["sky-voice/audio-io", "sky-voice/sherpa"]
+
 [dependencies]
 futures-util.workspace = true
 regex.workspace = true
@@ -26,6 +32,7 @@ sky-providers.workspace = true
 sky-resources.workspace = true
 sky-store.workspace = true
 sky-update.workspace = true
+sky-voice.workspace = true
 thiserror.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"

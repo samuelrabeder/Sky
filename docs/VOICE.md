@@ -110,6 +110,29 @@ Reading: the change roughly halves the mid-sentence cuts here (5 → 2) and cost
 
 **Correction to the earlier report.** The first end-to-end run reported "8 of 10 turns cut mid-sentence". That count measured against the end of the audio file (which has trailing silence) and used only the last submit; it overstated the problem. The numbers above replace it.
 
+## Dictation in the app (V6-4)
+
+Dictation turns speech into text in the message box. It is off until the user turns on **Settings, Voice**. It uses the push-to-talk mode of the engine with spoken commands switched off, so every word becomes text ("Stopp" is dictated, not executed), and no synthesizer.
+
+* **Two ways to record.** Click the microphone in the message box, speak, click again; or hold the push-to-talk key (default `Ctrl+Space`, changeable). A click recording that is forgotten ends by itself after two minutes. The key and the click never end each other's recording. `Esc` throws a running recording away.
+* **Draft first.** The text is appended after the draft, separated by one space (a draft that ends in a line break stays that way). It never replaces anything, also not text typed while speaking.
+* **Auto-send** is off by default. Even when on, the text is only sent without a click if the draft was empty when the recording started and still is, nothing is attached, the selected model runs on this computer and a message can be sent right now. In every other case the text goes into the draft. The rule is `canAutoSend` in `apps/desktop/src/lib/voice.ts`, unit-tested one condition at a time.
+* **Key conflicts.** The key is a global shortcut and is only registered while voice input is on. When the system refuses it (another application holds it, or the session forbids global keys, as Wayland does), `voice_status` says why and suggests a free key from a short list; `voice_check_hotkey` does the same before a key is saved. On Linux with IBus or Fcitx a warning appears for `Ctrl+Space`, because input methods commonly use it. Measured on X11 (Xvfb): a second process registering a key that another process holds gets `AlreadyRegistered` from the shortcut library, which is what the check relies on.
+* **Key repeat.** X11 can report a held key as release and press pairs. A release only takes effect after 60 ms; a press inside that time cancels it (`PttKey`, tested with simulated pairs).
+* **Models.** The recognizer (Parakeet int8) and the voice activity detector (Silero) are not part of the app. Put them in `voice-models` inside Sky's data folder, or set `SKY_VOICE_MODEL_DIR` (layout: `silero_vad.onnx` and the folder `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` with its four files; checksums above). The settings page lists missing files by name. They are loaded on the first recording (several seconds) and released after five minutes without one.
+* **Build.** The recognizer and microphone access are behind the Cargo feature `voice` of `sky-desktop` (`audio-io` and `sherpa` of this crate; ALSA headers on Linux). Without it the app has the settings, key handling and events but cannot record, and says so.
+* **Privacy.** The microphone is open only while a recording runs (it closes about 120 ms after release); nothing is stored; recognition is local. The events carry text and levels, never file paths.
+
 ## Known problems and open work
 
 See [progress/voice.md](progress/voice.md).
+
+## The Sky Dot shows the microphone (R-28)
+
+The Dot is the privacy indicator for the microphone. While a dictation records, the capture code
+sets the Dot to `listening` itself (`features/dot::set_microphone`, called from the voice event sink
+in `voice.rs`), and `dot_set_state` from the chat window cannot replace that state until the
+microphone is closed again; then the Dot shows what the chat window last reported. The wake word
+(V6-5) will add an `armed` microphone state the same way. Tests: `features::dot::tests::an_open_microphone_cannot_be_hidden_by_the_chat_window`
+and `voice::tests::the_dot_follows_the_microphone`. The real Dot window was not run here
+(headless build, no Tauri window), so the end-to-end path through the window is untested.

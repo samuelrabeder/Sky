@@ -203,6 +203,18 @@ impl EngineHandle {
     pub fn stop(&self) {
         self.send(Control::Stop);
     }
+    /// Push-to-talk key pressed.
+    pub fn ptt_down(&self) {
+        self.send(Control::PttDown);
+    }
+    /// Push-to-talk key released.
+    pub fn ptt_up(&self) {
+        self.send(Control::PttUp);
+    }
+    /// Changes the expected language.
+    pub fn set_language(&self, language: Language) {
+        self.send(Control::SetLanguage(language));
+    }
 }
 
 /// Handle to a running engine.

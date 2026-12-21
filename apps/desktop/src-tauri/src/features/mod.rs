@@ -90,7 +90,8 @@ register_features!(
     permissions,
     updates,
     conversations,
-    dot
+    dot,
+    voice
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -282,6 +283,10 @@ mod tests {
             "dot_set_state",
             "dot_state",
             "dot_activate",
+            "voice_status",
+            "voice_toggle",
+            "voice_cancel",
+            "voice_check_hotkey",
         ]);
         assert_eq!(all, expected);
     }

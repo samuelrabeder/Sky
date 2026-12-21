@@ -13,3 +13,6 @@ scripts/ci/model.gguf
 apps/desktop/dist-lab/
 apps/desktop/test-results/
 apps/desktop/playwright-report/
+
+# Python bytecode from the release scripts and their tests
+__pycache__/

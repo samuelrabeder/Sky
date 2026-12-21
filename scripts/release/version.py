@@ -17,7 +17,7 @@ beta      ``0.2.0-beta.3``                  above every nightly of the same base
 stable    ``0.2.0``                         above every pre-release
 ========  ==============================  ======================================
 
-Commands (stdlib only, Python 3.9+)::
+Commands (stdlib only, Python 3.11+)::
 
     version.py get
     version.py check [--tag vX.Y.Z[-pre]]
@@ -33,6 +33,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,7 +42,6 @@ CARGO_LOCK = ROOT / "Cargo.lock"
 PACKAGE_JSON = ROOT / "apps/desktop/package.json"
 PACKAGE_LOCK = ROOT / "apps/desktop/package-lock.json"
 TAURI_CONF = ROOT / "apps/desktop/src-tauri/tauri.conf.json"
-WORKSPACE_CRATES = ("sky-desktop", "sky-providers", "sky-store", "sky-update")
 
 # Official semver.org regular expression.
 SEMVER = re.compile(
@@ -82,6 +82,27 @@ def read_cargo_version() -> str:
     return m.group(2)
 
 
+def workspace_crates() -> list[str]:
+    """Names of the workspace members that inherit ``[workspace.package] version``.
+
+    Read from ``Cargo.toml`` each time, so a new crate is covered without
+    editing this script (a fixed list silently missed eight crates).
+    """
+    workspace = tomllib.loads(CARGO_TOML.read_text(encoding="utf-8")).get("workspace", {})
+    names: list[str] = []
+    for member in workspace.get("members", []):
+        if any(c in member for c in "*?["):
+            raise VersionError(f"workspace member globs are not supported: {member!r}")
+        manifest = tomllib.loads((ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))
+        package = manifest.get("package", {})
+        version = package.get("version")
+        if isinstance(version, dict) and version.get("workspace") is True:
+            names.append(package["name"])
+    if not names:
+        raise VersionError("no workspace member inherits the workspace version")
+    return sorted(names)
+
+
 def _write_if_changed(path: Path, text: str) -> None:
     if path.read_text(encoding="utf-8") != text:
         path.write_text(text, encoding="utf-8", newline="\n")
@@ -99,11 +120,10 @@ def set_version(version: str) -> list[str]:
     _write_if_changed(CARGO_TOML, text)
 
     lock = before[CARGO_LOCK]
-    for crate in WORKSPACE_CRATES:
+    for crate in workspace_crates():
         pattern = re.compile(rf'(\[\[package\]\]\nname = "{re.escape(crate)}"\nversion = ")[^"]+(")')
         lock, n = pattern.subn(lambda m: m.group(1) + version + m.group(2), lock)
-        if n == 0 and crate != "sky-update":
-            # sky-update is added by the update work; the others must exist.
+        if n == 0:
             raise VersionError(f"{crate} not found in Cargo.lock")
     _write_if_changed(CARGO_LOCK, lock)
 
@@ -127,14 +147,16 @@ def check_consistency() -> list[str]:
     except VersionError as e:
         problems.append(f"Cargo.toml: {e}")
 
-    for crate in WORKSPACE_CRATES:
-        m = re.search(
-            rf'\[\[package\]\]\nname = "{re.escape(crate)}"\nversion = "([^"]+)"',
-            CARGO_LOCK.read_text(encoding="utf-8"),
-        )
+    try:
+        crates = workspace_crates()
+    except (VersionError, OSError, KeyError, tomllib.TOMLDecodeError) as e:
+        problems.append(f"Cargo.toml workspace: {e}")
+        crates = []
+    lock_text = CARGO_LOCK.read_text(encoding="utf-8")
+    for crate in crates:
+        m = re.search(rf'\[\[package\]\]\nname = "{re.escape(crate)}"\nversion = "([^"]+)"', lock_text)
         if m is None:
-            if crate != "sky-update":
-                problems.append(f"Cargo.lock: {crate} missing")
+            problems.append(f"Cargo.lock: {crate} missing")
         elif m.group(1) != version:
             problems.append(f"Cargo.lock: {crate} is {m.group(1)}, Cargo.toml says {version}")
 

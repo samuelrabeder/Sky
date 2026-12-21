@@ -46,6 +46,7 @@ sky-engine = { path = "crates/sky-engine" }
 sky-hw = { path = "crates/sky-hw" }
 sky-resources = { path = "crates/sky-resources" }
 sky-update = { path = "crates/sky-update" }
+sky-voice = { path = "crates/sky-voice" }
 sky-memory = { path = "crates/sky-memory" }
 
 [profile.release]

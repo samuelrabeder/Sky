@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { composer, fullyInViewport, hanging, horizontalOverflow, openReady, replies, send, stream } from "./harness";
+import { composer, fullyInViewport, hanging, horizontalOverflow, openApp, openReady, replies, send, stream } from "./harness";
 
 const REPLY = [
   "# A heading that is fairly long for a small window\n\n",
@@ -126,6 +126,7 @@ test('theme "light" wins over a dark OS, and "dark" over a light OS', async ({ p
       systemPrompt: "",
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+      voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
   });
   await expect(page.locator("html")).toHaveClass(/\blight\b/);
@@ -208,3 +209,20 @@ test("a wide window docks the chat list as a rail that collapses and comes back"
   await page.getByRole("button", { name: "Chats", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Chats" })).toBeVisible();
 });
+
+for (const [locale, settings] of [
+  ["en-US", "Settings"],
+  ["de-DE", "Einstellungen"],
+] as const) {
+  test.describe(`Settings tabs (${locale})`, () => {
+    test.use({ locale });
+    test("every tab is in view at 420x560 without a hidden scroll", async ({ page }) => {
+      await page.setViewportSize({ width: 420, height: 560 });
+      await openApp(page);
+      await page.getByRole("button", { name: settings, exact: true }).click();
+      const tabs = page.getByRole("tab");
+      expect(await tabs.count()).toBeGreaterThanOrEqual(7);
+      for (const tab of await tabs.all()) expect(await fullyInViewport(tab), await tab.innerText()).toBe(true);
+    });
+  });
+}

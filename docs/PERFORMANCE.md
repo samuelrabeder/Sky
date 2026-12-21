@@ -43,7 +43,7 @@ A stand-in provider (a mock that emits tokens at a fixed rate) is used wherever 
 
 ## V6 latency (V6-9)
 
-Time to first text is measured with `sky-bench latency` (cold start after an explicit unload, then warm runs; median, p95 and errors per model). Scenario definitions, method and raw data are in [benchmarks/v6/RESULTS.md](benchmarks/v6/RESULTS.md). So far only the 528 KB test model has been measured (warm median 4 ms, cold 264 ms; Linux x64 container without GPU). It shows pipeline overhead, not real model speed. Visible Dot, first sound and confirmed click become measurable once V6-3, TTS and V6-7 exist.
+Time to first text is measured with `sky-bench latency` (cold start after an explicit unload, then warm runs; median, p95 and errors per model). Scenario definitions, method and raw data are in [benchmarks/v6/RESULTS.md](benchmarks/v6/RESULTS.md). So far only the 528 KB test model has been measured (warm median 4 ms, cold 264 ms; Linux x64 container without GPU). It shows pipeline overhead, not real model speed. Launch to visible Dot (V6-3, Xvfb, release build, 12 runs): cold 3974 ms, warm median 229 ms, p95 242 ms; the window is detected as mapped, not as painted. First sound and confirmed click become measurable once TTS and V6-7 exist.
 
 ## Frontend build output (chapter 07 part 2, release build)
 

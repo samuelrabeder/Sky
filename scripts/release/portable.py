@@ -37,7 +37,8 @@ here, instead of your user profile. Move or delete the folder as a whole.
 What stays outside the folder
   * API keys: they live in the operating system's credential store, never in
     files. Remove them in Settings > Providers before deleting the folder.
-  * Linux/macOS: the web view's own cache may use the usual cache folder.
+  * macOS: the web view keeps its storage in your user Library (WebKit
+    offers no way to move it). On Windows and Linux it stays in "sky-data".
   * Sky does not start with your computer and does not update itself in
     portable mode; download a newer portable build to update.
 

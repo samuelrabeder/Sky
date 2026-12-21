@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
   AppInfo,
@@ -14,6 +15,7 @@ import type {
   PullEvent,
   SettingsPatch,
 } from "../../lib/types";
+import type { HotkeyCheck, VoiceStatus } from "../../lib/voice";
 import { FakeStore, type StoreSeed } from "./store";
 
 // A scripted stand-in for the Rust commands in src-tauri/src/commands.rs. It is only loaded by
@@ -48,6 +50,10 @@ export interface Scenario {
   failOnce: Record<string, ProviderError>;
   /** Artificial latency of every command, in milliseconds. */
   latency: number;
+  /** What `voice_status` reports besides `enabled`, which follows the settings. */
+  voice: Omit<VoiceStatus, "enabled">;
+  /** What `voice_check_hotkey` answers. */
+  hotkeyCheck: HotkeyCheck;
   /**
    * Saved chats, read when the page loads. Null (the default): the conversation commands are
    * unknown, so the app keeps chats in memory only, as with an unavailable store.
@@ -70,6 +76,8 @@ export interface SkyMock {
   callsOf: (cmd: string) => RecordedCall[];
   /** Request ids of chats that are still running. */
   activeChats: () => string[];
+  /** Sends an event on the app event bus, as the backend would. */
+  emitSky: (topic: string, payload: unknown) => Promise<unknown>;
 }
 
 declare global {
@@ -144,6 +152,7 @@ export function defaultScenario(): Scenario {
       systemPrompt: "",
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+      voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
     appInfo: {
       version: "0.1.0",
@@ -159,6 +168,14 @@ export function defaultScenario(): Scenario {
     failures: {},
     failOnce: {},
     latency: 0,
+    voice: {
+      available: true,
+      modelsMissing: [],
+      loaded: false,
+      state: "idle",
+      hotkey: { accelerator: "Control+Space", registered: true, problem: null, warning: null, suggestion: null },
+    },
+    hotkeyCheck: { ok: true, problem: null, warning: null, suggestion: null },
     store: null,
   };
 }
@@ -319,6 +336,13 @@ export function installBackend(): SkyMock {
       case "reset_settings":
         scenario.settings = { ...defaultScenario().settings, firstRunCompleted: scenario.settings.firstRunCompleted };
         return scenario.settings;
+      case "voice_status":
+        return { ...scenario.voice, enabled: scenario.settings.voice.enabled };
+      case "voice_toggle":
+      case "voice_cancel":
+        return null;
+      case "voice_check_hotkey":
+        return scenario.hotkeyCheck;
       case "chat":
         return runChat(args);
       case "cancel_chat":
@@ -402,7 +426,7 @@ export function installBackend(): SkyMock {
   }
 
   mockWindows("main");
-  mockIPC((cmd, args) => handle(cmd, args));
+  mockIPC((cmd, args) => handle(cmd, args), { shouldMockEvents: true });
 
   const mock: SkyMock = {
     scenario,
@@ -410,6 +434,9 @@ export function installBackend(): SkyMock {
     set: (patch) => Object.assign(scenario, patch),
     callsOf: (cmd) => calls.filter((c) => c.cmd === cmd),
     activeChats: () => [...running.keys()],
+    // Goes through the mocked event plugin, not the webview `emit` API, which the app never uses.
+    emitSky: (topic, payload) =>
+      invoke("plugin:event|emit", { event: "sky://event", payload: { topic, payload, ts: Date.now() } }),
   };
   window.__skyMock = mock;
   return mock;

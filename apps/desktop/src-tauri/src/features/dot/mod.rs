@@ -53,21 +53,81 @@ pub enum DotState {
     Error,
 }
 
+/// What the microphone code reports. While the microphone is open the Dot shows this, whatever
+/// the chat window says: the Dot is the privacy indicator for the microphone, so a webview
+/// that is wrong, slow or compromised must not be able to show "idle" while audio is captured
+/// (security review R-28).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Microphone {
+    /// Recording a dictation. (Waiting for a wake word, `armed`, joins with V6-5.)
+    Listening,
+}
+
+impl From<Microphone> for DotState {
+    fn from(m: Microphone) -> Self {
+        match m {
+            Microphone::Listening => DotState::Listening,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shown {
+    /// Reported by the chat window.
+    chat: DotState,
+    /// Reported by the capture code; wins over `chat` while set.
+    microphone: Option<Microphone>,
+}
+
+impl Shown {
+    fn effective(&self) -> DotState {
+        self.microphone.map_or(self.chat, DotState::from)
+    }
+}
+
 /// The current state, shared by the commands.
 #[derive(Default)]
-pub struct DotStore(Mutex<DotState>);
+pub struct DotStore(Mutex<Shown>);
 
 impl DotStore {
-    fn get(&self) -> DotState {
-        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shown> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Stores `state`; true when it changed.
-    fn set(&self, state: DotState) -> bool {
-        let mut current = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let changed = *current != state;
-        *current = state;
-        changed
+    /// The state to show.
+    fn get(&self) -> DotState {
+        self.lock().effective()
+    }
+
+    /// The chat window's state. Returns the state to show when that changed.
+    fn set(&self, state: DotState) -> Option<DotState> {
+        let mut shown = self.lock();
+        let before = shown.effective();
+        shown.chat = state;
+        let after = shown.effective();
+        (before != after).then_some(after)
+    }
+
+    /// The microphone code's state (`None`: the microphone is closed). Returns the state to show
+    /// when that changed.
+    fn set_microphone(&self, microphone: Option<Microphone>) -> Option<DotState> {
+        let mut shown = self.lock();
+        let before = shown.effective();
+        shown.microphone = microphone;
+        let after = shown.effective();
+        (before != after).then_some(after)
+    }
+}
+
+/// Called by the capture code (not by the webview) when the microphone opens or closes.
+pub fn set_microphone(app: &AppHandle, microphone: Option<Microphone>) {
+    let Some(store) = app.try_state::<DotStore>() else {
+        return;
+    };
+    if let Some(state) = store.set_microphone(microphone) {
+        if let Err(e) = app.emit_to(DOT_WINDOW, DOT_EVENT, state) {
+            tracing::debug!("Dot not reachable: {e}");
+        }
     }
 }
 
@@ -161,8 +221,8 @@ pub fn close(app: &AppHandle) {
 /// Main window: what Sky is doing now. Sent on to the Dot window only.
 #[tauri::command]
 pub fn dot_set_state(app: AppHandle, store: State<'_, DotStore>, state: DotState) {
-    if store.set(state) {
-        if let Err(e) = app.emit_to(DOT_WINDOW, DOT_EVENT, state) {
+    if let Some(shown) = store.set(state) {
+        if let Err(e) = app.emit_to(DOT_WINDOW, DOT_EVENT, shown) {
             tracing::debug!("Dot not reachable: {e}");
         }
     }
@@ -213,9 +273,36 @@ mod tests {
     fn the_store_reports_changes_only() {
         let store = DotStore::default();
         assert_eq!(store.get(), DotState::Idle);
-        assert!(store.set(DotState::Thinking));
-        assert!(!store.set(DotState::Thinking));
+        assert_eq!(store.set(DotState::Thinking), Some(DotState::Thinking));
+        assert_eq!(store.set(DotState::Thinking), None);
         assert_eq!(store.get(), DotState::Thinking);
+    }
+
+    #[test]
+    fn an_open_microphone_cannot_be_hidden_by_the_chat_window() {
+        let store = DotStore::default();
+        store.set(DotState::Thinking);
+        assert_eq!(store.set_microphone(Some(Microphone::Listening)), Some(DotState::Listening));
+        assert_eq!(store.get(), DotState::Listening);
+
+        // The webview says idle, error, thinking ...: nothing changes while the microphone is open.
+        for state in [DotState::Idle, DotState::Error, DotState::Thinking, DotState::Speaking] {
+            assert_eq!(store.set(state), None, "{state:?} must not replace the microphone state");
+            assert_eq!(store.get(), DotState::Listening);
+        }
+
+        // Closing the microphone shows what the chat window last said.
+        assert_eq!(store.set_microphone(None), Some(DotState::Speaking));
+        assert_eq!(store.set(DotState::Idle), Some(DotState::Idle));
+    }
+
+    #[test]
+    fn closing_the_microphone_reports_once() {
+        let store = DotStore::default();
+        assert_eq!(store.set_microphone(Some(Microphone::Listening)), Some(DotState::Listening));
+        assert_eq!(store.set_microphone(Some(Microphone::Listening)), None);
+        assert_eq!(store.set_microphone(None), Some(DotState::Idle));
+        assert_eq!(store.set_microphone(None), None);
     }
 
     #[test]

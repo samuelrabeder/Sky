@@ -9,9 +9,10 @@ import { PermissionsSection } from "./PermissionsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ResourcesSection } from "./ResourcesSection";
 import { UpdatesSection } from "./UpdatesSection";
+import { VoiceSection } from "./VoiceSection";
 import { Close } from "./icons";
 
-export type SettingsSection = "general" | "providers" | "models" | "resources" | "permissions" | "updates";
+export type SettingsSection = "general" | "providers" | "models" | "resources" | "voice" | "permissions" | "updates";
 
 /** Tab order; the labels come from `t.settings.sections`. */
 const SECTIONS: readonly { id: SettingsSection }[] = [
@@ -19,6 +20,7 @@ const SECTIONS: readonly { id: SettingsSection }[] = [
   { id: "providers" },
   { id: "models" },
   { id: "resources" },
+  { id: "voice" },
   { id: "permissions" },
   { id: "updates" },
 ];
@@ -105,10 +107,12 @@ export function SettingsPanel({
           <Close />
         </button>
       </div>
+      {/* Tabs wrap to a second row in narrow windows: a hidden horizontal scroll left the last tabs
+          out of reach for a mouse (seven tabs since V6-4 do not fit 420 px). */}
       <div
         role="tablist"
         aria-label={t.settings.sectionsLabel}
-        className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]"
+        className="flex shrink-0 flex-wrap gap-x-1 border-b border-line px-4"
       >
         {SECTIONS.map((s, index) => {
           const selected = s.id === section;
@@ -164,6 +168,9 @@ export function SettingsPanel({
         )}
         {section === "resources" && (
           <ResourcesSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
+        )}
+        {section === "voice" && (
+          <VoiceSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
         )}
         {section === "permissions" && <PermissionsSection />}
         {section === "updates" && <UpdatesSection />}

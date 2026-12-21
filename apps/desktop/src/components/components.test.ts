@@ -63,6 +63,7 @@ const settings: AppSettings = {
   systemPrompt: "Be brief.",
   autoCompress: true,
   resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+  voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
 };
 const general = (keptDraft: string | null) =>
   renderToStaticMarkup(

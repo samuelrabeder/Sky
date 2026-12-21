@@ -14,6 +14,7 @@ mod settings;
 mod shell;
 mod state;
 mod updates;
+mod voice;
 
 #[cfg(test)]
 mod security_checks;
@@ -33,6 +34,7 @@ pub fn run() {
     updates::early_portable_setup();
     let mut context = tauri::generate_context!();
     updates::inject_plugin_config(&mut context);
+    updates::apply_portable_directories(&mut context);
 
     let builder = tauri::Builder::default()
         // Must be registered first so a second launch exits before anything

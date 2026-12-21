@@ -1,0 +1,3 @@
+# Signature fixtures are compared byte for byte: Git must not convert their line endings
+# (on Windows checkouts it did, and `a_signature_made_by_the_tauri_cli_verifies` failed).
+crates/sky-update/tests/fixtures/** -text

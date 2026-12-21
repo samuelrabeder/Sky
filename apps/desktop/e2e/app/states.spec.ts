@@ -114,6 +114,7 @@ test("the welcome card appears on first run and is dismissed for good", async ({
       systemPrompt: "",
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+      voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
   });
   await expect(page.getByRole("heading", { name: /Welcome/i })).toBeVisible();
@@ -140,6 +141,7 @@ test("the system prompt is sent first", async ({ page }) => {
       systemPrompt: "Be brief.",
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
+      voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
   });
   await send(page, "Hi");

@@ -292,6 +292,19 @@ export interface AppSettings {
   autoCompress: boolean;
   /** ADR 0021: memory profile and budgets for local models. */
   resources: ResourceSettings;
+  /** Voice input (dictation and push-to-talk). Off by default. */
+  voice: VoiceSettings;
+}
+
+export type VoiceLanguage = "auto" | "de" | "en";
+
+export interface VoiceSettings {
+  enabled: boolean;
+  /** Tauri accelerator of the push-to-talk key (hold to record). */
+  pttHotkey: string;
+  /** Send dictated text without a click; only for an empty draft, without attachments, local model. */
+  autoSend: boolean;
+  language: VoiceLanguage;
 }
 
 export type ResourceProfile = "eco" | "balanced" | "performance" | "custom";

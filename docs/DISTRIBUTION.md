@@ -6,9 +6,16 @@ Status: **work in progress** (branch `infrastructure/distribution`). What exists
 
 | Platform | Formats (Tauri bundle) | Built by CI today |
 |---|---|---|
-| Linux x64, arm64 | `.deb`, `.rpm`, `.AppImage`, portable `.tar.gz` | No release workflow yet; `ci.yml` builds Linux x64 without bundling. Linux x64 bundles were built and tested locally. |
-| Windows x64, arm64 | NSIS `-setup.exe`, `.msi`, portable `.zip` | No |
-| macOS Apple Silicon, Intel | `.dmg`, `.app`, portable `.zip` | No |
+| Linux x64, arm64 | `.deb`, `.rpm`, `.AppImage`, portable `.tar.gz` | x64 and arm64 (native `ubuntu-22.04-arm` runner): all four as unsigned artifacts (`bundles.yml`). x64 built, staged and started locally under Xvfb on 2026-12-21; arm64 not yet run |
+| Windows x64, arm64 | NSIS `-setup.exe`, `.msi`, portable `.zip` | x64: NSIS, MSI, portable; arm64 (cross-built on x64): NSIS and portable, no MSI because WiX 3 has no ARM64 support. Unsigned artifacts; not yet run |
+| macOS Apple Silicon, Intel | `.dmg`, `.app`, portable `.zip` | arm64 and x64: `.dmg` and portable as unsigned artifacts (`bundles.yml`); not yet run |
+
+**Unsigned bundles in CI** (`.github/workflows/bundles.yml`, from 2026-12-21): on every push to `main` (the public repository, where Actions minutes are free) and on manual start. Each platform builds with `tauri build --ci --target … --bundles … -- --locked`, stages the files under canonical names with `scripts/release/stage.py` (Debian packages normalised with `SOURCE_DATE_EPOCH` = commit time), builds the portable archive (`portable.py`) and a CycloneDX SBOM (`sbom.py`), writes and verifies `SHA256SUMS-<platform>`, and uploads everything as a workflow artifact kept 14 days. A final **preview** job downloads all platforms, checks each platform's checksums, writes one combined `SHA256SUMS`, renders the WinGet, Homebrew and Flatpak files from those hashes with `render-packaging.py` (download URLs point at the repository's releases page; nothing is submitted), validates them with `validate-packaging.py` (WinGet against Microsoft's official 1.9.0 schemas pinned by commit and hash, `appstreamcli validate --pedantic`, `desktop-file-validate`, `flatpak-builder --show-manifest` with any warning as an error, `ruby -c` on the cask, plus version, URL and hash checks across files), and checks that `updater-manifest.py` refuses to write `latest.json` for unsigned files. Its artifact holds `SHA256SUMS`, the SBOMs and `packaging/`. No signing key, updater key or Apple/Windows signing secret is available to the job, so the files are unsigned, carry no updater, and Windows SmartScreen and macOS Gatekeeper will warn. They are test builds, not releases: no tag, no GitHub release, no updater manifest. Those still need the owner's go.
+
+**Install lifecycle in CI** (`.github/workflows/lifecycle.yml`, from 2026-12-21, public repository only): every platform builds its installers twice, as the committed version N and as N+1 (`version.py bump patch`, not committed), then runs:
+* Linux x64 (`scripts/test/lifecycle-linux.sh`): deb first install, reinstall, upgrade, downgrade, damaged and newer data, `--purge-user-data`, uninstall/purge, unmet dependency, offline install, AppImage as an unprivileged user, and rpm install/upgrade/downgrade/erase in a scratch root. Run locally on 2026-12-21 with real 0.1.0 and 0.1.1 bundles: 44 pass, 0 fail, 1 skip (rpm dependency resolution needs Fedora/openSUSE).
+* Windows x64 (`scripts/test/lifecycle-windows.ps1`): silent per-user NSIS install, checked through its uninstall entry (HKCU); start; upgrade in place with data kept; `--purge-user-data`; silent uninstall, including removal of the login item by the installer hook. Then per-machine MSI install (HKLM, Program Files), major upgrade and silent uninstall. Not run yet.
+* macOS arm64 and x64 (`scripts/test/lifecycle-macos.sh`): DMG layout and checksum, copy to `/Applications`, start, upgrade and downgrade by replacing the app with data kept, `--purge-user-data`, removal. Gatekeeper on a quarantined copy is reported, and is expected to refuse until the app is signed and notarised. Not run yet. The x64 job uses the `macos-15-intel` runner.
 
 `tauri.conf.json` has `"targets": "all"`; Tauri builds the formats that exist for the host OS. Windows installs per user without administrator rights (NSIS `currentUser`); the MSI installs per machine.
 
@@ -40,7 +47,7 @@ Implemented in `crates/sky-update` (no network, fully unit-tested) and `apps/des
 
 ## Portable mode
 
-A file named `sky-portable` next to the program (next to the `.app` on macOS, next to the AppImage on Linux) keeps data, configuration and the update state in `sky-data/` beside it. API keys stay in the OS credential store on purpose; they are not written to files. Portable copies do not update themselves. (`scripts/release/portable.py` builds the archives; it has not been run in CI yet.)
+A file named `sky-portable` next to the program (next to the `.app` on macOS, next to the AppImage on Linux) keeps data, configuration, the update state, Sky's log, caches and (Windows, Linux) the WebView profile in `sky-data/` beside it, through Tauri's `appDirectoriesOverride`. Checked on 2026-12-21 with the portable Linux archive under Xvfb: after a start, the only new files in the home folder were the keyring, the Mesa shader cache and dconf. Before that fix, `sky.log` and the WebView's local storage went to `~/.local/share/dev.sky.desktop`. macOS keeps the WKWebView store in the user's Library; it cannot be moved. API keys stay in the OS credential store on purpose; they are not written to files. Portable copies do not update themselves. (`scripts/release/portable.py` builds the archives; `bundles.yml` runs it for every platform.)
 
 ## Uninstalling cleanly
 
@@ -51,7 +58,8 @@ Installers cannot reach the credential store or the login item, so the program d
 * `scripts/release/checksums.py` creates and strictly verifies `SHA256SUMS` (`sha256sum -c` compatible).
 * `crates/sky-update/src/bin/sky-verify.rs` verifies a release file against the update public key independently of the updater plugin (the release job should run it on every `.sig`).
 * Build reproducibility: `--locked`, `npm ci`, pinned toolchain, `SOURCE_DATE_EPOCH`, path remapping are *planned* for the release workflow and have not been demonstrated yet.
-* SBOM (CycloneDX) is planned; not generated yet.
+* **SBOM:** `scripts/release/sbom.py` writes a CycloneDX 1.5 JSON file per platform: the Rust crates `cargo metadata --locked --filter-platform <target>` resolves from `sky-desktop` (dev-only crates left out, crates.io SHA-256 from `Cargo.lock`) and the non-development npm packages from `package-lock.json` (SHA-512 integrity). Licences are copied as declared. Same inputs give the same file. Checked against the official CycloneDX 1.5 strict schema on 2026-12-21.
+* **Tests:** `python3 -m unittest discover -s scripts/release/tests` (53 tests, run in the CI lint job) covers `version.py`, `checksums.py`, `stage.py`, `portable.py`, `normalize-deb.py`, `render-packaging.py`, `updater-manifest.py` and `sbom.py`.
 
 ## What is still needed before a public release
 
