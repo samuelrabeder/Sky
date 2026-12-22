@@ -54,7 +54,7 @@ Status: 2026-12-19, branch `security/hardening`. Covers the code that exists (ch
 | T10 | Sensitive screen content captured or sent | `ScreenPrivacy` excludes Sky's windows, password managers, private browsing, sign-in/payment/banking titles; screen content counts as untrusted and taints the task; remote vision needs `network.remote` | Rules exist; capture pipeline planned |
 | T11 | Microphone recording without the user knowing | `audio.record` is High risk; never remembered for tainted tasks | Capability exists; voice engine planned |
 | T12 | Malicious update | Distribution branch: minisign signature verification (`allow_legacy = false`), https-only feeds, signed version in the trusted comment, updates off by default; Tauri updater not configured on this branch (tripwire: updater requires `pubkey` and https endpoints) | Partially reviewed (R-11) |
-| T13 | Supply-chain compromise of dependencies | `cargo audit`, `npm audit` and `cargo deny` (licences, bans, sources) in CI; `Cargo.lock` and `package-lock.json` committed | Exists; GitHub Actions not pinned to SHAs (R-09) |
+| T13 | Supply-chain compromise of dependencies | `cargo audit`, `npm audit` and `cargo deny` (licences, bans, sources) in CI; `Cargo.lock` and `package-lock.json` committed | Exists; GitHub Actions pinned to commit SHAs (R-09) |
 | T14 | Local privacy leak to other accounts or backups | Owner-only `sky.db`/`providers.json`; audit log never stores request summaries; bounded to 5000 rows / 90 days; user can clear it | Exists |
 | T15 | Spoofed permission prompts (text that looks like something else) | Prompt text is sanitised (control, bidi, zero-width and tag characters removed, length capped) and rendered as text; Deny has focus; Escape denies | Exists |
 

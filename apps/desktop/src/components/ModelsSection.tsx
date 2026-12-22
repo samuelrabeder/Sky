@@ -237,7 +237,7 @@ function PullPanel({
                 className="h-1.5 w-full overflow-hidden rounded-full bg-sunken"
               >
                 <div
-                  className={`h-full rounded-full bg-accent transition-[width] ${percent === null ? "w-1/3 animate-pulse" : ""}`}
+                  className={`h-full rounded-full bg-accent transition-[width] ${percent === null ? "w-1/3 motion-safe:animate-pulse" : ""}`}
                   style={percent === null ? undefined : { width: `${percent}%` }}
                 />
               </div>

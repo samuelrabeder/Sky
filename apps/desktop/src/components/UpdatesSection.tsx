@@ -22,6 +22,9 @@ export function UpdatesSection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState(false);
+  // "Up to date" is only claimed for the channel that a check in this view covered: the saved
+  // last-check time survives restarts, rollbacks and channel changes, the check's result does not.
+  const [checkedChannel, setCheckedChannel] = useState<UpdateChannel | null>(null);
   const mounted = useRef(true);
 
   const refresh = useCallback(async () => {
@@ -140,7 +143,19 @@ export function UpdatesSection() {
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={secondaryButton} disabled={working} onClick={() => void run(updatesApi.check)}>
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={working}
+              onClick={() =>
+                void run(async () => {
+                  setCheckedChannel(null);
+                  const next = await updatesApi.check();
+                  if (mounted.current) setCheckedChannel(next.channel);
+                  return next;
+                })
+              }
+            >
               {t.checkNow}
             </button>
             <span className="text-muted">{t.lastChecked(formatCheckTime(status.lastCheckAt, t))}</span>
@@ -170,7 +185,7 @@ export function UpdatesSection() {
               <span className="text-muted">{t.backupHint}</span>
             </div>
           ) : (
-            status.lastCheckAt !== null && <p>{t.upToDate(status.channel)}</p>
+            checkedChannel === status.channel && !error && <p>{t.upToDate(status.channel)}</p>
           )}
         </>
       )}

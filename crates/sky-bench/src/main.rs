@@ -431,9 +431,9 @@ struct StreamRun {
 }
 
 fn self_cpu_ms() -> f64 {
-    // clock ticks are 100 Hz on Linux in practice; sysconf is not available
-    // without libc, so the value is documented as approximate.
-    procfs::cpu_ticks_tree(std::process::id()) as f64 * 10.0
+    // Ticks of procfs::TICKS_PER_SECOND (Linux assumes the usual 100 Hz
+    // CLK_TCK), so the value is approximate.
+    procfs::cpu_ticks_tree(std::process::id()) as f64 * 1000.0 / procfs::TICKS_PER_SECOND as f64
 }
 
 async fn one_stream(url: &str, coalesce_ms: u64) -> Res<StreamRun> {
@@ -625,15 +625,23 @@ fn report_mem(
         None
     };
     if slope.is_none() {
-        println!("PSS trend: not computed (needs at least 60 s after warm-up)");
+        println!(
+            "{} trend: not computed (needs at least 60 s after warm-up)",
+            procfs::METRIC
+        );
     }
     println!(
-        "samples {}  PSS MB: min {:.1} median {:.1} max {:.1}",
-        s.n, s.min, s.median, s.max
+        "samples {}  {} MB: min {:.1} median {:.1} max {:.1}",
+        s.n,
+        procfs::METRIC,
+        s.min,
+        s.median,
+        s.max
     );
     if let Some(sl) = slope {
         println!(
-            "PSS trend after {warmup:.0} s warm-up: {sl:+.1} MB/h ({})",
+            "{} trend after {warmup:.0} s warm-up: {sl:+.1} MB/h ({})",
+            procfs::METRIC,
             if sl.abs() < 5.0 {
                 "flat"
             } else if sl > 0.0 {
@@ -646,15 +654,17 @@ fn report_mem(
     println!("last sample by process:");
     for p in last {
         println!(
-            "  {:>7} {:<24} PSS {:>7.1} MB  USS {:>7.1} MB  RSS {:>7.1} MB",
+            "  {:>7} {:<24} {} {:>7.1} MB  USS {:>7.1} MB  RSS {:>7.1} MB",
             p.pid,
             p.name,
+            procfs::METRIC,
             p.pss_kb as f64 / 1024.0,
             p.uss_kb as f64 / 1024.0,
             p.rss_kb as f64 / 1024.0
         );
     }
-    let mut v = json!({"pssMb": s, "slopeMbPerHour": slope, "last": last, "points": points});
+    // `pssMb` keeps its name for existing reports; `metric` says what it is on this platform.
+    let mut v = json!({"metric": procfs::METRIC, "pssMb": s, "slopeMbPerHour": slope, "last": last, "points": points});
     if let (Value::Object(a), Value::Object(b)) = (&mut v, extra) {
         a.extend(b);
     }
@@ -681,7 +691,8 @@ fn cmd_mem(args: &Args) -> Res<()> {
         }
         std::thread::sleep(Duration::from_millis(interval));
     }
-    let cpu_s = (procfs::cpu_ticks_tree(pid).saturating_sub(cpu0)) as f64 / 100.0;
+    let cpu_s =
+        (procfs::cpu_ticks_tree(pid).saturating_sub(cpu0)) as f64 / procfs::TICKS_PER_SECOND as f64;
     println!(
         "CPU time of tree: {cpu_s:.2} s over {:.0} s ({:.2} %)",
         t0.elapsed().as_secs_f64(),
@@ -690,13 +701,63 @@ fn cmd_mem(args: &Args) -> Res<()> {
     report_mem(args, &points, &last, warmup, json!({"cpuSeconds": cpu_s}))
 }
 
-fn window_visible(name: &str) -> bool {
-    Command::new("xdotool")
-        .args(["search", "--onlyvisible", "--name", name])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+/// Whether a visible window whose title matches `name` exists. Linux uses
+/// `xdotool` (title as a regular expression); Windows enumerates top-level
+/// windows (title contains `name`). `None` where it cannot be checked.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn window_visible(name: &str) -> Option<bool> {
+    Some(
+        Command::new("xdotool")
+            .args(["search", "--onlyvisible", "--name", name])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success()),
+    )
+}
+
+#[cfg(windows)]
+fn window_visible(name: &str) -> Option<bool> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsWindowVisible,
+    };
+
+    struct Search {
+        needle: String,
+        found: bool,
+    }
+
+    unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> windows_sys::core::BOOL {
+        // SAFETY: `data` is the `Search` passed to EnumWindows below, alive for the call.
+        let search = unsafe { &mut *(data as *mut Search) };
+        // SAFETY: plain Win32 calls on a window handle EnumWindows gave us.
+        if unsafe { IsWindowVisible(hwnd) } == 0 {
+            return 1;
+        }
+        let mut buf = [0u16; 512];
+        // SAFETY: the buffer holds `buf.len()` UTF-16 units.
+        let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+        if n > 0 && String::from_utf16_lossy(&buf[..n as usize]).contains(&search.needle) {
+            search.found = true;
+            return 0;
+        }
+        1
+    }
+
+    let mut search = Search {
+        needle: name.to_owned(),
+        found: false,
+    };
+    // SAFETY: the callback only uses `search` during this call.
+    unsafe { EnumWindows(Some(visit), &mut search as *mut Search as LPARAM) };
+    Some(search.found)
+}
+
+/// macOS needs Screen Recording permission to read window titles; not done here.
+#[cfg(target_os = "macos")]
+fn window_visible(_name: &str) -> Option<bool> {
+    None
 }
 
 fn cmd_launch(args: &Args) -> Res<()> {
@@ -717,8 +778,13 @@ fn cmd_launch(args: &Args) -> Res<()> {
     let mut time_to_window = None;
     if let Some(name) = &window {
         let deadline = t0 + Duration::from_secs_f64(duration.min(30.0));
+        let mut supported = true;
         while Instant::now() < deadline {
-            if window_visible(name) {
+            let Some(visible) = window_visible(name) else {
+                supported = false;
+                break;
+            };
+            if visible {
                 time_to_window = Some(t0.elapsed().as_secs_f64() * 1e3);
                 break;
             }
@@ -728,9 +794,13 @@ fn cmd_launch(args: &Args) -> Res<()> {
             std::thread::sleep(Duration::from_millis(20));
         }
         match time_to_window {
-            Some(ms) => println!(
-                "time to visible window '{name}': {ms:.0} ms (includes xdotool polling, ±20 ms)"
-            ),
+            Some(ms) => {
+                println!("time to visible window '{name}': {ms:.0} ms (includes polling, ±20 ms)")
+            }
+            None if !supported => {
+                println!("time to window is not measured on this platform; --window ignored")
+            }
+            None if cfg!(windows) => println!("window '{name}' not seen"),
             None => println!("window '{name}' not seen (is xdotool installed and DISPLAY set?)"),
         }
     }
@@ -747,7 +817,7 @@ fn cmd_launch(args: &Args) -> Res<()> {
         }
         std::thread::sleep(Duration::from_millis(interval));
     }
-    let cpu_s = procfs::cpu_ticks_tree(pid) as f64 / 100.0;
+    let cpu_s = procfs::cpu_ticks_tree(pid) as f64 / procfs::TICKS_PER_SECOND as f64;
     let _ = child.kill();
     let _ = child.wait();
     println!("CPU time of tree (whole run, incl. startup): {cpu_s:.2} s");

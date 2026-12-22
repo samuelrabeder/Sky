@@ -100,7 +100,7 @@ Sky is deliberately small: a floating window you summon with a hotkey, ask somet
 | LM Studio | Local | Implemented; mock tests only |
 | llama.cpp server | Local | Implemented; mock tests and a GUI run against a local mock server |
 | OpenAI | Hosted API | Implemented; mock tests only |
-| Anthropic | Hosted API | Implemented; mock tests only |
+| Anthropic Claude | Hosted API | Implemented; mock tests only |
 | Google Gemini | Hosted API | Implemented; mock tests only |
 | OpenRouter | Hosted API | Implemented; mock tests only |
 | DeepSeek | Hosted API | Implemented; mock tests only |
@@ -128,7 +128,7 @@ The Linux tray icon needs `libayatana-appindicator3` and a desktop environment w
 
 ## Hardware requirements
 
-Sky itself is light: it is a small Rust program plus the system WebView. It has not been benchmarked yet, so there are no measured figures (targets are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)). What you need is determined by the **local model** you run through Ollama, not by Sky.
+Sky itself is light: it is a small Rust program plus the system WebView. First measurements in a test environment and the targets are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md); there are no figures from real desktops yet. What you need is determined by the **local model** you run through Ollama, not by Sky.
 
 The following is general guidance, not a measured guarantee. Model size, quantisation and context length all change the numbers.
 
@@ -200,7 +200,7 @@ Sky reads the model list from Ollama, so any model you install appears after the
 
 ## Cloud providers
 
-Hosted APIs (OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral and custom OpenAI-compatible endpoints) are implemented but have only been tested against mock servers so far. To add one:
+Hosted APIs (OpenAI, Anthropic Claude, Google Gemini, OpenRouter, DeepSeek, Mistral and custom OpenAI-compatible endpoints) are implemented but have only been tested against mock servers so far. To add one:
 
 1. Click the gear button in the title bar to open **Settings**.
 2. Choose **Add provider**, pick the type, and paste your API key.
@@ -333,7 +333,7 @@ Sky/
 │   ├── TESTING.md, PERFORMANCE.md, DEVELOPMENT_STATUS.md
 │   ├── adr/                      Architecture decision records
 │   └── assets/                   Screenshots
-├── AGENTS.md                     Guide for AI coding agents
+├── AGENTS.md                     Development guide
 ├── CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md
 └── .github/workflows/ci.yml      CI for Linux, Windows and macOS
 ```
@@ -464,7 +464,7 @@ Still stuck? Open an issue with your OS, session type (X11 or Wayland), Sky and 
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). AI coding agents: [AGENTS.md](AGENTS.md). The repository is private for now and will open up at release (chapter 20). The ground rules:
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md). The full rules are in [AGENTS.md](AGENTS.md). In short:
 
 - Code, comments and documentation are written in English.
 - Rust code is `rustfmt`-formatted and `clippy`-clean (`-D warnings`).

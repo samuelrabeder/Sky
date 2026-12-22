@@ -63,7 +63,7 @@ def run_tool(report: Report, where: str, cmd: list[str]) -> subprocess.Completed
         return None
     # Some tools (flatpak-builder) leave state in the working directory.
     with tempfile.TemporaryDirectory(prefix="sky-validate-") as scratch:
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=scratch)
+        return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False, cwd=scratch)
 
 
 def is_https(value: object) -> bool:

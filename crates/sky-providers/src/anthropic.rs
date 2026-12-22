@@ -965,7 +965,7 @@ mod tests {
     #[test]
     fn model_capabilities_come_from_the_api_fields() {
         let m: ApiModel = serde_json::from_str(
-            r#"{"type":"model","id":"model-x","display_name":"Model X",
+            r#"{"type":"model","id":"claude-x","display_name":"Claude X",
                 "max_input_tokens":200000,"max_tokens":64000,
                 "capabilities":{"image_input":{"supported":true},
                   "structured_outputs":{"supported":false},
@@ -973,7 +973,7 @@ mod tests {
         )
         .unwrap();
         let info = ModelInfo::from(m);
-        assert_eq!(info.display_name, "Model X");
+        assert_eq!(info.display_name, "Claude X");
         let c = info.capabilities;
         assert_eq!(c.vision, Some(true));
         assert_eq!(c.structured_output, Some(false));
@@ -986,10 +986,10 @@ mod tests {
     #[test]
     fn models_without_capability_data_are_unknown() {
         let m: ApiModel =
-            serde_json::from_str(r#"{"id":"model-old","capabilities":null,"max_tokens":0}"#)
+            serde_json::from_str(r#"{"id":"claude-old","capabilities":null,"max_tokens":0}"#)
                 .unwrap();
         let info = ModelInfo::from(m);
-        assert_eq!(info.display_name, "model-old");
+        assert_eq!(info.display_name, "claude-old");
         assert_eq!(info.capabilities, ModelCapabilities::default());
     }
 

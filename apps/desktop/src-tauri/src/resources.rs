@@ -589,16 +589,11 @@ impl ResourceReporter for LocalModelReporter {
 
 // The governor loop.
 
-/// System memory now. RAM from `/proc/meminfo` on Linux; elsewhere only
-/// the installed amount is known, so no RAM pressure is evaluated there.
+/// System memory now. macOS reports only the installed amount, so no RAM
+/// pressure is evaluated there.
 fn system_memory(hw: &HardwareProfile) -> SystemMemory {
-    #[cfg(target_os = "linux")]
-    let (ram_total, ram_available) = std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|t| sky_hw::detect::parse_meminfo(&t))
-        .unwrap_or((hw.ram_total_bytes, None));
-    #[cfg(not(target_os = "linux"))]
-    let (ram_total, ram_available) = (hw.ram_total_bytes, None);
+    let (ram_total, ram_available) =
+        sky_hw::detect::system_memory().unwrap_or((hw.ram_total_bytes, None));
     SystemMemory {
         ram_total,
         ram_available,

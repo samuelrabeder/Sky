@@ -115,20 +115,34 @@ impl PttKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
 
     const GRACE: Duration = Duration::from_millis(40);
+    /// How long to watch for something that must not happen.
     const SETTLE: Duration = Duration::from_millis(150);
 
     fn key() -> (PttKey, Arc<Mutex<Vec<&'static str>>>) {
+        key_with(GRACE)
+    }
+
+    fn key_with(grace: Duration) -> (PttKey, Arc<Mutex<Vec<&'static str>>>) {
         let log = Arc::new(Mutex::new(Vec::new()));
         let (d, u) = (log.clone(), log.clone());
         let key = PttKey::new(
             move || d.lock().unwrap().push("down"),
             move || u.lock().unwrap().push("up"),
-            GRACE,
+            grace,
         );
         (key, log)
+    }
+
+    /// Waits until `expected` was logged. The limit only ends a test that hangs.
+    fn wait_for(log: &Arc<Mutex<Vec<&'static str>>>, expected: &[&str]) {
+        let end = std::time::Instant::now() + Duration::from_secs(30);
+        while seen(log) != expected && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(seen(log), expected);
     }
 
     fn seen(log: &Arc<Mutex<Vec<&'static str>>>) -> Vec<&'static str> {
@@ -140,8 +154,7 @@ mod tests {
         let (key, log) = key();
         key.press();
         key.release();
-        std::thread::sleep(SETTLE);
-        assert_eq!(seen(&log), ["down", "up"]);
+        wait_for(&log, &["down", "up"]);
         assert!(!key.is_held());
     }
 
@@ -158,20 +171,19 @@ mod tests {
 
     #[test]
     fn x11_style_repeat_release_press_pairs_are_hidden() {
-        let (key, log) = key();
+        // A grace period no stall of the machine reaches, so only the pairing decides.
+        let (key, log) = key_with(Duration::from_secs(5));
         key.press();
         for _ in 0..8 {
             // A repeat arrives as release followed at once by a press.
             key.release();
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(2));
             key.press();
-            std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(SETTLE);
         assert_eq!(seen(&log), ["down"], "no stop in the middle of a hold");
         key.release();
-        std::thread::sleep(SETTLE);
-        assert_eq!(seen(&log), ["down", "up"]);
+        wait_for(&log, &["down", "up"]);
     }
 
     #[test]
@@ -185,42 +197,34 @@ mod tests {
     #[test]
     fn two_strokes_give_two_pairs_in_order() {
         let (key, log) = key();
-        for _ in 0..2 {
-            key.press();
-            key.release();
-            std::thread::sleep(SETTLE);
-        }
-        assert_eq!(seen(&log), ["down", "up", "down", "up"]);
+        key.press();
+        key.release();
+        wait_for(&log, &["down", "up"]);
+        key.press();
+        key.release();
+        wait_for(&log, &["down", "up", "down", "up"]);
     }
 
     #[test]
     fn slow_work_does_not_block_the_caller_and_keeps_the_order() {
         let log = Arc::new(Mutex::new(Vec::new()));
-        let calls = Arc::new(AtomicUsize::new(0));
-        let (d, u, c) = (log.clone(), log.clone(), calls.clone());
+        let (d, u) = (log.clone(), log.clone());
+        let (loaded, models) = mpsc::channel::<()>();
         let key = PttKey::new(
             move || {
-                // Loading models.
-                std::thread::sleep(Duration::from_millis(200));
-                c.fetch_add(1, Ordering::SeqCst);
+                // Loading models takes until the test says so.
+                let _ = models.recv();
                 d.lock().unwrap().push("down");
             },
             move || u.lock().unwrap().push("up"),
             GRACE,
         );
-        let started = std::time::Instant::now();
+        // Both return although the work of the press cannot finish yet.
         key.press();
         key.release();
-        assert!(
-            started.elapsed() < Duration::from_millis(100),
-            "the shortcut handler must not wait for the models"
-        );
-        std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(
-            seen(&log),
-            ["down", "up"],
-            "the release comes after the press finished"
-        );
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        std::thread::sleep(SETTLE);
+        assert!(seen(&log).is_empty(), "the release waits for the press");
+        loaded.send(()).unwrap();
+        wait_for(&log, &["down", "up"]);
     }
 }

@@ -48,7 +48,7 @@ class SbomError(Exception):
 def cargo_metadata(target: str, manifest_dir: Path) -> dict:
     cmd = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]
     try:
-        done = subprocess.run(cmd, cwd=manifest_dir, check=True, capture_output=True, text=True)
+        done = subprocess.run(cmd, cwd=manifest_dir, check=True, capture_output=True, encoding="utf-8")
     except FileNotFoundError as e:
         raise SbomError("cargo is not on PATH") from e
     except subprocess.CalledProcessError as e:

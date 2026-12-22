@@ -137,7 +137,7 @@ Exit criteria
 Scope
 
 - OpenAI-compatible provider with presets (OpenAI, OpenRouter, DeepSeek, Mistral, custom endpoint).
-- Native providers where the API differs: Anthropic, Google Gemini.
+- Native providers where the API differs: Anthropic Claude, Google Gemini.
 - API keys in the OS keychain only; no plaintext fallback. If no keychain is available, keys are kept for the session only.
 - Per-provider consent screen stating what leaves the machine.
 - Redaction of obvious secrets (API keys, one-time codes, card numbers) before any remote call.

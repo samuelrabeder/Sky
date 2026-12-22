@@ -15,6 +15,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Longest wait for something that must happen; only ends a test that hangs.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 struct ChannelMic {
     rx: Receiver<Vec<f32>>,
     started: bool,
@@ -142,8 +145,8 @@ impl Rig {
         }
     }
 
-    fn wait_for(&self, timeout_ms: u64, f: impl Fn(&[VoiceEvent]) -> bool) -> bool {
-        let end = Instant::now() + Duration::from_millis(timeout_ms);
+    fn wait_for(&self, f: impl Fn(&[VoiceEvent]) -> bool) -> bool {
+        let end = Instant::now() + PATIENCE;
         while Instant::now() < end {
             if f(&self.events.lock().unwrap()) {
                 return true;
@@ -166,7 +169,7 @@ impl Rig {
     }
 
     fn wait_idle(&self) {
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + PATIENCE;
         while Instant::now() < end {
             if self.dict.status().state == DictationState::Idle {
                 return;
@@ -197,13 +200,11 @@ fn nothing_is_loaded_and_the_microphone_stays_closed_until_the_first_recording()
 fn click_starts_and_the_next_click_delivers_the_text() {
     let r = rig(DictationConfig::default());
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     assert_eq!(r.dict.status().source, Some(Source::Click));
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     assert_eq!(r.transcripts(), vec!["Wie spät ist es?".to_string()]);
     r.wait_idle();
     assert!(r.dict.status().loaded, "the engine stays loaded");
@@ -216,7 +217,7 @@ fn click_starts_and_the_next_click_delivers_the_text() {
         "level events while recording: {events:?}"
     );
     // The microphone is closed again after the recording.
-    let end = Instant::now() + Duration::from_secs(2);
+    let end = Instant::now() + PATIENCE;
     while Instant::now() < end && r.stops.load(Ordering::SeqCst) == 0 {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -231,9 +232,7 @@ fn spoken_commands_are_dictated_not_executed() {
     r.dict.toggle().unwrap();
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     assert_eq!(r.transcripts(), vec!["Lauter".to_string()]);
 }
 
@@ -241,13 +240,11 @@ fn spoken_commands_are_dictated_not_executed() {
 fn holding_a_key_records_and_releasing_it_delivers() {
     let r = rig(DictationConfig::default());
     r.dict.key_down().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     assert_eq!(r.dict.status().source, Some(Source::Key));
     r.feed(900, 0.3);
     r.dict.key_up();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     assert_eq!(r.transcripts().len(), 1);
 }
 
@@ -255,16 +252,14 @@ fn holding_a_key_records_and_releasing_it_delivers() {
 fn a_key_neither_starts_over_nor_ends_a_click_recording() {
     let r = rig(DictationConfig::default());
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     r.dict.key_down().unwrap();
     r.dict.key_up();
     assert_eq!(r.dict.status().state, DictationState::Listening);
     assert_eq!(r.dict.status().source, Some(Source::Click));
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     assert_eq!(r.transcripts().len(), 1);
 }
 
@@ -272,21 +267,19 @@ fn a_key_neither_starts_over_nor_ends_a_click_recording() {
 fn a_click_while_a_key_recording_runs_does_not_stop_it() {
     let r = rig(DictationConfig::default());
     r.dict.key_down().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     r.dict.toggle().unwrap();
     assert_eq!(r.dict.status().state, DictationState::Listening);
     r.feed(900, 0.3);
     r.dict.key_up();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
 }
 
 #[test]
 fn cancel_discards_the_recording() {
     let r = rig(DictationConfig::default());
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     r.feed(900, 0.3);
     r.dict.cancel();
     assert_eq!(r.dict.status().state, DictationState::Idle);
@@ -294,7 +287,7 @@ fn cancel_discards_the_recording() {
     assert!(r.transcripts().is_empty(), "{:?}", r.events.lock().unwrap());
     // It can record again afterwards.
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(2000, |e| {
+    assert!(r.wait_for(|e| {
         e.iter()
             .filter(
                 |x| matches!(x, VoiceEvent::State { state } if *state == DictationState::Listening),
@@ -304,21 +297,17 @@ fn cancel_discards_the_recording() {
     }));
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
 }
 
 #[test]
 fn silence_gives_no_text() {
     let r = rig(DictationConfig::default());
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(2000, |e| has_state(e, DictationState::Listening)));
+    assert!(r.wait_for(|e| has_state(e, DictationState::Listening)));
     r.feed(600, 0.0);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::NoSpeech))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::NoSpeech))));
     assert!(r.transcripts().is_empty());
     r.wait_idle();
 }
@@ -326,17 +315,13 @@ fn silence_gives_no_text() {
 #[test]
 fn a_forgotten_click_recording_stops_by_itself() {
     let r = rig(DictationConfig {
-        max_click_ms: 700,
+        max_click_ms: 2_000,
         ..DictationConfig::default()
     });
     r.dict.toggle().unwrap();
     r.feed(900, 0.3);
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::AutoStopped))));
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::AutoStopped))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     r.wait_idle();
 }
 
@@ -352,7 +337,7 @@ fn unloading_releases_the_engine_and_the_next_recording_loads_again() {
     assert_eq!(r.loads.load(Ordering::SeqCst), 1);
     r.dict.toggle().unwrap();
     assert_eq!(r.loads.load(Ordering::SeqCst), 2);
-    assert!(r.wait_for(2000, |e| {
+    assert!(r.wait_for(|e| {
         e.iter()
             .filter(
                 |x| matches!(x, VoiceEvent::State { state } if *state == DictationState::Listening),
@@ -362,9 +347,7 @@ fn unloading_releases_the_engine_and_the_next_recording_loads_again() {
     }));
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
-    assert!(r.wait_for(5000, |e| e
-        .iter()
-        .any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
 }
 
 #[test]

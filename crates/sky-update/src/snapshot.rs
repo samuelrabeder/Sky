@@ -171,6 +171,7 @@ pub fn create(
         let text = serde_json::to_string_pretty(&manifest)
             .map_err(|e| SnapshotError::Invalid("manifest", e.to_string()))?;
         fs::write(partial.join(MANIFEST), text).map_err(io_err("writing the manifest"))?;
+        restrict(&partial)?;
         let dir = backups.join(&id);
         fs::rename(&partial, &dir).map_err(io_err("finishing the snapshot"))?;
         Ok(Snapshot { dir, manifest })
@@ -182,6 +183,28 @@ pub fn create(
     // Pruning is housekeeping; a failure must not fail the snapshot.
     let _ = prune(loc, KEEP);
     Ok(Some(snapshot))
+}
+
+/// Makes a finished snapshot owner-only (folder 700, files 600). The backups
+/// folder is already 700; this keeps the copies private even if the folder is
+/// moved or its mode is changed, and a restored file inherits 600.
+fn restrict(dir: &Path) -> Result<(), SnapshotError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for entry in fs::read_dir(dir).map_err(io_err(format!("reading {}", dir.display())))? {
+            let path = entry
+                .map_err(io_err(format!("reading {}", dir.display())))?
+                .path();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+                .map_err(io_err(format!("protecting {}", path.display())))?;
+        }
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .map_err(io_err(format!("protecting {}", dir.display())))?;
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 /// Copies a live database consistently and returns its schema version.
@@ -381,6 +404,19 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = fs::metadata(f.loc.backups()).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700, "snapshots must be owner-only");
+            let mode = fs::metadata(&snap.dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "a snapshot folder must be owner-only");
+            for name in [DB_FILE, PROVIDERS_FILE, MANIFEST] {
+                let mode = fs::metadata(snap.dir.join(name))
+                    .unwrap()
+                    .permissions()
+                    .mode();
+                assert_eq!(
+                    mode & 0o777,
+                    0o600,
+                    "{name} in a snapshot must be owner-only"
+                );
+            }
         }
 
         // The "new version" changes the schema and the config.

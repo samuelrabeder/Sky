@@ -232,3 +232,57 @@ fn chat_requests_never_fall_back_to_another_provider() {
         );
     }
 }
+
+/// R-09: every action in the CI workflows is pinned to a full commit SHA, so
+/// moving a tag upstream cannot change what runs. The comment after the SHA
+/// names the version (`# v4.4.0`).
+#[test]
+fn workflow_actions_are_pinned_to_commit_shas() {
+    let dir = workspace_root().join(".github/workflows");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).expect("workflows folder") {
+        let path = entry.unwrap().path();
+        if !matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            let Some(rest) = line
+                .trim_start()
+                .trim_start_matches("- ")
+                .strip_prefix("uses:")
+            else {
+                continue;
+            };
+            let reference = rest.split('#').next().unwrap_or_default().trim();
+            if reference.starts_with("./") {
+                continue; // local action in this repository
+            }
+            let sha = reference
+                .rsplit_once('@')
+                .map(|(_, r)| r)
+                .unwrap_or_default();
+            assert!(
+                sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()),
+                "{}:{}: `{reference}` must be pinned to a full commit SHA",
+                path.display(),
+                n + 1
+            );
+            assert!(
+                line.contains('#'),
+                "{}:{}: add the version as a comment after the SHA",
+                path.display(),
+                n + 1
+            );
+            checked += 1;
+        }
+    }
+    assert!(
+        checked > 0,
+        "no workflow actions found in {}",
+        dir.display()
+    );
+}

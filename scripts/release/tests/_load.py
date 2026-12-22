@@ -35,6 +35,6 @@ def run(name: str, *args: str, env: dict[str, str] | None = None):
     return subprocess.run(
         [sys.executable, str(RELEASE / f"{name}.py"), *args],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         env=full_env,
     )

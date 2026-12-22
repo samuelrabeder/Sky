@@ -46,11 +46,22 @@ check() { # name command...
   if out=$("$@" 2>&1); then record PASS "$name" ""; else record FAIL "$name" "$(echo "$out" | tail -n 3 | tr '\n' ' ')"; fi
 }
 
-bundle_version() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || echo none; }
+# PlistBuddy prints "File Doesn't Exist" to stdout, so a missing file is checked first.
+bundle_version() {
+  [[ -f "$APP/Contents/Info.plist" ]] || { echo none; return; }
+  /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || echo none
+}
+
+# The image shows the licence (bundle.licenseFile) and asks for agreement, on the terminal as in
+# the Finder. Answer it on stdin and keep hdiutil's output: with -quiet the reason for a failure
+# is lost. Not a pipe, because pipefail would report the SIGPIPE of `yes`.
+mount_image() { # dmg
+  PAGER="cat" hdiutil attach "$1" -nobrowse -readonly -mountpoint "$MOUNT" < <(yes 2>/dev/null)
+}
 
 # Copies Sky.app out of a disk image into /Applications, as a drag and drop would.
 install_from() { # dmg
-  hdiutil attach "$1" -nobrowse -readonly -mountpoint "$MOUNT" -quiet || return 1
+  mount_image "$1" || return 1
   [[ -d "$MOUNT/Sky.app" ]] || { hdiutil detach "$MOUNT" -quiet; echo "no Sky.app in $1"; return 1; }
   rm -rf "$APP"
   ditto "$MOUNT/Sky.app" "$APP"
@@ -77,12 +88,13 @@ rm -rf "$APP" "$DATA"
 mkdir -p "$MOUNT"
 
 echo "== disk image layout =="
-if hdiutil attach "$NEW_DMG" -nobrowse -readonly -mountpoint "$MOUNT" -quiet; then
+if mount_image "$NEW_DMG" >"$WORK/attach.log" 2>&1; then
+  record PASS "new disk image mounts" ""
   check "image contains Sky.app" test -d "$MOUNT/Sky.app"
   check "image links to /Applications for drag and drop" bash -c "[[ \$(readlink '$MOUNT/Applications') == /Applications ]]"
   hdiutil detach "$MOUNT" -quiet
 else
-  record FAIL "new disk image mounts" "hdiutil attach failed"
+  record FAIL "new disk image mounts" "$(tail -n 3 "$WORK/attach.log" | tr '\n' ' ')"
 fi
 check "disk image checksum is valid" hdiutil verify -quiet "$NEW_DMG"
 
@@ -123,9 +135,15 @@ fi
 
 echo "== maintenance commands and uninstall =="
 mkdir -p "$HOME/Library/LaunchAgents"
-check "--purge-user-data without --yes changes nothing" bash -c "! '$BIN' --purge-user-data >/dev/null 2>&1 && test -d '$DATA'"
-check "--purge-user-data --yes removes the data folder" bash -c "'$BIN' --purge-user-data --yes >/dev/null 2>&1; ! test -e '$DATA'"
-check "removing Sky.app uninstalls the program" bash -c "rm -rf '$APP' && ! test -e '$APP'"
+check "--purge-user-data without --yes changes nothing" bash -c "test -x '$BIN' && ! '$BIN' --purge-user-data >/dev/null 2>&1 && test -d '$DATA'"
+purge_removes_data() {
+  local out
+  [[ -x "$BIN" && -d "$DATA" ]] || { echo "nothing to purge: program or data folder missing"; return 1; }
+  out=$("$BIN" --purge-user-data --yes 2>&1)
+  [[ ! -e "$DATA" ]] || { echo "left behind: $DATA; $(echo "$out" | tail -n 2)"; return 1; }
+}
+check "--purge-user-data --yes removes the data folder" purge_removes_data
+check "removing Sky.app uninstalls the program" bash -c "test -d '$APP' && rm -rf '$APP' && ! test -e '$APP'"
 check "no login item is left behind" bash -c "! ls '$HOME/Library/LaunchAgents' | grep -qi sky"
 
 PASS=$(printf '%s\n' "${RESULTS[@]}" | grep -c '^PASS|' || true)

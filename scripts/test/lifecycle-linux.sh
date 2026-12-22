@@ -26,6 +26,9 @@ NEW_DEB=$(readlink -f "$NEW_DEB"); OLD_DEB=$(readlink -f "$OLD_DEB")
 
 SUDO=""; [[ $(id -u) -eq 0 ]] || SUDO="sudo"
 export DEBIAN_FRONTEND=noninteractive
+# The checks use a throw-away $HOME. A preset XDG folder (GitHub's Ubuntu runners export
+# XDG_CONFIG_HOME) would win over it, and the app would use the real user's folders instead.
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 APP=/usr/bin/sky-desktop
 declare -a RESULTS=()
@@ -132,7 +135,17 @@ DATA="$HOME/.local/share/dev.sky.desktop"; CONF="$HOME/.config/dev.sky.desktop"
 run_app 5 || true
 mkdir -p "$HOME/.config/autostart"; echo "[Desktop Entry]" > "$HOME/.config/autostart/Sky.desktop"
 check "--purge-user-data without --yes changes nothing" bash -c "! $APP --purge-user-data >/dev/null 2>&1 && test -d '$DATA'"
-check "--purge-user-data --yes removes data, config and login item" bash -c "$APP --purge-user-data --yes >/dev/null 2>&1; ! test -e '$DATA' && ! test -e '$CONF' && ! test -e '$HOME/.config/autostart/Sky.desktop'"
+# The exit code is not checked: without a Secret Service the command reports that it could not
+# reach the credential store, after deleting everything else.
+purge_removes_everything() {
+  local out left=0 path
+  out=$("$APP" --purge-user-data --yes 2>&1)
+  for path in "$DATA" "$CONF" "$HOME/.config/autostart/Sky.desktop"; do
+    [[ ! -e $path ]] || { echo "left behind: $path"; left=1; }
+  done
+  [[ $left -eq 0 ]] || { echo "$out" | tail -n 2; return 1; }
+}
+check "--purge-user-data --yes removes data, config and login item" purge_removes_everything
 check "uninstall (remove) deletes the program" bash -c "$SUDO apt-get remove -y sky >/dev/null 2>&1; ! test -e $APP"
 check "purge leaves nothing of the package behind" bash -c "$SUDO dpkg --purge sky >/dev/null 2>&1; test -z \"\$(dpkg -L sky 2>/dev/null | xargs -r -I{} sh -c 'test -e {} && test ! -d {} && echo {}')\""
 

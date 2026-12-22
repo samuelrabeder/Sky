@@ -6,7 +6,7 @@ The general performance targets and method live in [../PERFORMANCE.md](../PERFOR
 
 ## 1. Idle memory: where the ~330 MB go
 
-Measured with `sky-bench launch` (process tree PSS/USS from `/proc/<pid>/smaps_rollup`), 20–25 s after start, window visible, no conversation, median of 1 s samples.
+Measured on Linux with `sky-bench launch` (process tree PSS/USS from `/proc/<pid>/smaps_rollup`), 20–25 s after start, window visible, no conversation, median of 1 s samples.
 
 | Configuration | Total PSS | `sky-desktop` | WebKit web process | WebKit network process | Total USS | Startup CPU |
 |---|---|---|---|---|---|---|
@@ -65,9 +65,9 @@ The 150 MB target is reachable on Linux only with the DMA-BUF renderer off; with
 |---|---|---|
 | `hw` | Hardware profile; with `--params/--quant/--ctx` the memory estimate, fit, decode speed bound and largest GPU context of a model | Linux full; macOS/Windows partial (untested) |
 | `engine` | Median/p95/max of the engine's hot functions | All |
-| `stream` | Sky's own streaming overhead against a loopback mock: time-to-first-token overhead, UI events with and without coalescing, client CPU, cancel latency | All (CPU figure Linux only) |
-| `launch -- <cmd>` | Time to visible window (X11, `xdotool`), process-tree PSS/USS/RSS over time, CPU time, PSS trend after warm-up (leak check) | Linux/X11 |
-| `mem --pid` | Same for a running process (long soaks) | Linux |
+| `stream` | Sky's own streaming overhead against a loopback mock: time-to-first-token overhead, UI events with and without coalescing, client CPU, cancel latency | All (CPU figure on Windows and macOS: CI only) |
+| `launch -- <cmd>` | Time to visible window (X11 via `xdotool`; Windows via window titles; not on macOS), process-tree memory over time (Linux PSS, Windows private working set, macOS physical footprint; `metric` in the JSON says which), CPU time, trend after warm-up (leak check) | Linux/X11; Windows and macOS: CI only (2026-12-21) |
+| `mem --pid` | Same for a running process (long soaks) | Linux; Windows and macOS: CI only |
 | `power` | CPU package power (RAPL), NVIDIA power (`nvidia-smi`), AMD power (`hwmon`) | Linux; Apple needs `powermetrics` (root), not implemented |
 | `ollama --model` | Live: time to first token (cold and warm), decode tokens/s from server timings, memory Ollama reports (`/api/ps`) vs. the estimate | Any with Ollama |
 

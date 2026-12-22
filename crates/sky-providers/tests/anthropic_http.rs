@@ -30,7 +30,7 @@ fn provider(server: &MockServer) -> AnthropicProvider {
 
 fn request() -> ChatRequest {
     ChatRequest {
-        model: "model-x".into(),
+        model: "claude-x".into(),
         messages: vec![
             ChatMessage::new(Role::System, "Answer in French."),
             ChatMessage::new(Role::User, "Hello"),
@@ -48,7 +48,7 @@ fn sse(body: &str) -> ResponseTemplate {
 
 const HAPPY: &str = concat!(
     "event: message_start\n",
-    "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"model-x\",\"stop_reason\":null,\"usage\":{\"input_tokens\":25,\"output_tokens\":1}}}\n\n",
+    "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-x\",\"stop_reason\":null,\"usage\":{\"input_tokens\":25,\"output_tokens\":1}}}\n\n",
     "event: content_block_start\n",
     "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
     "event: ping\n",
@@ -112,7 +112,7 @@ async fn system_messages_go_to_the_system_field_and_max_tokens_defaults() {
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
         .and(body_partial_json(json!({
-            "model": "model-x",
+            "model": "claude-x",
             "stream": true,
             "max_tokens": 4096,
             "system": "Answer in French.",
@@ -153,31 +153,31 @@ async fn lists_paginated_models_with_capabilities() {
         .and(path("/v1/models"))
         .and(header("x-api-key", KEY))
         .and(header("anthropic-version", "2023-06-01"))
-        .and(query_param("after_id", "model-b"))
+        .and(query_param("after_id", "claude-b"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "data": [{"type": "model", "id": "model-a", "display_name": "Model A",
+            "data": [{"type": "model", "id": "claude-a", "display_name": "Claude A",
                       "max_input_tokens": null, "max_tokens": null, "capabilities": null}],
-            "first_id": "model-a", "last_id": "model-a", "has_more": false
+            "first_id": "claude-a", "last_id": "claude-a", "has_more": false
         })))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
         .and(path("/v1/models"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "data": [{"type": "model", "id": "model-b", "display_name": "Model B",
+            "data": [{"type": "model", "id": "claude-b", "display_name": "Claude B",
                       "created_at": "2026-01-01T00:00:00Z", "max_input_tokens": 200000, "max_tokens": 64000,
                       "capabilities": {"image_input": {"supported": true},
                                        "structured_outputs": {"supported": false},
                                        "thinking": {"supported": true, "types": {"enabled": {"supported": true}}}}}],
-            "first_id": "model-b", "last_id": "model-b", "has_more": true
+            "first_id": "claude-b", "last_id": "claude-b", "has_more": true
         })))
         .mount(&server)
         .await;
     let models = provider(&server).list_models().await.unwrap();
     assert_eq!(models.len(), 2);
-    assert_eq!(models[0].id, "model-a");
+    assert_eq!(models[0].id, "claude-a");
     assert_eq!(models[0].capabilities, Default::default());
-    assert_eq!(models[1].display_name, "Model B");
+    assert_eq!(models[1].display_name, "Claude B");
     let c = &models[1].capabilities;
     assert_eq!(c.vision, Some(true));
     assert_eq!(c.structured_output, Some(false));
@@ -319,9 +319,9 @@ async fn missing_key_fails_locally() {
 #[tokio::test]
 async fn info_is_remote_and_hides_the_key() {
     let server = MockServer::start().await;
-    let p = provider(&server).with_identity("model-work", "Work account");
+    let p = provider(&server).with_identity("claude-work", "Claude (work)");
     let info = p.info();
-    assert_eq!(info.id, "model-work");
+    assert_eq!(info.id, "claude-work");
     assert_eq!(info.kind, ProviderKind::Remote);
     assert!(!format!("{p:?} {info:?}").contains(KEY));
 }
@@ -429,7 +429,7 @@ async fn images_become_base64_image_blocks_before_the_text() {
         .await;
     let p = provider(&server);
     let _: Vec<_> = p
-        .chat(image_request("model-x"))
+        .chat(image_request("claude-x"))
         .await
         .unwrap()
         .collect()
@@ -461,7 +461,7 @@ async fn an_image_only_message_has_no_empty_text_block() {
         .respond_with(sse(HAPPY))
         .mount(&server)
         .await;
-    let mut req = image_request("model-x");
+    let mut req = image_request("claude-x");
     req.messages[2].content.clear();
     let _: Vec<_> = provider(&server).chat(req).await.unwrap().collect().await;
     let body: Value =
@@ -474,7 +474,7 @@ async fn an_image_only_message_has_no_empty_text_block() {
 #[tokio::test]
 async fn images_over_five_mib_are_refused_before_any_request() {
     let server = MockServer::start().await;
-    let mut r = image_request("model-x");
+    let mut r = image_request("claude-x");
     r.messages[2].images[0].data = "A".repeat(5 * 1024 * 1024 + 4);
     let err = provider(&server).chat(r).await.err().unwrap();
     assert_eq!(err.code(), "invalidRequest");
@@ -487,7 +487,7 @@ async fn images_over_five_mib_are_refused_before_any_request() {
         .expect(1)
         .mount(&server)
         .await;
-    let mut r = image_request("model-x");
+    let mut r = image_request("claude-x");
     r.messages[2].images[0].data = "A".repeat(5 * 1024 * 1024);
     let _: Vec<_> = provider(&server).chat(r).await.unwrap().collect().await;
 }

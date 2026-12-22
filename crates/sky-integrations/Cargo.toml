@@ -1,0 +1,39 @@
+[package]
+name = "sky-integrations"
+description = "Integration host runtime and built-in reference integrations for Sky"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+default = []
+# OS credential store (Keychain, Credential Manager, Secret Service).
+os-keyring = ["dep:keyring"]
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sky-integration-sdk.workspace = true
+sky-permissions.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "fs"] }
+tokio-util.workspace = true
+url.workspace = true
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"], optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+
+[[bin]]
+name = "sky-mock-mcp-server"
+path = "tests/support/mock_mcp_server.rs"
+test = false
+doc = false

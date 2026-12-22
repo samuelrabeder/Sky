@@ -8,7 +8,8 @@
 //! * [`governor`]: per-category accounting through the [`ResourceReporter`]
 //!   trait, idle unloading, budget enforcement and low-memory warnings. The
 //!   governor decides; reporters act. Modules never unload each other.
-//! * [`procmem`]: memory of Sky's own process tree (backend vs. WebView), Linux.
+//! * [`procmem`]: memory of Sky's own process tree (backend vs. WebView):
+//!   Linux PSS, Windows private working set, macOS physical footprint.
 //! * [`ollama`]: inference memory as reported by an Ollama server.
 //!
 //! The 150 MB idle figure is an optimisation goal for the base app, not a

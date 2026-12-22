@@ -9,10 +9,31 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 const mbDe = (n: number) => mb(n).replace(".", ",");
 /** German channel names; an unknown channel id is shown as it is. */
 const channelDe = (id: string) => ({ stable: "Stabil", beta: "Beta", nightly: "Nightly" })[id] ?? id;
+/** Install sources as the backend names them (`sky_update::source::InstallSource`); unknown ids as received. */
+const sourceEn = (id: string) =>
+  ({
+    windowsInstaller: "Windows installer",
+    macApp: "macOS app",
+    appImage: "AppImage",
+    systemPackage: "system package",
+    flatpak: "Flatpak",
+    portable: "portable copy",
+    unknown: "unknown location",
+  })[id] ?? id;
+const sourceDe = (id: string) =>
+  ({
+    windowsInstaller: "Windows-Installer",
+    macApp: "macOS-App",
+    appImage: "AppImage",
+    systemPackage: "Systempaket",
+    flatpak: "Flatpak",
+    portable: "portable Kopie",
+    unknown: "unbekannter Ort",
+  })[id] ?? id;
 
 export const en = {
   loading: "Loading…",
-  build: (channel: string, source: string) => `${channel} channel build · installed as ${source}`,
+  build: (channel: string, source: string) => `${channel} channel build · installed as ${sourceEn(source)}`,
   channel: "Release channel",
   channels: {
     stable: { label: "Stable", hint: "Tested releases. Recommended." },
@@ -67,7 +88,7 @@ export const en = {
 
 export const de: typeof en = {
   loading: "Wird geladen …",
-  build: (channel: string, source: string) => `Build aus dem Kanal „${channelDe(channel)}“ · installiert als ${source}`,
+  build: (channel: string, source: string) => `Build aus dem Kanal „${channelDe(channel)}“ · installiert als ${sourceDe(source)}`,
   channel: "Update-Kanal",
   channels: {
     stable: { label: "Stabil", hint: "Getestete Versionen. Empfohlen." },

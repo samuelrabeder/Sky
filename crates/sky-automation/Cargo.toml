@@ -1,0 +1,30 @@
+[package]
+name = "sky-automation"
+description = "Computer-use engine for Sky: actions, safety checks and native desktop backends"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[features]
+# In-memory desktop for tests.
+mock = []
+
+[dependencies]
+png = "0.18"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sky-automation = { path = ".", features = ["mock"] }
+tempfile.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+x11rb = { version = "0.13", features = ["randr", "xtest"] }

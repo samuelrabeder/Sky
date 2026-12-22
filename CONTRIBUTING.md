@@ -1,6 +1,6 @@
 # Contributing to Sky
 
-Thank you for your interest in Sky. The repository is private for now and will open up with the release chapter of the [roadmap](docs/ROADMAP.md). These rules apply to everyone, human or AI agent, from the start. AI coding agents should also read [AGENTS.md](AGENTS.md).
+Thank you for your interest in Sky. Development follows the [roadmap](docs/ROADMAP.md). These rules apply to every contribution. The detailed development guide is [AGENTS.md](AGENTS.md).
 
 By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems as described in [SECURITY.md](SECURITY.md), not in public issues.
 

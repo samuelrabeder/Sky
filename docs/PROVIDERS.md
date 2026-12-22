@@ -13,7 +13,7 @@ A *provider* is a model backend: a local server such as Ollama or a hosted API. 
 | OpenRouter | `openrouter` | Hosted | OpenAI-compatible | Implemented; mock tests only |
 | DeepSeek | `deepseek` | Hosted | OpenAI-compatible | Implemented; mock tests only |
 | Mistral | `mistral` | Hosted | OpenAI-compatible | Implemented; mock tests only |
-| Anthropic | `anthropic` | Hosted | Anthropic Messages | Implemented; mock tests only |
+| Anthropic Claude | `anthropic` | Hosted | Anthropic Messages | Implemented; mock tests only |
 | Google Gemini | `gemini` | Hosted | Gemini `generateContent` | Implemented; mock tests only |
 | Custom endpoint | `custom` | Local or hosted (decided from the host) | OpenAI-compatible | Implemented; mock tests only |
 

@@ -15,6 +15,7 @@ import type {
   PullEvent,
   SettingsPatch,
 } from "../../lib/types";
+import type { UpdateChannel, UpdateStatus } from "../../lib/updates";
 import type { HotkeyCheck, VoiceStatus } from "../../lib/voice";
 import { FakeStore, type StoreSeed } from "./store";
 
@@ -59,6 +60,8 @@ export interface Scenario {
    * unknown, so the app keeps chats in memory only, as with an unavailable store.
    */
   store: StoreSeed | null;
+  /** What the update commands report. Null (the default): they are unknown and fail. */
+  updates: UpdateStatus | null;
 }
 
 export interface RecordedCall {
@@ -177,6 +180,7 @@ export function defaultScenario(): Scenario {
     },
     hotkeyCheck: { ok: true, problem: null, warning: null, suggestion: null },
     store: null,
+    updates: null,
   };
 }
 
@@ -336,6 +340,16 @@ export function installBackend(): SkyMock {
       case "reset_settings":
         scenario.settings = { ...defaultScenario().settings, firstRunCompleted: scenario.settings.firstRunCompleted };
         return scenario.settings;
+      case "update_status":
+      case "update_check":
+      case "update_set_prefs": {
+        if (!scenario.updates) fail(err("unsupported", `the fake backend does not know ${cmd}`));
+        if (cmd === "update_check") scenario.updates = { ...scenario.updates, lastCheckAt: Math.floor(Date.now() / 1000) };
+        if (cmd === "update_set_prefs") {
+          scenario.updates = { ...scenario.updates, channel: args.channel as UpdateChannel, autoCheck: args.autoCheck === true };
+        }
+        return scenario.updates;
+      }
       case "voice_status":
         return { ...scenario.voice, enabled: scenario.settings.voice.enabled };
       case "voice_toggle":

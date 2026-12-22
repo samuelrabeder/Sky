@@ -49,15 +49,15 @@ Last updated: 2026-12-20. This file records what is verified, not what is hoped.
 | 08 | Local memory | Partially done | `sky-memory` engine, tests, load tests ([report](progress/memory-engine.md)) | Tauri commands, UI, real embedding model, resource reporter |
 | 09 | Voice engine | Partially done | `sky-voice` engine (capture, VAD, STT, TTS, endpointing, [report](progress/voice.md)); dictation in the app: microphone, push-to-talk key with conflict check, `voice.*` events, settings (off by default), draft-preserving insertion, auto-send rule (V6-4, [VOICE.md](VOICE.md)) | Real microphone and recognition in the app untested; model download (`sky-assets`); hands-free and wake words (V6-5); spoken replies in the app; Wayland/Windows/macOS |
 | 10 | Screen understanding | Open | – | Everything |
-| 11 | Permission system | Open | – | Everything |
-| 12 | Desktop control | Open | – | Everything |
+| 11 | Permission system | Partially done | `sky-permissions` broker, activity log, emergency stop in Settings, tray and as a hotkey, path and network policy ([review](security/SECURITY_REVIEW.md)) | Permission prompt with a real consumer |
+| 12 | Desktop control | Partially done | `sky-automation` library for X11, 13 of 13 end-to-end tests under Xvfb | Not used by the app; R-18; Windows, macOS and Wayland backends |
 | 13 | Agent engine | Open | Groundwork (phase 0): tool interface in `sky-agent`, tool calls and structured output in the provider types | Pipeline, modes, MCP adapter |
-| 14 | Hardware optimisation | Open | – | Everything |
+| 14 | Hardware optimisation | Partially done | `sky-hw`, `sky-resources` with profiles, budgets and idle unloading, wired into Settings | GPU verification, free VRAM, reporters for speech and memory |
 | 15 | Cross-platform compatibility | Open | CI matrix defined | Runtime verification on Windows, macOS, Wayland; ARM64 |
-| 16 | Security audit | Open | Baseline only (CSP, minimal capabilities, Rust-owned network) | Audit, dependency and licence checks |
-| 17 | Performance optimisation | Open | – | No measurements exist ([PERFORMANCE.md](PERFORMANCE.md)) |
+| 16 | Security audit | Partially done | Review part 1 with findings R-01 to R-32, `cargo audit`, `cargo deny` and `npm audit` in CI | Part 2 from 23 Dec; open findings in the review |
+| 17 | Performance optimisation | Partially done | `sky-bench`; first numbers for memory, launch and first text under Xvfb ([PERFORMANCE.md](PERFORMANCE.md)) | Real hardware, real models, frame rate |
 | 18 | Documentation | Partially done | Documentation set written | User guide, per-platform screenshots, keep in sync |
-| 19 | Installers & updates | Open | – | Everything |
+| 19 | Installers & updates | Partially done | Unsigned bundles and install lifecycle in the public CI, update check with signature verification | Failing Windows and macOS jobs, signing keys, certificates |
 | 20 | Release readiness | Open | – | Everything |
 
 ## Known bugs and risks
@@ -219,15 +219,26 @@ PR #18 (public export flow, split secret fixtures, per-thread task pool, `sky-be
 | Measurement (release, 10 user messages × 4 images × 4.2 MB) | open: full read 869 ms / 225 MB JSON → outline 38 ms / 0.9 MB; one message's images 47 ms / 22.5 MB |
 | Practical test, WebKitGTK under Xvfb with Ollama | Passed: the seeded image chat opened from the chat list with thumbnails in under a second; sending a new message passed the image check and got a reply (older turns were trimmed by the context plan as expected for the 512-token test model). WebView RSS after the bytes were fetched: about 400 MB (the shown branch's images stay in memory, see ADR 0013) |
 
+### Evening merges and ui-qa leftovers (2026-12-21)
+
+- Merged into integration/v1: PR 25 (V6-4 push-to-talk, engines) with a fix for the settings tabs (seven tabs no longer scroll out of reach; e2e test at 420×560), PRs 26, 32 and 36 (unsigned bundles, packaging scripts, SBOM, install lifecycle in the public CI), PR 38 (package-manager file validation), PR 40 (Windows signature fixtures byte-exact), PR 33 (V6-9 launch to visible Dot), PR 31, PR 39 (export scrub of branch names) and PR 16. The workspace test step in `ci.yml` now runs with `--no-fail-fast`. Every job in the new workflows has the public-repository guard (AGENTS.md rule 13).
+- ui-qa leftovers: the APP-001…005 notes in ACCESSIBILITY.md and TEST_MATRIX.md were stale (fixed in a39b6a2) and are corrected. The indeterminate model-download bar kept pulsing under reduced motion; it now uses `motion-safe:`, and `src/motion.test.ts` fails on any ungated looping animation in the app (checked: it fails without the fix). tsc and ESLint clean, Vitest 902 passed, Playwright states + layout specs 26 passed. `ModelSelector` and `Modal` are not adopted before the RC; reasons in docs/qa/UX_IMPROVEMENTS.md.
+- Checks: fmt clean; clippy 1.100 workspace `-D warnings` clean (two cargo manifest warnings about unused workspace dependencies `sky-agent` and `sky-memory`, not errors); `cargo test -p sky-update -p sky-desktop` 275 passed; release script tests 68 OK (7 skipped: tools missing here); `bash -n` on the new shell scripts OK. Not runnable here: the Windows and macOS lifecycle scripts and the bundle jobs (public CI only); `lifecycle-windows.ps1` was not syntax-checked (no PowerShell).
+
+### PR 19 and PR 20 merge (2026-12-21)
+
+- Merged into integration/v1 after the security review: PR 19 (integration host, SDK, reference integrations) and PR 20 (desktop automation engine and testbed). Both are libraries: no Tauri commands and no UI yet, so the app does not expose them. R-16, R-17 (X11), R-19 to R-23 are marked fixed in SECURITY_REVIEW.md; R-18 stays open until the wiring.
+- Checks on the merged state: fmt clean; clippy 1.100 workspace `-D warnings` clean (cargo manifest warnings about unused dependencies, not errors); `cargo test --workspace` 1256 passed, 0 failed, 2 ignored; `cargo audit` no vulnerabilities, 7 "unmaintained" warnings (`ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`); tsc and ESLint clean; Vitest 902 passed; Playwright 271 passed, 6 skipped. Not run on the merged state: the automation E2E on X11 (`SKY_AUTOMATION_E2E=1`; engines reported 13/13 on the branch), `cargo deny`, a release build and a practical test.
+
 ## Untested platforms and features
 
-Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runtime, keyring and autostart on Windows/macOS, autostart at a real login, real model downloads, real hosted APIs, LM Studio, installers (none exist).
+Windows runtime, macOS runtime, Linux Wayland, tray menu interaction, ARM64 runtime, keyring and autostart on Windows/macOS, autostart at a real login, real model downloads, real hosted APIs, LM Studio, installers (unsigned bundles are built only by the public CI; not installed or run here).
 
 ## Next steps
 
 Core task pool (MASTER_PLAN §0), in order:
 
-1. ui-qa leftovers: APP-001…005, `ModelSelector`/`Modal` adoption.
-2. Merge review of PR 19 and PR 20 once they leave draft and are security-reviewed, with the regression gate.
+1. App wiring for integrations and automation (libraries only so far): R-18 (automation kill switch and broker emergency stop fire each other) has to be closed in the same change.
+2. After the RC: type-to-filter in `ModelPicker`; re-evaluate `Modal` once it uses the i18n catalogue.
 3. RC freeze on 24 Dec, 12:00 UTC (`integration/v1`, Linux X11).
 4. Follow-ups from V6-3: speaking wave bound to the audio level (with speech output), voice states from V6-4 (security R-28: while capture runs, `listening`/`armed` come from the Rust capture pipeline and the chat window cannot override them), optional setting to hide the Dot, practical test on a compositing desktop.

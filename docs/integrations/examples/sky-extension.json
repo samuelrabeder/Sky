@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "org.example.files-mcp",
+  "name": "Example file server",
+  "version": "1.0.0",
+  "description": "Runs a local MCP file server limited to one folder. Edit command and args for your system before installing.",
+  "author": "Example",
+  "license": "MIT",
+  "sdk": "^1.0",
+  "entry": {
+    "type": "mcpStdio",
+    "command": "/usr/local/bin/node",
+    "args": ["/opt/mcp/file-server/dist/index.js", "/home/me/Notes"]
+  },
+  "permissions": [
+    {
+      "kind": "process",
+      "scope": "/usr/local/bin/node",
+      "reason": "Start the file server with Node.js",
+      "required": true
+    }
+  ],
+  "timeoutMs": 30000
+}

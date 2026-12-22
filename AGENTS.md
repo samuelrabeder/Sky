@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents (and humans) working on **Sky**, a compact, open-source, local-first desktop AI assistant built with Rust, Tauri 2, React 19, TypeScript and Tailwind 4. This file is the canonical guide.
+Development guide for **Sky**, a compact, open-source, local-first desktop AI assistant built with Rust, Tauri 2, React 19, TypeScript and Tailwind 4. This file is the canonical guide.
 
 ## Project at a glance
 

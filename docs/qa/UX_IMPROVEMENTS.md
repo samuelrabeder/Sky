@@ -17,14 +17,16 @@ Desk review of interaction patterns (no product was run side by side, no assets 
 
 ## Adoption
 
-1. **Import `ui/tokens.css`** in `styles.css` (one line, after Tailwind). The app's `ring-accent` classes then pick up the new accent. Needs core. *Value: high, effort: low.*
+1. **Import `ui/tokens.css`** in `styles.css` (one line, after Tailwind). The app's `ring-accent` classes then pick up the new accent. Needs core. *Value: high, effort: low.* *Done.*
 2. **Replace the model picker** with `ModelSelector`: type-to-filter, grouped by provider, Cloud mark; the current native-select-in-title-bar has no search and a known missing focus trap. Needs core.
+   *State 2026-12-21: not adopted.* The app replaced the native select with its own `ModelPicker` (provider and model radio groups, Cloud mark, tested in e2e). What `ModelSelector` would still add is type-to-filter for long local model lists; that goes into `ModelPicker` after the RC rather than swapping a tested control during the freeze. `ModelSelector` stays in the lab.
 3. **Swap `Composer`, `MessageList` actions and `TitleBar` buttons** for `IconButton`/`Tooltip` (also fixes APP-004 by construction). Needs core.
 4. **Adopt `Modal` for the remote-provider consent and the provider switch confirmation**, which makes both blocking, focus-safe and testable the same way as permission prompts.
+   *State 2026-12-21: not adopted.* Remote-provider consent is now asked again in a native OS dialog from Rust (R-08), so the WebView confirmation is no longer the security boundary. The settings dialog, history slide-over and permission prompt have their own tested focus handling. `Modal` also has a hard-coded English "Close" label and would need the i18n catalogue first (V6-2). Re-evaluate after the RC.
 
 ## Fixes for open defects
 
-APP-001 to APP-005 in [BUG_REPORT.md](BUG_REPORT.md). Together about ten lines.
+APP-001 to APP-005 in [BUG_REPORT.md](BUG_REPORT.md): all fixed in a39b6a2.
 
 ## Candidate improvements
 

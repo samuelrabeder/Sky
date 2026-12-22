@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/sky-agent",
+    "crates/sky-automation",
     "crates/sky-bench",
     "crates/sky-engine",
     "crates/sky-hw",
@@ -10,7 +11,10 @@ members = [
     "crates/sky-providers",
     "crates/sky-resources",
     "crates/sky-store",
+    "crates/sky-testbed",
     "crates/sky-update",
+    "crates/sky-integration-sdk",
+    "crates/sky-integrations",
     "crates/sky-voice",
     "apps/desktop/src-tauri",
 ]
@@ -29,11 +33,13 @@ bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 regex = "1"
+semver = { version = "1", features = ["serde"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tempfile = "3"
+tokio-util = { version = "0.7", default-features = false }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
@@ -48,6 +54,8 @@ sky-resources = { path = "crates/sky-resources" }
 sky-update = { path = "crates/sky-update" }
 sky-voice = { path = "crates/sky-voice" }
 sky-memory = { path = "crates/sky-memory" }
+sky-integration-sdk = { path = "crates/sky-integration-sdk" }
+sky-integrations = { path = "crates/sky-integrations" }
 
 [profile.release]
 codegen-units = 1

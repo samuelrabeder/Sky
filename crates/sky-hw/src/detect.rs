@@ -1,9 +1,8 @@
 //! Hardware profile of the machine and parsers for the tools that report it.
 //!
 //! Parsers are pure functions over text so they can be tested with captured
-//! output. [`detect`] glues them to the real tools. Only the Linux path has
-//! been run end to end during development (see `docs/research/HARDWARE.md`);
-//! macOS and Windows paths use documented commands but are untested.
+//! output. [`detect`] glues them to the real tools. What was run on which
+//! platform is listed in `docs/research/HARDWARE.md`.
 
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -301,6 +300,76 @@ pub fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Opti
     String::from_utf8(bytes).ok()
 }
 
+/// Installed and currently available RAM in bytes, cheap enough to call
+/// regularly. `None` when the OS did not answer.
+///
+/// macOS reports the installed amount only: it has no single "available"
+/// figure, and a wrong one would trigger false low-memory warnings.
+pub fn system_memory() -> Option<(u64, Option<u64>)> {
+    #[cfg(target_os = "linux")]
+    {
+        parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let total = run_with_timeout("sysctl", &["-n", "hw.memsize"], Duration::from_secs(3))?;
+        Some((total.trim().parse().ok()?, None))
+    }
+    #[cfg(windows)]
+    {
+        win::memory().map(|(total, available)| (total, Some(available)))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+    /// Total and available physical memory in bytes.
+    pub fn memory() -> Option<(u64, u64)> {
+        // SAFETY: MEMORYSTATUSEX is plain data, so all zeroes is a valid value.
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: the pointer is valid for the call and `dwLength` is set.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        (ok != 0).then_some((status.ullTotalPhys, status.ullAvailPhys))
+    }
+
+    /// Processor name from the registry, where Windows itself stores it.
+    pub fn cpu_name() -> Option<String> {
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let key = wide(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+        let value = wide("ProcessorNameString");
+        let mut buf = [0u16; 256];
+        let mut bytes = size_of_val(&buf) as u32;
+        // SAFETY: both names are null-terminated, `buf` is writable for
+        // `bytes` bytes, and the type out-pointer may be null.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return None;
+        }
+        let len = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+        let name = String::from_utf16_lossy(&buf[..len]).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+}
+
 /// Detects the hardware of this machine. Never fails: missing tools simply
 /// produce fewer GPUs.
 pub fn detect() -> HardwareProfile {
@@ -323,10 +392,7 @@ pub fn detect() -> HardwareProfile {
         let cpu = fs::read_to_string("/proc/cpuinfo")
             .map(|t| parse_cpuinfo(&t))
             .unwrap_or_else(|_| parse_cpuinfo(""));
-        let (total, avail) = fs::read_to_string("/proc/meminfo")
-            .ok()
-            .and_then(|t| parse_meminfo(&t))
-            .unwrap_or((0, None));
+        let (total, avail) = system_memory().unwrap_or((0, None));
         if let Ok(rd) = fs::read_dir("/sys/class/drm") {
             for e in rd.flatten() {
                 let dev = e.path().join("device");
@@ -360,9 +426,7 @@ pub fn detect() -> HardwareProfile {
     {
         let brand = run_with_timeout("sysctl", &["-n", "machdep.cpu.brand_string"], timeout)
             .unwrap_or_default();
-        let mem = run_with_timeout("sysctl", &["-n", "hw.memsize"], timeout)
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .unwrap_or(0);
+        let (mem, _) = system_memory().unwrap_or((0, None));
         let ncpu = run_with_timeout("sysctl", &["-n", "hw.logicalcpu"], timeout)
             .and_then(|s| s.trim().parse::<u32>().ok())
             .unwrap_or(1);
@@ -383,18 +447,22 @@ pub fn detect() -> HardwareProfile {
 
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        // Windows: RAM and CPU need the Win32 API; not implemented in the
-        // prototype. NVIDIA GPUs are still found through nvidia-smi.
+        // GPUs other than NVIDIA are not detected here yet.
+        let (total, avail) = system_memory().unwrap_or((0, None));
+        #[cfg(windows)]
+        let model = win::cpu_name();
+        #[cfg(not(windows))]
+        let model: Option<String> = None;
         HardwareProfile {
             os: std::env::consts::OS.into(),
             arch: std::env::consts::ARCH.into(),
             cpu: CpuInfo {
-                model: "unknown".into(),
-                logical_cores: 1,
+                model: model.unwrap_or_else(|| "unknown".into()),
+                logical_cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u32),
                 features: Vec::new(),
             },
-            ram_total_bytes: 0,
-            ram_available_bytes: None,
+            ram_total_bytes: total,
+            ram_available_bytes: avail,
             gpus,
         }
     }
@@ -544,6 +612,23 @@ mod tests {
         let t0 = Instant::now();
         assert!(run_with_timeout("sleep", &["5"], Duration::from_millis(200)).is_none());
         assert!(t0.elapsed() < Duration::from_secs(3));
+    }
+
+    /// Runs against the real system on every platform Sky ships for.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    #[test]
+    fn system_memory_is_plausible() {
+        let (total, available) = system_memory().expect("the OS reports its memory");
+        assert!(total >= GIB / 2, "total {total}");
+        assert_eq!(available.is_none(), cfg!(target_os = "macos"));
+        if let Some(a) = available {
+            assert!(a > 0 && a <= total, "available {a} of {total}");
+        }
+        let hw = detect();
+        assert_eq!(hw.ram_total_bytes, total);
+        assert!(hw.cpu.logical_cores >= 1);
+        #[cfg(any(target_os = "macos", windows))]
+        assert!(!hw.cpu.model.is_empty() && hw.cpu.model != "unknown");
     }
 
     #[test]

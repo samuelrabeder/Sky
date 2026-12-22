@@ -1,5 +1,9 @@
 //! Engine integration tests with fake models and virtual devices. They exercise the real
 //! threads, queues and timing; only the speech models are replaced by scripted stand-ins.
+//!
+//! No test asserts how long something took on the wall clock: CI machines stall for seconds.
+//! Reaction times are checked in the unit the engine itself works in, audio fed to it, and
+//! [`PATIENCE`] only ends a test that hangs.
 
 use sky_voice::engine::*;
 use sky_voice::error::Result;
@@ -13,6 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// Longest wait for something that must happen.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Microphone fed by the test; counts start/stop calls.
 struct ChannelMic {
@@ -87,11 +94,15 @@ impl Recognizer for Scripted {
     }
 }
 
-/// Produces `total_ms` of tone per call in 50 ms chunks, 25 ms apart (slower than real time
-/// would be unrealistic for a fast model, but lets tests interrupt mid-sentence).
+/// Milliseconds of tone per chunk of [`ToneSynth`].
+const CHUNK_MS: u32 = 50;
+
+/// Produces `total_ms` of tone per call in [`CHUNK_MS`] chunks, 25 ms apart (slower than real
+/// time would be unrealistic for a fast model, but lets tests interrupt mid-sentence).
 struct ToneSynth {
     total_ms: u32,
     chunks_emitted: Arc<AtomicUsize>,
+    calls_finished: Arc<AtomicUsize>,
 }
 impl Synthesizer for ToneSynth {
     fn name(&self) -> &str {
@@ -105,8 +116,8 @@ impl Synthesizer for ToneSynth {
     }
     fn synthesize(&mut self, _t: &str, _o: &SpeakOptions, mut sink: ChunkSink) -> Result<usize> {
         let mut n = 0;
-        for _ in 0..self.total_ms / 50 {
-            let chunk = vec![0.3f32; 800];
+        for _ in 0..self.total_ms / CHUNK_MS {
+            let chunk = vec![0.3f32; 16 * CHUNK_MS as usize];
             if !sink(&chunk) {
                 break;
             }
@@ -114,6 +125,7 @@ impl Synthesizer for ToneSynth {
             n += chunk.len();
             std::thread::sleep(Duration::from_millis(25));
         }
+        self.calls_finished.fetch_add(1, Ordering::SeqCst);
         Ok(n)
     }
 }
@@ -123,6 +135,7 @@ struct Rig {
     mic: Mic,
     speaker: VirtualSpeaker,
     chunks: Arc<AtomicUsize>,
+    synth_calls_finished: Arc<AtomicUsize>,
 }
 
 fn rig(mode: Mode, tone_ms: u32) -> Rig {
@@ -131,6 +144,7 @@ fn rig(mode: Mode, tone_ms: u32) -> Rig {
     let stops = Arc::new(AtomicUsize::new(0));
     let speaker = VirtualSpeaker::start(16_000).unwrap();
     let chunks = Arc::new(AtomicUsize::new(0));
+    let synth_calls_finished = Arc::new(AtomicUsize::new(0));
     let cfg = EngineConfig {
         session: SessionConfig {
             mode,
@@ -155,6 +169,7 @@ fn rig(mode: Mode, tone_ms: u32) -> Rig {
             synthesizer: Some(Box::new(ToneSynth {
                 total_ms: tone_ms,
                 chunks_emitted: chunks.clone(),
+                calls_finished: synth_calls_finished.clone(),
             })),
         },
         cfg,
@@ -165,15 +180,24 @@ fn rig(mode: Mode, tone_ms: u32) -> Rig {
         mic: Mic { tx, starts, stops },
         speaker,
         chunks,
+        synth_calls_finished,
     }
 }
 
-fn wait_for<F: FnMut(&EngineEvent) -> bool>(
-    e: &Engine,
-    timeout_ms: u64,
-    mut f: F,
-) -> Option<EngineEvent> {
-    let end = Instant::now() + Duration::from_millis(timeout_ms);
+/// Polls until `f` holds; returns whether it did within [`PATIENCE`].
+fn eventually(mut f: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + PATIENCE;
+    while Instant::now() < end {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    false
+}
+
+fn wait_for<F: FnMut(&EngineEvent) -> bool>(e: &Engine, mut f: F) -> Option<EngineEvent> {
+    let end = Instant::now() + PATIENCE;
     while Instant::now() < end {
         if let Ok(ev) = e.events().recv_timeout(Duration::from_millis(20)) {
             if f(&ev) {
@@ -193,31 +217,31 @@ fn push_to_talk_turn_end_to_end() {
         "microphone must stay closed until the key is pressed"
     );
     r.engine.ptt_down();
-    wait_for(&r.engine, 1000, |e| {
+    wait_for(&r.engine, |e| {
         matches!(e, EngineEvent::State(State::Listening))
     })
     .expect("listening");
     r.mic.feed(900, 0.3);
     r.engine.ptt_up();
-    let submit =
-        wait_for(&r.engine, 3000, |e| matches!(e, EngineEvent::Submit(_))).expect("submit");
+    let submit = wait_for(&r.engine, |e| matches!(e, EngineEvent::Submit(_))).expect("submit");
     assert_eq!(submit, EngineEvent::Submit("Wie spät ist es?".into()));
     r.engine.assistant_delta("Es ist halb drei. ");
     r.engine.assistant_delta("Sonst noch etwas?");
     r.engine.assistant_done();
-    let lat = wait_for(&r.engine, 3000, |e| matches!(e, EngineEvent::Latency(_))).expect("latency");
+    let lat = wait_for(&r.engine, |e| matches!(e, EngineEvent::Latency(_))).expect("latency");
     if let EngineEvent::Latency(l) = lat {
+        // The stages of a turn follow each other; how long each takes depends on the machine.
+        let first_token = l.first_token_ms.expect("first token");
+        let first_sentence = l.first_sentence_ms.expect("first sentence");
+        let audio_start = l.audio_start_ms.expect("audio start");
         assert!(
-            l.audio_start_ms.unwrap() < 1500,
-            "audio start {:?}",
-            l.audio_start_ms
+            l.transcript_ms <= first_token
+                && first_token <= first_sentence
+                && first_sentence <= audio_start,
+            "{l:?}"
         );
-        assert!(l.first_token_ms.is_some());
     }
-    wait_for(&r.engine, 5000, |e| {
-        matches!(e, EngineEvent::State(State::Idle))
-    })
-    .expect("back to idle");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::State(State::Idle))).expect("back to idle");
     let heard = r
         .speaker
         .captured()
@@ -226,92 +250,72 @@ fn push_to_talk_turn_end_to_end() {
         .count();
     assert!(heard > 8000, "only {heard} loud samples played");
     // The microphone was closed again after the turn.
-    let end = Instant::now() + Duration::from_secs(2);
-    while r.mic.stops.load(Ordering::SeqCst) == 0 && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(20));
-    }
     assert!(
-        r.mic.stops.load(Ordering::SeqCst) >= 1,
+        eventually(|| r.mic.stops.load(Ordering::SeqCst) >= 1),
         "microphone not released after the turn"
     );
     r.engine.shutdown();
 }
 
 #[test]
-fn stop_silences_speaker_within_one_buffer_and_aborts_assistant() {
-    let r = rig(Mode::PushToTalk, 5000);
+fn stop_silences_speaker_and_aborts_assistant() {
+    const TONE_MS: u32 = 40_000;
+    let r = rig(Mode::PushToTalk, TONE_MS);
     r.engine.ptt_down();
     r.mic.feed(700, 0.3);
     r.engine.ptt_up();
-    wait_for(&r.engine, 3000, |e| matches!(e, EngineEvent::Submit(_))).expect("submit");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::Submit(_))).expect("submit");
     r.engine
         .assistant_delta("Das ist eine lange Antwort, die gleich abgebrochen wird. ");
-    wait_for(&r.engine, 3000, |e| {
+    wait_for(&r.engine, |e| {
         matches!(e, EngineEvent::State(State::Speaking))
     })
     .expect("speaking");
     // Let some audio play, then stop.
-    let end = Instant::now() + Duration::from_secs(3);
-    while r.speaker.sink().stats().played_samples < 1600 && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let t0 = Instant::now();
+    assert!(eventually(
+        || r.speaker.sink().stats().played_samples >= 1600
+    ));
     r.engine.stop();
-    wait_for(&r.engine, 2000, |e| {
-        matches!(e, EngineEvent::AbortAssistant)
-    })
-    .expect("abort event");
-    // After stop the queue is empty and no further chunks are produced.
-    std::thread::sleep(Duration::from_millis(100));
-    let emitted_at_stop = r.chunks.load(Ordering::SeqCst);
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(
-        r.chunks.load(Ordering::SeqCst),
-        emitted_at_stop,
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::AbortAssistant)).expect("abort event");
+    // Synthesis ends in the middle of the sentence and nothing is left to play.
+    assert!(
+        eventually(|| r.synth_calls_finished.load(Ordering::SeqCst) == 1),
         "synthesis continued after stop"
     );
+    assert!(r.chunks.load(Ordering::SeqCst) < (TONE_MS / CHUNK_MS) as usize);
     assert_eq!(r.speaker.sink().stats().queued_samples, 0);
-    assert!(t0.elapsed() < Duration::from_secs(2));
-    wait_for(&r.engine, 2000, |e| {
-        matches!(e, EngineEvent::State(State::Idle))
-    })
-    .expect("idle");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::State(State::Idle))).expect("idle");
     r.engine.shutdown();
 }
 
 #[test]
 fn hands_free_utterance_and_voice_barge_in() {
-    let r = rig(Mode::HandsFree, 6000);
+    let r = rig(Mode::HandsFree, 40_000);
     r.mic.feed(600, 0.0);
     r.mic.feed(1200, 0.3);
     r.mic.feed(900, 0.0);
-    let submit = wait_for(&r.engine, 4000, |e| matches!(e, EngineEvent::Submit(_)));
+    let submit = wait_for(&r.engine, |e| matches!(e, EngineEvent::Submit(_)));
     assert_eq!(submit, Some(EngineEvent::Submit("Wie spät ist es?".into())));
     r.engine
         .assistant_delta("Es ist spät und ich erzähle dir jetzt eine sehr lange Geschichte. ");
-    wait_for(&r.engine, 3000, |e| {
+    wait_for(&r.engine, |e| {
         matches!(e, EngineEvent::State(State::Speaking))
     })
     .expect("speaking");
-    // Sky is talking; the user cuts in with 500 ms of speech.
-    let end = Instant::now() + Duration::from_secs(3);
-    while r.speaker.sink().stats().played_samples < 800 && Instant::now() < end {
+    // Sky is talking; 400 ms of speech must be enough to cut in (`barge_in_ms` is 250, plus the
+    // onset of the voice detector). The microphone hears nothing after that, so if the engine
+    // needed more, the interruption would never come.
+    assert!(eventually(|| {
         r.mic.feed(10, 0.0);
-    }
-    let t0 = Instant::now();
-    r.mic.feed(500, 0.3);
+        r.speaker.sink().stats().played_samples >= 800
+    }));
+    r.mic.feed(400, 0.3);
     // The abort request precedes the interruption notice.
-    wait_for(&r.engine, 2000, |e| {
-        matches!(e, EngineEvent::AbortAssistant)
-    })
-    .expect("abort");
-    let ev =
-        wait_for(&r.engine, 1000, |e| matches!(e, EngineEvent::Interrupted)).expect("interrupted");
-    assert_eq!(ev, EngineEvent::Interrupted);
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::AbortAssistant)).expect("abort");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::Interrupted)).expect("interrupted");
     assert!(
-        t0.elapsed() < Duration::from_millis(1200),
-        "barge-in took {:?}",
-        t0.elapsed()
+        eventually(|| r.synth_calls_finished.load(Ordering::SeqCst) == 1),
+        "synthesis continued after the interruption"
     );
     assert_eq!(
         r.speaker.sink().stats().queued_samples,
@@ -327,11 +331,8 @@ fn empty_input_gives_no_speech_and_returns_to_idle() {
     r.engine.ptt_down();
     r.mic.feed(500, 0.0);
     r.engine.ptt_up();
-    wait_for(&r.engine, 3000, |e| matches!(e, EngineEvent::NoSpeech)).expect("no speech");
-    wait_for(&r.engine, 1000, |e| {
-        matches!(e, EngineEvent::State(State::Idle))
-    })
-    .expect("idle");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::NoSpeech)).expect("no speech");
+    wait_for(&r.engine, |e| matches!(e, EngineEvent::State(State::Idle))).expect("idle");
     r.engine.shutdown();
 }
 
@@ -340,7 +341,6 @@ fn volume_and_speed_controls_reach_the_sink() {
     let r = rig(Mode::PushToTalk, 200);
     r.engine.set_volume_db(-12.0);
     r.engine.set_speed(1.3);
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(r.speaker.sink().volume_db(), -12.0);
+    assert!(eventually(|| r.speaker.sink().volume_db() == -12.0));
     r.engine.shutdown();
 }

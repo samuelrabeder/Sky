@@ -10,8 +10,8 @@ Target: WCAG 2.2 AA for everything in `src/ui` and `src/screens`, and for the ap
 | axe-core (WCAG 2.0/2.1 A and AA, 2.2 AA) on every lab surface × variant × light/dark | `e2e/lab/surfaces.spec.ts` (92 combinations) | pass |
 | axe-core on the **real app**: chat with Markdown and error, unavailable provider, the three Settings sections, the open model picker, light and dark | `e2e/app/a11y.spec.ts` | pass |
 | The axe check itself catches a nameless button and low contrast (guards against a silently broken scan) | `e2e/lab/keyboard.spec.ts` | pass |
-| Keyboard operation (see below) | `e2e/lab/keyboard.spec.ts`, `e2e/app/keyboard.spec.ts` | pass, except APP-001/002 |
-| Reduced motion, forced colours, zoom, small windows | `e2e/lab/layout.spec.ts`, `e2e/app/layout.spec.ts` | pass, except APP-003/004 |
+| Keyboard operation (see below) | `e2e/lab/keyboard.spec.ts`, `e2e/app/keyboard.spec.ts` | pass (APP-001/002 fixed in a39b6a2) |
+| Reduced motion, forced colours, zoom, small windows | `e2e/lab/layout.spec.ts`, `e2e/app/layout.spec.ts` | pass (APP-003/004 fixed in a39b6a2) |
 
 axe finds roughly a third of accessibility problems. A pass is not a claim of conformance.
 
@@ -35,10 +35,10 @@ axe finds roughly a third of accessibility problems. A pass is not a claim of co
 
 **Not colour alone.** Banners and badges carry icon + text; meters show numbers and High/Critical.
 
-**Motion.** All animation stops under `prefers-reduced-motion` (tested for the lab; the app's streaming cursor still pulses, APP-003).
+**Motion.** All animation stops under `prefers-reduced-motion`. Entry animations are switched off in `styles.css` and checked in `e2e/app/layout.spec.ts` (with the streaming cursor, APP-003); looping animations in the app (`animate-pulse` and similar) must carry `motion-safe:`, which `src/motion.test.ts` enforces. The Dot animates only under `prefers-reduced-motion: no-preference`.
 
 **Zoom and reflow.** No horizontal scrolling at 320 px wide and at 200 % zoom in the app and the lab surfaces tested; dialogs fit a 420×560 window at 200 %.
 
 ## Known accessibility defects
 
-See [BUG_REPORT.md](../qa/BUG_REPORT.md): APP-001 and APP-002 (focus lost to `<body>`), APP-003 (cursor ignores reduced motion), APP-004 (status dot squeezed at 200 % zoom). Control outlines in the *current* app use `border-black/10`, which is below the 3:1 non-text contrast guideline; the new `control` token fixes this once adopted.
+None open. APP-001 to APP-005 in [BUG_REPORT.md](../qa/BUG_REPORT.md) are fixed (a39b6a2), and the app's controls use the `control` outline token instead of `border-black/10`. The indeterminate model-download bar pulsed under reduced motion; fixed on 2026-12-21 together with the `motion-safe:` check.

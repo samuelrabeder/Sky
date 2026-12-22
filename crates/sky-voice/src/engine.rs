@@ -653,7 +653,15 @@ fn tts_thread(
                         if gen2.load(Ordering::SeqCst) != g {
                             return false;
                         }
-                        pb.enqueue(chunk, rate).is_ok()
+                        let queued = pb.enqueue(chunk, rate).is_ok();
+                        if gen2.load(Ordering::SeqCst) != g {
+                            // Interrupted between the check and the enqueue: the flush of the
+                            // interruption came too early for this chunk. Only this thread
+                            // queues speech, so nothing newer can be lost.
+                            pb.flush();
+                            return false;
+                        }
+                        queued
                     });
                     if let Err(e) = synth.synthesize(&text, &opts, sink) {
                         let _ = tx.send(Msg::TtsError(e.to_string()));

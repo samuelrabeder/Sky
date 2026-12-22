@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +45,21 @@ class NpmComponentTests(unittest.TestCase):
         (tmp / "package-lock.json").write_text(json.dumps({"lockfileVersion": 1, "dependencies": {}}))
         with self.assertRaises(sbom.SbomError):
             sbom.npm_components(tmp / "package-lock.json")
+
+
+class ToolOutputEncodingTests(unittest.TestCase):
+    def test_cargo_output_is_read_as_utf8_whatever_the_code_page(self):
+        # Windows runners decode with cp1252 by default, which has no byte 0x81.
+        done = subprocess.CompletedProcess([], 0, stdout='{"authors": "\u00c1"}', stderr="")
+        with mock.patch.object(sbom.subprocess, "run", return_value=done) as run:
+            sbom.cargo_metadata("x86_64-pc-windows-msvc", ROOT)
+        self.assertEqual(run.call_args.kwargs.get("encoding"), "utf-8")
+
+    def test_no_release_script_reads_text_with_the_platform_encoding(self):
+        text_io = re.compile(r"text=True|universal_newlines|\.(?:read|write)_text\((?![^\n]*encoding=)")
+        for path in sorted((ROOT / "scripts/release").glob("*.py")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                self.assertIsNone(text_io.search(line), f"{path.name}:{number}: {line.strip()}")
 
 
 @unittest.skipIf(shutil.which("cargo") is None, "cargo not installed")

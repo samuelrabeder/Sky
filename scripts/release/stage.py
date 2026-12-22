@@ -72,7 +72,7 @@ def main() -> int:
                 [sys.executable, str(HERE / "normalize-deb.py"), str(source), "--out-dir", str(args.out / ".deb-tmp")],
                 check=True,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
             ).stdout.strip()
             shutil.move(made, target)
             shutil.rmtree(args.out / ".deb-tmp", ignore_errors=True)

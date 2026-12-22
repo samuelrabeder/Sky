@@ -1,0 +1,21 @@
+[package]
+name = "sky-testbed"
+description = "Isolated test application for reproducible desktop-automation tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "sky-testbed"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+sky-automation = { path = "../sky-automation" }

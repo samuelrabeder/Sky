@@ -11,7 +11,7 @@ Three levels, kept apart on purpose: **implemented** (code exists), **compiled/b
 | Production build | `npm run build` | `index.html` entry only (lab excluded) | pass |
 | Lab build | `npm run lab:build` | `lab.html` | pass |
 | Playwright, UI lab | `npm run e2e` (`e2e/lab`, `e2e/smoke`) | every surface × variant × theme (92) for render errors, overflow and axe; keyboard and interaction behaviour (31); window sizes, zoom, content stress, themes, reduced motion, forced colours, device scale factor 1/1.5/2/3 (16 test bodies, 59 runs) | pass |
-| Playwright, real app | `npm run e2e` (`e2e/app`) | the unmodified `App.tsx` against a scripted fake IPC backend: streaming, Stop, error codes, abort mid-stream, regenerate/edit, Markdown safety, redaction, long content, offline flip, keyboard, layout, axe | pass; 5 tests are `test.fail()` guards for confirmed bugs APP-001…005 |
+| Playwright, real app | `npm run e2e` (`e2e/app`) | the unmodified `App.tsx` against a scripted fake IPC backend: streaming, Stop, error codes, abort mid-stream, regenerate/edit, Markdown safety, redaction, long content, offline flip, keyboard, layout, axe | pass; the former `test.fail()` guards for APP-001…005 are regular tests since the fixes in a39b6a2 |
 | Screenshots of the real app | `SKY_QA_SCREENSHOTS=1 npx playwright test e2e/app/screenshots.spec.ts` | rewrites `docs/assets/qa/*.png` | skipped by default (it overwrites tracked files) |
 
 Last full Playwright run: 246 tests, 242 passed (including the 5 expected failures), 4 skipped (the screenshot opt-in), ~1.8 min. CI job `UI quality` (`.github/workflows/ui.yml`) runs the same command; **it has not run on GitHub yet**.
