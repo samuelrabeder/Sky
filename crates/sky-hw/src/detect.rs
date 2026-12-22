@@ -312,8 +312,15 @@ pub fn system_memory() -> Option<(u64, Option<u64>)> {
     }
     #[cfg(target_os = "macos")]
     {
-        let total = run_with_timeout("sysctl", &["-n", "hw.memsize"], Duration::from_secs(3))?;
-        Some((total.trim().parse().ok()?, None))
+        // Installed RAM does not change, so the tool runs only once.
+        static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        let total = *TOTAL.get_or_init(|| {
+            run_with_timeout("sysctl", &["-n", "hw.memsize"], Duration::from_secs(3))?
+                .trim()
+                .parse()
+                .ok()
+        });
+        total.map(|t| (t, None))
     }
     #[cfg(windows)]
     {

@@ -217,7 +217,13 @@ try {
     $entries = @(Get-SkyEntries)
     Check "MSI entry under HKLM shows $OldVersion" { $entries.Count -eq 1 -and $entries[0].PSPath -like "*HKEY_LOCAL_MACHINE*" -and $entries[0].DisplayVersion -eq $OldVersion }
     $exe = if ($entries.Count -ge 1) { Get-SkyExe $entries[0] } else { $null }
-    Check "program installed below Program Files" { $exe -and $exe.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase) }
+    # The per-user install above is gone, but what it left in the registry must not pull the
+    # per-machine install into the user's profile.
+    Check "program installed below Program Files" {
+      if (-not $exe) { throw "no program found" }
+      if (-not $exe.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) { throw "found $exe" }
+      $true
+    }
     if ($exe) { Check "app starts (MSI)" { Test-Starts $exe 10 } }
     Check "new MSI upgrades silently (major upgrade)" { Install-Msi $NewMsi (Join-Path $Work "msi-new.log") }
     $entries = @(Get-SkyEntries)

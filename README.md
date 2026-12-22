@@ -364,7 +364,7 @@ SKY_OLLAMA_LIVE_MODEL=<model> cargo test -p sky-providers --test ollama_live
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `main` and on pull requests:
 
 - **Lint job** (Ubuntu 24.04): `cargo fmt`, `cargo clippy`, TypeScript type check, frontend tests.
-- **Build matrix**: `linux-x64` (Ubuntu 22.04), `windows-x64`, `macos-arm64` and `macos-x64` (cross-compiled on Apple Silicon). Each job builds the frontend and the desktop app (`tauri build --no-bundle`); all except `macos-x64` also run `cargo test --workspace`.
+- **Build matrix**: `linux-x64` (Ubuntu 22.04), `windows-x64`, `macos-arm64` and `macos-x64` (Intel runner). Each job builds the frontend and the desktop app (`tauri build --no-bundle`) and runs `cargo test --workspace`.
 
 ---
 

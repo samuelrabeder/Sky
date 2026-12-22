@@ -629,6 +629,7 @@ mod tests {
     }
 
     fn fixture() -> Fixture {
+        use sky_permissions::paths::canonicalize;
         let dir = tempfile::tempdir().unwrap();
         let shared = dir.path().join("shared");
         let outside = dir.path().join("outside");
@@ -641,8 +642,8 @@ mod tests {
         fs::write(shared.join("bin.dat"), [0u8, 1, 2]).unwrap();
         fs::write(outside.join("secret.txt"), "nope").unwrap();
         Fixture {
-            shared: shared.canonicalize().unwrap(),
-            outside: outside.canonicalize().unwrap(),
+            shared: canonicalize(&shared).unwrap(),
+            outside: canonicalize(&outside).unwrap(),
             _dir: dir,
             fs: FilesystemIntegration::new(vec![]),
         }

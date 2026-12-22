@@ -166,10 +166,12 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
             run_tests: true
+          # An Intel runner: runs the tests natively and leaves the scarce
+          # Apple silicon runners to the arm64 jobs.
           - name: macos-x64
-            os: macos-latest
+            os: macos-15-intel
             target: x86_64-apple-darwin
-            run_tests: false
+            run_tests: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

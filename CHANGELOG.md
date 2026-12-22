@@ -8,11 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Every installer and the portable archive contain `THIRD_PARTY_NOTICES.txt` with the licence texts of the packages Sky is built from.
 - Sky Dot (V6-3): a small blue glass Dot at the top centre of the active monitor shows what Sky is doing (ready, reading along, thinking, working, writing, paused, error; voice states follow with voice input). It never takes the keyboard focus, stays on top, follows the monitor you work on and opens the chat when clicked. Animations only for active states and never with reduced motion; the chat mirrors the state for screen readers. Own window with a minimal capability (`capabilities/dot.json`).
 - German user interface (V6-2): every UI string comes from a typed English/German catalogue; Settings › General › Language offers System (default), English and Deutsch, applied at once and kept across restarts. A unit test fails on hard-coded UI text in the app's components. Messages that come from the Rust side or from providers stay English. Conventions and glossary: `docs/design/I18N.md`.
 
 ### Changed
 
+- Windows: integrations could not read files in shared folders, and sharing Sky's own data folder or a credential folder was not refused. Shared folders are now resolved the same way as the protected ones.
+- Linux without a GPU (virtual machines, remote desktops): about half the idle memory, 219 MB instead of 455 MB in the test environment, and less CPU at start. Sky turns WebKitGTK's DMA-BUF renderer off there; `WEBKIT_DISABLE_DMABUF_RENDERER=0` turns it back on.
 - Windows: installed RAM, available RAM and the CPU name are detected. Before, every Windows machine was planned as if it had 8 GiB, and low-memory warnings never appeared.
 - Saved chats with images open fast: the chat list's `get_conversation` sends thumbnails only and the full images follow per message (`get_message_images`); sending again, regenerating or editing waits for them with a short notice. See ADR 0013.
 - Sky v6 look (V6-1): black, white and grey with one blue accent (`#136cda` light, `#75bbff` dark); the app now uses the design tokens in `src/ui/tokens.css` everywhere (no per-component `dark:` colours). In windows at least 761 px wide the chat list is docked as a collapsible side rail; narrower windows keep the slide-over. Messages and the composer share a centred 720 px reading column; the composer is a rounded card with the message on top and its actions below (Tab order: message, Attach, Pause/Stop or Send). Settings open as a centred modal overlay over the chat instead of replacing it. Title bar 56 px with the model as its main label.

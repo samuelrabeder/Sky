@@ -9,7 +9,7 @@ Sky should feel instant and stay out of the way. This document sets the targets 
 | Cold start (launch to usable window) | < 3 s | Not yet measured |
 | Compact window open (hotkey to visible, focused) | < 200 ms | Not yet measured |
 | Idle CPU (window hidden, nothing running) | < 1 % | 0 % over 20 s (Linux x64, Xvfb, release build, window visible and idle) |
-| Idle RAM (Sky process, window hidden) | < 150 MB | ~330 MB PSS total (Sky 86 MB, WebKit web process 224 MB, network process 20 MB; Linux x64, Xvfb, software rendering) — target not met in this environment |
+| Idle RAM (Sky process, window hidden) | < 150 MB | Linux x64 without a GPU, Xvfb, window visible: 219 MB PSS, 117 MB private, two WebViews (chat and Dot). Before 2026-12-22: 455 MB. No figure from a machine with a GPU yet. Target not met |
 | UI frame rate while streaming | 60 FPS | Not yet measured |
 | Cancel latency (Stop pressed to output stopped) | < 250 ms | ~70 ms from simulated click to server-side disconnect (one sample, mock NDJSON server, Xvfb) |
 

@@ -8,6 +8,7 @@ mod permissions;
 mod providers;
 mod pull_progress;
 mod redact;
+mod rendering;
 mod resources;
 mod secrets;
 mod settings;
@@ -32,6 +33,7 @@ pub fn run() {
         std::process::exit(code);
     }
     updates::early_portable_setup();
+    rendering::early_setup();
     let mut context = tauri::generate_context!();
     updates::inject_plugin_config(&mut context);
     updates::apply_portable_directories(&mut context);

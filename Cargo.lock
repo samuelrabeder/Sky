@@ -6004,6 +6004,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sky-permissions",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

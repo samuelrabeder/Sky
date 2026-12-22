@@ -59,12 +59,14 @@ jobs:
             stage_os: windows
             arch: arm64
             bundles: nsis
+          # `app` too: with `dmg` alone Tauri deletes Sky.app afterwards, and the
+          # portable archive is made from it.
           - name: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
             stage_os: macos
             arch: arm64
-            bundles: dmg
+            bundles: app,dmg
           # On an Intel runner like the lifecycle job: a second pool, because a
           # push already asks for several of the scarce arm64 runners.
           - name: macos-x64
@@ -72,7 +74,7 @@ jobs:
             target: x86_64-apple-darwin
             stage_os: macos
             arch: x64
-            bundles: dmg
+            bundles: app,dmg
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -115,6 +117,16 @@ jobs:
           echo "version=$(python scripts/release/version.py get)" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
+      # Licence texts of everything linked in. They go into every package and
+      # next to the downloads.
+      - name: Third-party notices
+        shell: bash
+        run: |
+          cargo fetch --locked --target "${{ matrix.target }}"
+          name="Sky-${{ steps.version.outputs.version }}-${{ matrix.stage_os }}-${{ matrix.arch }}-THIRD_PARTY_NOTICES.txt"
+          python scripts/release/notices.py --target "${{ matrix.target }}" --out "dist/$name"
+          cp "dist/$name" apps/desktop/src-tauri/THIRD_PARTY_NOTICES.txt
+
       # No TAURI_SIGNING_PRIVATE_KEY, no SKY_UPDATER_PUBKEY, no Apple or
       # Windows signing secrets: the build has no updater and is unsigned.
       - name: Build bundles
@@ -124,7 +136,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           IFS=, read -ra formats <<< "${{ matrix.bundles }}"
-          npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" -- --locked
+          npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" \
+            --config src-tauri/tauri.notices.conf.json -- --locked
 
       - name: Stage under canonical names
         shell: bash
@@ -149,7 +162,8 @@ jobs:
           esac
           python scripts/release/portable.py \
             --os "${{ matrix.stage_os }}" --arch "${{ matrix.arch }}" \
-            --version "${{ steps.version.outputs.version }}" "${program[@]}" --out dist
+            --version "${{ steps.version.outputs.version }}" "${program[@]}" \
+            --notices "dist/$stem-THIRD_PARTY_NOTICES.txt" --out dist
 
       - name: SBOM (CycloneDX)
         shell: bash

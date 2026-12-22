@@ -16,6 +16,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sky_permissions::paths::canonicalize;
 
 /// Read or read/write access to a granted folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -190,16 +191,16 @@ fn normalize_folder(raw: &str) -> Result<String, String> {
     if !path.is_absolute() {
         return Err(format!("`{raw}` is not an absolute path"));
     }
-    let canonical = path
-        .canonicalize()
-        .map_err(|e| format!("cannot open folder `{raw}`: {e}"))?;
+    // The same resolver as `PathPolicy`, so a grant compares equal to the
+    // protected folders and to later file paths on Windows as well.
+    let canonical = canonicalize(path).map_err(|e| format!("cannot open folder `{raw}`: {e}"))?;
     if !canonical.is_dir() {
         return Err(format!("`{raw}` is not a folder"));
     }
     if canonical.parent().is_none() {
         return Err("the root of a drive cannot be shared; choose a narrower folder".into());
     }
-    if let Some(home) = home_dir().and_then(|h| h.canonicalize().ok()) {
+    if let Some(home) = home_dir().and_then(|h| canonicalize(&h).ok()) {
         if home.starts_with(&canonical) {
             return Err(
                 "the home folder (or a folder that contains it) cannot be shared; choose a narrower folder"
@@ -271,7 +272,7 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         let dotted = format!("{}/a/../a", dir.path().display());
         let n = PermissionKind::FsRead.normalize_scope(&dotted).unwrap();
-        assert_eq!(Path::new(&n), sub.canonicalize().unwrap());
+        assert_eq!(Path::new(&n), canonicalize(&sub).unwrap());
 
         assert!(PermissionKind::FsRead
             .normalize_scope("relative/path")

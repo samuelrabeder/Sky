@@ -5,6 +5,7 @@
 //! symlinks followed, must land inside one of the roots the user allowed, and
 //! must not point at a credential store, Sky's own data or a system secret.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -198,11 +199,18 @@ impl PathPolicy {
     /// Why `resolved` is protected, if it is. Exposed so other modules (for
     /// example a file picker) can use the same rules.
     pub fn sensitive(&self, resolved: &Path) -> Option<&'static str> {
-        if self.protected.iter().any(|p| resolved.starts_with(p)) {
+        // Long paths and paths with unusual names keep the verbatim prefix in
+        // `canonicalize`; without this they would match no protected folder.
+        let resolved = &*without_verbatim(resolved);
+        if self
+            .protected
+            .iter()
+            .any(|p| resolved.starts_with(&*without_verbatim(p)))
+        {
             return Some("Sky's own data");
         }
         if let Some(home) = &self.home {
-            if let Ok(rel) = resolved.strip_prefix(home) {
+            if let Ok(rel) = resolved.strip_prefix(&*without_verbatim(home)) {
                 for (dir, reason) in SENSITIVE_HOME_DIRS {
                     if starts_with_ignore_case(rel, Path::new(dir)) {
                         return Some(reason);
@@ -245,6 +253,26 @@ pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
         return Ok(plain);
     }
     Ok(resolved)
+}
+
+/// `path` without a Windows verbatim prefix, for comparing only: unlike the
+/// result of [`canonicalize`] it may not name the same file any more.
+fn without_verbatim(path: &Path) -> Cow<'_, Path> {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str().and_then(verbatim_as_plain) {
+        return Cow::Owned(PathBuf::from(text));
+    }
+    Cow::Borrowed(path)
+}
+
+/// `\\?\C:\a` as `C:\a` and `\\?\UNC\server\share` as `\\server\share`.
+#[cfg(any(windows, test))]
+fn verbatim_as_plain(text: &str) -> Option<String> {
+    let rest = text.strip_prefix(r"\\?\")?;
+    Some(match rest.strip_prefix(r"UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => rest.to_owned(),
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -499,5 +527,35 @@ mod tests {
             none.resolve_existing(&e.work.join("notes.txt")),
             Err(PathError::OutsideRoots)
         ));
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_ignored_when_comparing() {
+        for (given, plain) in [
+            (r"\\?\C:\Users\me\sky", r"C:\Users\me\sky"),
+            (r"\\?\UNC\server\share\a", r"\\server\share\a"),
+        ] {
+            assert_eq!(verbatim_as_plain(given).as_deref(), Some(plain));
+        }
+        assert_eq!(verbatim_as_plain(r"C:\Users"), None);
+    }
+
+    /// Long paths and names Win32 would rewrite keep `\\?\` when resolved,
+    /// and are still recognised as Sky's own data.
+    #[cfg(windows)]
+    #[test]
+    fn protected_folders_cover_paths_that_keep_the_verbatim_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = canonicalize(dir.path()).unwrap();
+        let verbatim = |name: &str| PathBuf::from(format!(r"\\?\{}\{name}", data.display()));
+        let policy = PathPolicy::new(&[], None, std::slice::from_ref(&data));
+        for name in ["odd.".to_owned(), "a".repeat(240)] {
+            assert_eq!(policy.sensitive(&verbatim(&name)), Some("Sky's own data"));
+        }
+        // Protected folders and the home folder may carry the prefix too.
+        let policy = PathPolicy::new(&[], Some(&verbatim("home.")), &[verbatim("missing.")]);
+        assert!(policy.sensitive(&verbatim(r"missing.\a")).is_some());
+        assert!(policy.sensitive(&verbatim(r"home.\.ssh\config")).is_some());
+        assert_eq!(policy.sensitive(&verbatim("other")), None);
     }
 }

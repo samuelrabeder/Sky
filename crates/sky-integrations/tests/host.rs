@@ -202,10 +202,11 @@ async fn starts_disabled_and_enable_requires_grants() {
 async fn grants_are_limited_to_manifest_requests() {
     let host = host_with(Arc::new(ApproveAll), HostConfig::default());
     host.register_builtin(Arc::new(Probe::new())).unwrap();
+    let folder = tempfile::tempdir().unwrap();
     for (kind, scope) in [
         (PermissionKind::Network, "evil.example"),
         (PermissionKind::Process, "/bin/sh"),
-        (PermissionKind::FsRead, "/tmp"),
+        (PermissionKind::FsRead, folder.path().to_str().unwrap()),
     ] {
         let e = host.grant(PROBE, kind, scope, None).unwrap_err();
         assert_eq!(e.kind, ErrorKind::PermissionDenied, "{kind} {scope}");
@@ -689,6 +690,12 @@ async fn filesystem_through_the_host() {
         ErrorKind::PermissionDenied,
         "Sky's own data cannot be shared"
     );
+    let inside = protected.join("models");
+    std::fs::create_dir(&inside).unwrap();
+    let e = host
+        .grant_folder(id, inside.to_str().unwrap(), FsAccess::Read)
+        .unwrap_err();
+    assert_eq!(e.kind, ErrorKind::PermissionDenied, "nor a folder in it");
     assert!(host.grant_folder(id, "/", FsAccess::Read).is_err());
 
     host.grant_folder(id, shared.to_str().unwrap(), FsAccess::Write)

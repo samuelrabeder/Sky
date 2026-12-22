@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Build the portable archive of a release.
 
-    portable.py --os windows --arch x64 --version V --binary PATH/sky-desktop.exe --out dist
-    portable.py --os macos   --arch arm64 --version V --app PATH/Sky.app --out dist
-    portable.py --os linux   --arch x64 --version V --appimage PATH/Sky.AppImage --out dist
+    portable.py --os windows --arch x64 --version V --binary PATH/sky-desktop.exe --notices N --out dist
+    portable.py --os macos   --arch arm64 --version V --app PATH/Sky.app --notices N --out dist
+    portable.py --os linux   --arch x64 --version V --appimage PATH/Sky.AppImage --notices N --out dist
 
 The archive holds the program, a ``sky-portable`` marker file (which makes
 Sky keep its data in ``sky-data/`` next to it, see docs/DISTRIBUTION.md), a
-README and the licence. Entries are sorted and timestamped with
+README, the licence and the third-party notices. Entries are sorted and timestamped with
 ``SOURCE_DATE_EPOCH`` so the same inputs give the same archive.
 Stdlib only.
 """
@@ -101,12 +101,17 @@ def main() -> int:
     ap.add_argument("--binary", type=Path)
     ap.add_argument("--app", type=Path)
     ap.add_argument("--appimage", type=Path)
+    ap.add_argument("--notices", required=True, type=Path, help="THIRD_PARTY_NOTICES.txt from notices.py")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
 
     program = {"windows": args.binary, "macos": args.app, "linux": args.appimage}[args.os]
     if program is None or not program.exists():
         print(f"error: the program for {args.os} was not given or does not exist: {program}", file=sys.stderr)
+        return 2
+
+    if not args.notices.is_file():
+        print(f"error: {args.notices} does not exist; run notices.py first", file=sys.stderr)
         return 2
 
     items: list[tuple[str, bytes, int]] = []
@@ -120,6 +125,7 @@ def main() -> int:
     items.append((f"{folder}/sky-portable", b"", 0o644))
     items.append((f"{folder}/README.txt", README.encode(), 0o644))
     items.append((f"{folder}/LICENSE", (ROOT / "LICENSE").read_bytes(), 0o644))
+    items.append((f"{folder}/THIRD_PARTY_NOTICES.txt", args.notices.read_bytes(), 0o644))
 
     args.out.mkdir(parents=True, exist_ok=True)
     if args.os == "linux":

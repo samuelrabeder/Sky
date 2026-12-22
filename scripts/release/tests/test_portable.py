@@ -14,9 +14,11 @@ class PortableTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+        self.notices = self.tmp / "notices.txt"
+        self.notices.write_text("licence texts", encoding="utf-8")
 
     def build(self, out: str, *args: str):
-        return run("portable", "--version", "1.2.3", "--out", str(self.tmp / out), *args,
+        return run("portable", "--version", "1.2.3", "--out", str(self.tmp / out), "--notices", str(self.notices), *args,
                    env={"SOURCE_DATE_EPOCH": "1766275200"})
 
     def test_windows_zip_is_reproducible(self):
@@ -29,8 +31,9 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(a.read_bytes(), (self.tmp / "b/Sky-1.2.3-windows-x64-portable.zip").read_bytes())
         with zipfile.ZipFile(a) as z:
             folder = "Sky-1.2.3-windows-x64-portable/"
-            self.assertEqual(sorted(z.namelist()), [folder + n for n in ("LICENSE", "README.txt", "Sky.exe", "sky-portable")])
+            self.assertEqual(sorted(z.namelist()), [folder + n for n in ("LICENSE", "README.txt", "Sky.exe", "THIRD_PARTY_NOTICES.txt", "sky-portable")])
             self.assertEqual(z.read(folder + "Sky.exe"), b"MZ")
+            self.assertEqual(z.read(folder + "THIRD_PARTY_NOTICES.txt"), b"licence texts")
 
     def test_macos_app_folder(self):
         app = self.tmp / "Sky.app/Contents/MacOS"
@@ -57,6 +60,14 @@ class PortableTests(unittest.TestCase):
     def test_missing_program_is_an_error(self):
         r = self.build("x", "--os", "linux", "--arch", "x64")
         self.assertEqual(r.returncode, 2)
+
+    def test_missing_notices_are_an_error(self):
+        self.notices.unlink()
+        exe = self.tmp / "sky-desktop.exe"
+        exe.write_bytes(b"MZ")
+        r = self.build("x", "--os", "windows", "--arch", "x64", "--binary", str(exe))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("notices.py", r.stderr)
 
 
 if __name__ == "__main__":

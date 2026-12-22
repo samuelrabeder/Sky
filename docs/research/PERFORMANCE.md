@@ -57,6 +57,22 @@ Conclusions:
 
 The 150 MB target is reachable on Linux only with the DMA-BUF renderer off; with it on, the WebKit baseline alone exceeds it in this environment. This needs the real-desktop measurement (chapter 17) before deciding.
 
+### Update 2026-12-22: Dot window and the renderer switch
+
+The Dot (V6-3) is a second WebView. Idle memory in this environment rose from 322 MB to 455 MB PSS since the first measurement, mostly because of that second web process. Sky now turns the DMA-BUF renderer off by itself when the machine has no GPU render node (`/dev/dri/renderD*`). Machines with a GPU keep WebKitGTK's default, and a value the user sets always wins. Code: `apps/desktop/src-tauri/src/rendering.rs`.
+
+| Release build, one run at a time | Total PSS | Total USS | CPU in 24 s after start |
+|---|---|---|---|
+| Before (c1e1182), 2 runs | 455–456 MB | 326–327 MB | 4.6–4.8 s |
+| After, 2 runs | 219 MB | 117 MB | 0.6–0.7 s |
+| After, renderer forced on with `WEBKIT_DISABLE_DMABUF_RENDERER=0`, 1 run | 455 MB | not evaluated | 5.1 s |
+
+The last row shows that the switch alone explains the difference. The Dot and the welcome screen look the same in both modes (screenshots of the same build compared; only faint differences on text edges).
+
+**15-minute idle soak (c1e1182, renderer on):** after a 60 s warm-up, memory stayed between 452 and 457 MB, trend -0.5 MB per hour, 5.9 s of CPU in total. No sign of a leak at idle. A soak with conversations is still open. Raw data: [idle-memory-xvfb.json](../benchmarks/v6/idle-memory-xvfb.json).
+
+Not verified: a real desktop without a GPU, virtual machines with a paravirtual GPU (they may have a render node, then nothing changes), and streaming smoothness with the renderer off.
+
 ## 2. Benchmark harness: `sky-bench`
 
 `crates/sky-bench` is a standalone binary. It never starts automatically and needs no network except the loopback mock and, for `ollama`, the local Ollama server.
@@ -114,7 +130,7 @@ Notes: the CPU figure has 10 ms resolution and includes the mock server in the s
 
 ## 4. Long-term stability
 
-A 15-minute idle soak of the default configuration (`sky-bench launch --duration 900 --interval-ms 5000 --warmup 60`) is recorded in [../progress/ai-engine-performance.md](../progress/ai-engine-performance.md). A soak with real conversations needs a model server; it is part of the live checklist below.
+The 15-minute idle soak is recorded in section 1 (update 2026-12-22). A soak with real conversations needs a model server; it is part of the live checklist below.
 
 ## 5. Not measured here (needs hardware)
 
