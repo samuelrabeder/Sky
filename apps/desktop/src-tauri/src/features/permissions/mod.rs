@@ -11,8 +11,8 @@ use tauri::{AppHandle, Manager, State};
 use super::Feature;
 use crate::error::AppError;
 use crate::permissions::{
-    broker_error, overview, parse_scope, trigger_emergency_stop, PermissionOverview, PromptEvent,
-    StopHotkey, MAX_AUDIT_PAGE,
+    broker_error, overview, parse_scope, resume, trigger_emergency_stop, PermissionOverview,
+    PromptEvent, StopHotkey, MAX_AUDIT_PAGE,
 };
 use crate::state::AppState;
 
@@ -29,6 +29,7 @@ pub const FEATURE: Feature = Feature {
 /// so the show/hide shortcut is already known and keeps its combination.
 fn setup(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     crate::permissions::install_notifier(app);
+    crate::permissions::install_stop(app);
     app.manage(StopHotkey::default());
     crate::permissions::register_stop_hotkey(app);
     Ok(())
@@ -76,6 +77,7 @@ async fn change(
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         f(&state).map_err(broker_error)?;
+        crate::voice::VoiceState::enforce_permit(&app);
         Ok(overview(&state, &app.state::<StopHotkey>()))
     })
     .await
@@ -155,8 +157,7 @@ pub fn resume_permissions(
     state: State<'_, AppState>,
     hotkey: State<'_, StopHotkey>,
 ) -> PermissionOverview {
-    state.permissions.resume();
-    state.send_prompt_event(PromptEvent::Stopped { stopped: false });
+    resume(&state);
     overview(&state, &hotkey)
 }
 

@@ -91,7 +91,8 @@ register_features!(
     updates,
     conversations,
     dot,
-    voice
+    voice,
+    memory
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -287,6 +288,16 @@ mod tests {
             "voice_toggle",
             "voice_cancel",
             "voice_check_hotkey",
+            "memory_overview",
+            "memory_configure",
+            "memory_list",
+            "memory_add",
+            "memory_update",
+            "memory_delete",
+            "memory_conflicts",
+            "memory_resolve_conflict",
+            "memory_delete_all",
+            "memory_export",
         ]);
         assert_eq!(all, expected);
     }

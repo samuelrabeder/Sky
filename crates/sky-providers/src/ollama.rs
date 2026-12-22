@@ -19,11 +19,13 @@ use crate::http::{
 use crate::ndjson::{LineTooLong, NdjsonDecoder};
 use crate::retry::{retry_initial, RetryPolicy};
 use crate::tool_stream::ToolCalls;
-use crate::types::{merge_system_runs, object_arguments, OutgoingMessage};
+use crate::types::{
+    cloud_model_refused, merge_system_runs, object_arguments, refuse_cloud_name, OutgoingMessage,
+};
 use crate::{
-    validate_model_name, ChatEvent, ChatRequest, ChatStream, KeepAlive, LoadedModel,
-    ModelArchitecture, ModelCapabilities, ModelDetails, ModelInfo, ModelManager, Provider,
-    ProviderError, ProviderInfo, ProviderKind, ProviderStatus, PullEvent, PullStream,
+    is_cloud_model_name, validate_model_name, ChatEvent, ChatRequest, ChatStream, KeepAlive,
+    LoadedModel, ModelArchitecture, ModelCapabilities, ModelDetails, ModelInfo, ModelManager,
+    Provider, ProviderError, ProviderInfo, ProviderKind, ProviderStatus, PullEvent, PullStream,
     ResponseFormat, Role, ToolDefinition, Usage, MAX_LICENSE_CHARS,
 };
 
@@ -157,6 +159,43 @@ impl OllamaProvider {
         }
     }
 
+    /// Whether this instance promises that chats stay on this computer. Any
+    /// other instance is already treated as remote everywhere.
+    fn is_local(&self) -> bool {
+        self.kind == ProviderKind::Local
+    }
+
+    /// Refuses models a local server would forward to Ollama's cloud: Sky
+    /// calls this provider local, so it neither redacts nor asks for consent.
+    ///
+    /// The name covers what the server forwards without a model on disk;
+    /// `/api/show` covers local names that point to a remote model. A server
+    /// without `/api/show` (404) has no such models. Every other failure stops
+    /// the chat, because the answer is then unknown.
+    async fn refuse_cloud_model(&self, model: &str) -> Result<(), ProviderError> {
+        if !self.is_local() {
+            return Ok(());
+        }
+        refuse_cloud_name(model)?;
+        let request = self
+            .client
+            .post(self.url("api/show"))
+            .json(&serde_json::json!({ "model": model }));
+        let resp = match send_checked(self.ctx(None), &self.base_url, request, LIST_TIMEOUT).await {
+            Ok(resp) => resp,
+            Err(ProviderError::Http { status: 404, .. } | ProviderError::ModelNotFound(_)) => {
+                return Ok(())
+            }
+            Err(e) => return Err(self.with_hint(e)),
+        };
+        let shown: RemoteModel =
+            read_json_limited(&self.name, "/api/show", resp, SHOW_BODY_LIMIT).await?;
+        if shown.is_remote() {
+            return Err(cloud_model_refused(model));
+        }
+        Ok(())
+    }
+
     /// Asks the server what one model can do. Any failure yields `None`: a
     /// model with unknown capabilities is still usable.
     async fn show(&self, model: &str) -> Option<(ModelCapabilities, Option<ModelArchitecture>)> {
@@ -220,7 +259,13 @@ impl Provider for OllamaProvider {
             .map_err(|e| self.with_hint(e))?;
         let body: TagsBody =
             read_json_limited(&self.name, "/api/tags", resp, SHOW_BODY_LIMIT).await?;
-        let mut models: Vec<ModelInfo> = body.models.into_iter().map(Into::into).collect();
+        // Dropped before `/api/show`, which the server would forward too.
+        let mut models: Vec<ModelInfo> = body
+            .models
+            .into_iter()
+            .filter(|m| !self.is_local() || !(is_cloud_model_name(&m.name) || m.remote.is_remote()))
+            .map(Into::into)
+            .collect();
         let ids: Vec<String> = models.iter().map(|m| m.id.clone()).collect();
         let shown: Vec<(
             usize,
@@ -265,6 +310,7 @@ impl Provider for OllamaProvider {
                 ResponseFormat::JsonSchema { schema, .. } => ApiFormat::Schema(schema),
             }),
         };
+        self.refuse_cloud_model(&request.model).await?;
         // Response headers may only arrive once the model is loaded, so they
         // share the first-chunk budget.
         let url = self.url("api/chat");
@@ -312,6 +358,9 @@ impl ModelManager for OllamaProvider {
 
     async fn pull(&self, model: &str) -> Result<PullStream, ProviderError> {
         validate_model_name(model)?;
+        if self.is_local() {
+            refuse_cloud_name(model)?;
+        }
         // No retry: a pull is long-running and the server resumes partial
         // layers when the user simply starts it again.
         let request = self
@@ -860,9 +909,28 @@ struct TagsBody {
     models: Vec<TagModel>,
 }
 
+/// Where a model really runs, as `/api/tags` and `/api/show` report it; both
+/// fields are absent for models on disk.
+#[derive(Deserialize, Default)]
+struct RemoteModel {
+    remote_model: Option<String>,
+    remote_host: Option<String>,
+}
+
+impl RemoteModel {
+    fn is_remote(&self) -> bool {
+        [&self.remote_model, &self.remote_host]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_empty())
+    }
+}
+
 #[derive(Deserialize)]
 struct TagModel {
     name: String,
+    #[serde(flatten)]
+    remote: RemoteModel,
     size: Option<u64>,
     modified_at: Option<String>,
     #[serde(default)]

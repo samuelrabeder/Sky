@@ -33,7 +33,9 @@ use crate::capability::{Capability, Risk, Scope, ScopeError};
 use crate::policy::{Mode, PolicyEntry, PolicyStore};
 use crate::text::sanitize_display;
 
-const MAX_SUMMARY_CHARS: usize = 240;
+/// Longest description shown in a question; more is cut with an ellipsis.
+/// Long enough for a program's full command line or a tool's arguments.
+pub const MAX_SUMMARY_CHARS: usize = 1000;
 const MAX_SOURCE_CHARS: usize = 48;
 
 /// What the user can answer to a question.

@@ -157,8 +157,10 @@ async fn mount(server: &MockServer, route: &str, response: ResponseTemplate) {
 }
 
 async fn sent_body(server: &MockServer) -> Value {
-    let requests = server.received_requests().await.unwrap();
-    assert_eq!(requests.len(), 1, "exactly one request");
+    let mut requests = server.received_requests().await.unwrap();
+    // The Ollama provider asks where a model runs before it sends a chat.
+    requests.retain(|r| r.url.path() != "/api/show");
+    assert_eq!(requests.len(), 1, "exactly one chat request");
     serde_json::from_slice(&requests[0].body).unwrap()
 }
 

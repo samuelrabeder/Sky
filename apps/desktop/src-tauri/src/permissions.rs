@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use sky_permissions::{BrokerError, Capability, PendingPrompt, PolicyView, Risk, Scope};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::error::AppError;
@@ -63,6 +63,9 @@ pub const STOP_HOTKEYS: &[&str] = &[
 ];
 #[cfg(windows)]
 pub const STOP_HOTKEYS: &[&str] = &["Ctrl+Alt+Shift+S"];
+
+/// Name of the shortcut as a stop source of the kill switch.
+const STOP_SOURCE_HOTKEY: &str = "hotkey";
 
 /// The emergency-stop shortcut in force (`None` when none could be
 /// registered, for example on Wayland or when other apps own every
@@ -138,6 +141,13 @@ pub fn register_stop_hotkey(app: &AppHandle) {
                 .into(),
         );
     }
+    // Automation refuses to start without a stop that works while another
+    // window has the focus.
+    let stop = &app.state::<AppState>().stop;
+    match chosen {
+        Some(_) => stop.arm(STOP_SOURCE_HOTKEY),
+        None => stop.disarm(STOP_SOURCE_HOTKEY),
+    }
     app.state::<StopHotkey>().set(chosen);
 }
 
@@ -197,18 +207,56 @@ pub fn install_notifier(app: &AppHandle) {
         });
 }
 
-/// Stops everything at once: running chats and downloads are aborted and
-/// every permission request is refused until [`resume_permissions`].
+/// Stops everything at once: running chats, downloads, recordings and
+/// automation end, held keys are let go, and every permission request is
+/// refused until [`resume`].
 pub fn trigger_emergency_stop(state: &AppState) {
     state.permissions.emergency_stop();
     state.abort_everything();
     state.send_prompt_event(PromptEvent::Stopped { stopped: true });
 }
 
+/// Ends the emergency stop. Only the user may do this.
+pub fn resume(state: &AppState) {
+    state.stop.reset();
+    state.permissions.resume();
+    state.send_prompt_event(PromptEvent::Stopped { stopped: false });
+}
+
+/// Makes every source of a stop stop everything (R-18): a kill switch that
+/// fires on its own also stops the broker, and a panic fires the kill
+/// switch. Release builds abort on a panic, so the panic hook is the last
+/// moment to let go of keys that automation holds down.
+pub fn install_stop<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let handle = app.clone();
+    state
+        .stop
+        .on_stop(move || {
+            let state = handle.state::<AppState>();
+            if !state.permissions.is_stopped() {
+                trigger_emergency_stop(&state);
+            }
+        })
+        .keep();
+    let stop = state.stop.clone();
+    if crate::logging::set_stop_hook(Box::new(move || stop.trigger("internal error"))).is_err() {
+        tracing::warn!("a stop hook for panics was already registered");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
+    use sky_automation::action::MouseButton;
+    use sky_automation::mock::MockDesktop;
+    use sky_automation::model::{ElementQuery, Role, WindowSelector};
+    use sky_automation::policy::StaticGate;
+    use sky_automation::{
+        Action, Engine, EngineConfig, Mode as AutomationMode, RunOptions, RunReport, RunStatus,
+        Step, Target,
+    };
     use sky_permissions::{Mode, Request};
 
     use super::*;
@@ -241,6 +289,106 @@ mod tests {
         let json = serde_json::to_value(&o).unwrap();
         assert_eq!(json["capabilities"][0]["id"], "screen.capture");
         assert_eq!(json["stopped"], false);
+    }
+
+    /// An automation run on a mock desktop that holds the mouse button down
+    /// until the returned sender is dropped or used.
+    fn held_drag(
+        stop: &sky_automation::KillSwitch,
+    ) -> (
+        MockDesktop,
+        std::thread::JoinHandle<RunReport>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let desk = MockDesktop::new();
+        desk.add_editor();
+        let (pressed_tx, pressed) = std::sync::mpsc::channel();
+        let (resume, resume_rx) = std::sync::mpsc::channel::<()>();
+        let resume_rx = std::sync::Mutex::new(resume_rx);
+        desk.lock().on_button_down = Some(Arc::new(move || {
+            let _ = pressed_tx.send(());
+            let _ = resume_rx.lock().unwrap().recv();
+        }));
+        stop.arm("test");
+        let engine = drag_engine(&desk, stop);
+        let run = std::thread::spawn(move || engine.run(&[drag()], RunOptions::default()));
+        pressed
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the drag did not start");
+        assert!(!desk.lock().held_buttons.is_empty());
+        (desk, run, resume)
+    }
+
+    fn drag_engine(desk: &MockDesktop, stop: &sky_automation::KillSwitch) -> Engine {
+        Engine::new(
+            desk.backend(),
+            stop.clone(),
+            EngineConfig {
+                mode: AutomationMode::Drive,
+                pointer_move: std::time::Duration::ZERO,
+                own_pids: vec![1],
+                ..EngineConfig::default()
+            },
+        )
+        .with_gate(Arc::new(StaticGate::allow_all()))
+    }
+
+    fn drag() -> Step {
+        let element = |role, name: &str| Target::Element {
+            window: WindowSelector::title("Editor"),
+            query: ElementQuery::by_name(role, name),
+        };
+        Step::new(Action::Drag {
+            from: element(Role::Text, "Ready"),
+            to: element(Role::Button, "Save"),
+            button: MouseButton::Left,
+        })
+    }
+
+    #[test]
+    fn the_emergency_stop_ends_automation_and_refuses_new_runs_until_resume() {
+        let s = state();
+        let (desk, run, blocked) = held_drag(&s.stop);
+        trigger_emergency_stop(&s);
+        assert!(
+            desk.lock().held_buttons.is_empty(),
+            "the button is let go before the run reacts"
+        );
+        drop(blocked);
+        assert_eq!(run.join().unwrap().status, RunStatus::Cancelled);
+
+        let desk = MockDesktop::new();
+        desk.add_editor();
+        let engine = drag_engine(&desk, &s.stop);
+        let status = |e: &Engine| e.run(&[drag()], RunOptions::default()).status;
+        assert_eq!(status(&engine), RunStatus::Cancelled);
+        resume(&s);
+        assert!(!s.permissions.is_stopped());
+        assert_eq!(status(&engine), RunStatus::Completed);
+    }
+
+    #[test]
+    fn quitting_lets_go_of_held_input() {
+        let s = state();
+        let (desk, run, blocked) = held_drag(&s.stop);
+        s.abort_everything();
+        assert!(desk.lock().held_buttons.is_empty());
+        drop(blocked);
+        assert_eq!(run.join().unwrap().status, RunStatus::Cancelled);
+    }
+
+    #[test]
+    fn a_kill_switch_that_fires_on_its_own_stops_the_broker_too() {
+        let app = tauri::test::mock_app();
+        app.manage(state());
+        install_stop(app.handle());
+        let s = app.state::<AppState>();
+        s.stop.trigger("hotkey");
+        assert!(s.permissions.is_stopped());
+        resume(&s);
+        assert!(!s.stop.is_triggered() && !s.permissions.is_stopped());
+        s.stop.trigger("again");
+        assert!(s.permissions.is_stopped(), "the link survives a resume");
     }
 
     #[test]

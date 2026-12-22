@@ -28,16 +28,26 @@ where
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        read_request(&mut socket).await;
-        script(socket).await;
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let head = read_request(&mut socket).await;
+            if head.starts_with("post /api/show ") {
+                // The check before every chat; this server has no such API.
+                let reply =
+                    "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                socket.write_all(reply.as_bytes()).await.unwrap();
+                continue;
+            }
+            script(socket).await;
+            break;
+        }
     });
     url
 }
 
 /// Consumes one HTTP request (head and body) so closing the socket later
 /// does not reset the connection under the client.
-async fn read_request(socket: &mut TcpStream) {
+async fn read_request(socket: &mut TcpStream) -> String {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let head_end = loop {
@@ -59,6 +69,14 @@ async fn read_request(socket: &mut TcpStream) {
         assert!(n > 0, "client closed mid-request");
         buf.extend_from_slice(&tmp[..n]);
     }
+    head
+}
+
+/// The chat requests `server` received, without the check before each chat.
+async fn chat_requests(server: &MockServer) -> Vec<wiremock::Request> {
+    let mut all = server.received_requests().await.unwrap();
+    all.retain(|r| r.url.path() == "/api/chat");
+    all
 }
 
 const DELTA_LINE: &str =
@@ -244,7 +262,7 @@ async fn server_error_carries_message() {
     assert_eq!(err.code(), "http");
     assert!(err.to_string().contains("llama runner crashed"));
     // 5xx is retryable: three attempts in total.
-    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+    assert_eq!(chat_requests(&server).await.len(), 3);
 }
 
 #[tokio::test]
@@ -643,7 +661,7 @@ async fn rate_limit_with_retry_after_is_retried_then_succeeds() {
         .collect()
         .await;
     assert!(matches!(events[0], Ok(ChatEvent::Done { .. })));
-    assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    assert_eq!(chat_requests(&server).await.len(), 2);
 }
 
 #[tokio::test]
@@ -662,7 +680,7 @@ async fn auth_failure_is_not_retried() {
         .err()
         .unwrap();
     assert_eq!(err.code(), "auth");
-    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    assert_eq!(chat_requests(&server).await.len(), 1);
 }
 
 #[tokio::test]
@@ -755,7 +773,7 @@ async fn think_is_omitted_unless_requested() {
         req.think = think;
         let _: Vec<_> = p.chat(req).await.unwrap().collect().await;
     }
-    for r in server.received_requests().await.unwrap() {
+    for r in chat_requests(&server).await {
         let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
         assert!(body.get("think").is_none(), "{body}");
     }
@@ -797,7 +815,7 @@ async fn images_are_sent_as_bare_base64_strings_on_the_message() {
     let p = OllamaProvider::new(&server.uri()).unwrap();
     let _: Vec<_> = p.chat(image_request("m")).await.unwrap().collect().await;
     let body: serde_json::Value =
-        serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
+        serde_json::from_slice(&chat_requests(&server).await[0].body).unwrap();
     let messages = body["messages"].as_array().unwrap();
     assert_eq!(
         messages[2],
@@ -827,7 +845,7 @@ async fn adjacent_system_messages_are_sent_as_one() {
         .insert(1, ChatMessage::new(Role::System, "Answer in English."));
     let p = OllamaProvider::new(&server.uri()).unwrap();
     let _: Vec<_> = p.chat(r).await.unwrap().collect().await;
-    let req = &server.received_requests().await.unwrap()[0];
+    let req = &chat_requests(&server).await[0];
     assert_eq!(req.headers["content-type"], "application/json");
     let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
     assert_eq!(
@@ -890,7 +908,7 @@ async fn without_runtime_options_no_options_or_keep_alive_are_sent() {
         .collect()
         .await;
     let body: serde_json::Value =
-        serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
+        serde_json::from_slice(&chat_requests(&server).await[0].body).unwrap();
     assert!(body.get("keep_alive").is_none(), "{body}");
     assert!(body.get("options").is_none(), "{body}");
 }
@@ -904,4 +922,118 @@ fn runtime_options_never_come_from_json() {
     }))
     .expect("unknown keys are ignored");
     assert!(r.runtime.is_none());
+}
+
+/// `/api/tags` with one installed model and three that run elsewhere: by tag,
+/// by tag suffix, and under a local name that points to a remote model.
+const MIXED_TAGS: &str = r#"{"models":[
+    {"name":"llama3.2:latest","size":2019393189},
+    {"name":"gpt-oss:cloud","size":384},
+    {"name":"gpt-oss:120b-cloud","size":384},
+    {"name":"notes:latest","size":384,"remote_model":"gpt-oss:120b","remote_host":"https://ollama.com:443"}
+]}"#;
+
+async fn cloud_server() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/tags"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(MIXED_TAGS))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/show"))
+        .and(body_partial_json(serde_json::json!({"model": "notes"})))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"remote_model":"gpt-oss:120b","remote_host":"https://ollama.com:443","capabilities":["completion"]}"#,
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string("{\"message\":{\"content\":\"x\"},\"done\":true}\n"),
+        )
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn requested_paths(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_local_provider_never_chats_with_cloud_models() {
+    let server = cloud_server().await;
+    let p = OllamaProvider::new(&server.uri()).unwrap();
+    for model in ["gpt-oss:cloud", "gpt-oss:120b-cloud", "notes"] {
+        let err = p.chat(request(model)).await.err().unwrap();
+        assert!(
+            matches!(&err, ProviderError::InvalidRequest(m) if m.contains("cloud")),
+            "{model}: {err:?}"
+        );
+    }
+    // Only the alias needs a question to the server, and no message leaves.
+    assert_eq!(requested_paths(&server).await, ["/api/show"]);
+}
+
+#[tokio::test]
+async fn a_local_provider_does_not_list_or_pull_cloud_models() {
+    let server = cloud_server().await;
+    let p = OllamaProvider::new(&server.uri()).unwrap();
+    let ids: Vec<String> = p
+        .list_models()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["llama3.2:latest"]);
+    assert_eq!(requested_paths(&server).await, ["/api/tags", "/api/show"]);
+
+    let manager = p.model_manager().unwrap();
+    assert!(matches!(
+        manager.pull("gpt-oss:120b-cloud").await,
+        Err(ProviderError::InvalidRequest(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_remote_ollama_keeps_its_cloud_models() {
+    // Every other host already counts as remote: consent and redaction apply.
+    let server = cloud_server().await;
+    let p = OllamaProvider::new(&server.uri()).unwrap().with_identity(
+        "lan",
+        "LAN",
+        sky_providers::ProviderKind::Remote,
+    );
+    assert_eq!(p.list_models().await.unwrap().len(), 4);
+    assert!(p.chat(request("gpt-oss:cloud")).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_chat_stops_when_the_server_cannot_say_where_a_model_runs() {
+    for reply in [
+        ResponseTemplate::new(500),
+        ResponseTemplate::new(200).set_body_string("not json"),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/show"))
+            .respond_with(reply)
+            .mount(&server)
+            .await;
+        let p = OllamaProvider::new(&server.uri()).unwrap();
+        assert!(p.chat(request("llama3.2")).await.is_err());
+        assert!(!requested_paths(&server)
+            .await
+            .contains(&"/api/chat".to_owned()));
+    }
 }

@@ -13,7 +13,7 @@ Chapter 02 listed structured logging as open. Logs must help diagnose problems w
 - **File:** `sky.log` in the platform app log directory (Linux `~/.local/share/dev.sky.desktop/logs/`, macOS `~/Library/Logs/dev.sky.desktop`, Windows `%LOCALAPPDATA%\dev.sky.desktop\logs`), also written to stderr. At 5 MiB it is renamed to `sky.log.1` (replacing the previous backup), so at most two files exist. If writing fails, the file sink disables itself and the app keeps running.
 - **Level:** `SKY_LOG` takes `EnvFilter` directives (`SKY_LOG=debug`). Default: `info`, with `hyper`, `hyper_util`, `reqwest`, `h2`, `keyring`, `secret_service` and `zbus` at `warn`, because their debug records carry connection and keyring metadata. Invalid directives are skipped.
 - **Redaction:** every formatted record passes through `redact_text` before it is written to any sink, as a whole record, so a secret split across writes is still found. This is a safety net only. Never log message content, prompts, file contents, URLs with query strings, tool arguments or audio.
-- **Panics:** `install_panic_hook()` (first thing in startup) replaces the default output with a redacted log record (location, backtrace if `RUST_BACKTRACE` is set) and then calls the stop hook seam, `set_stop_hook`. `sky-permissions` provides `StopSignal`; the shell will register a hook that triggers it (and releases held input). Until then no hook is registered and a panic is only logged. One hook can be registered; the hook must not panic and must return quickly.
+- **Panics:** `install_panic_hook()` (first thing in startup) replaces the default output with a redacted log record (location, backtrace if `RUST_BACKTRACE` is set) and then calls the stop hook seam, `set_stop_hook`. `permissions::install_stop` registers the global emergency stop there, which also releases input held by automation. Release builds abort on a panic, so this hook is the only cleanup that runs. Before it is registered a panic is only logged. One hook can be registered; the hook must not panic and must return quickly.
 - **Release profile:** `panic = "abort"`. The hook therefore runs before the process ends; unwinding cannot be relied on. The review of this setting for the kill switch belongs to chapter 11.
 
 ## Error codes
@@ -24,7 +24,7 @@ IPC commands outside the provider area return `AppError`, serialised exactly lik
 
 - Log files are local and user-readable; they hold diagnostics, not content.
 - Debug logging of network libraries needs an explicit `SKY_LOG` directive.
-- Not verified: the stop hook with a real `StopSignal` (does not exist yet), panic behaviour on Windows/macOS.
+- Verified on Linux/X11: a process that aborts from a panic releases the mouse button it holds (`crates/sky-automation/tests/stop_x11.rs`). Not verified: panic behaviour on Windows/macOS.
 
 ## Amendments after review
 

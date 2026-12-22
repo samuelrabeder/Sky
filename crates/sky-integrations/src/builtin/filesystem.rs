@@ -288,13 +288,14 @@ fn read_text(
     let path = policy
         .resolve_existing(Path::new(raw))
         .map_err(|e| path_error(e, raw))?;
-    let mut file = fs::File::open(&path).map_err(|e| io_error(e, &path))?;
-    let meta = file.metadata().map_err(|e| io_error(e, &path))?;
+    // Asked before opening: opening a named pipe waits for a writer forever.
+    let meta = fs::metadata(&path).map_err(|e| io_error(e, &path))?;
     if !meta.is_file() {
         return Err(IntegrationError::invalid_input(format!(
             "`{raw}` is not a file"
         )));
     }
+    let mut file = fs::File::open(&path).map_err(|e| io_error(e, &path))?;
     let size = meta.len();
     if offset > size {
         return Err(IntegrationError::invalid_input(format!(
@@ -407,9 +408,9 @@ fn write_text(
         .resolve_for_write(Path::new(raw))
         .map_err(|e| path_error(e, raw))?;
     let exists = target.exists();
-    if exists && target.is_dir() {
+    if exists && !target.is_file() {
         return Err(IntegrationError::invalid_input(format!(
-            "`{raw}` is a folder"
+            "`{raw}` is not a file"
         )));
     }
     if !overwrite || !exists {
@@ -438,10 +439,17 @@ fn write_text(
             .unwrap_or(0);
         let tmp = parent.join(format!(".{name}.sky-tmp-{}-{nanos}", std::process::id()));
         let result = (|| {
+            let permissions = fs::metadata(&target)?.permissions();
             let mut f = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&tmp)?;
+            // Before the content is written: a private file must not become
+            // readable for others by being replaced.
+            #[cfg(unix)]
+            f.set_permissions(permissions)?;
+            #[cfg(not(unix))]
+            drop(permissions);
             f.write_all(content.as_bytes())?;
             f.sync_all()?;
             fs::rename(&tmp, &target)
@@ -870,6 +878,48 @@ mod tests {
             v["results"].as_array().unwrap().is_empty(),
             "protected names are skipped"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn replacing_a_private_file_keeps_it_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        let target = f.shared.join("private.txt");
+        fs::write(&target, "old").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        call(
+            &f,
+            true,
+            "write_text_file",
+            json!({"path": p(&target), "content": "new", "overwrite": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_named_pipe_is_refused_without_waiting() {
+        let f = fixture();
+        let pipe = f.shared.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let refused = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            call(&f, false, "read_text_file", json!({"path": p(&pipe)})),
+        )
+        .await
+        .expect("must not wait for a writer");
+        assert!(refused.unwrap_err().message.contains("not a file"));
     }
 
     #[test]

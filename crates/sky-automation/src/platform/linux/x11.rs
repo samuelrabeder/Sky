@@ -32,7 +32,6 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _NET_SUPPORTED,
         _NET_SUPPORTING_WM_CHECK,
-        _NET_CLIENT_LIST,
         _NET_CLIENT_LIST_STACKING,
         _NET_ACTIVE_WINDOW,
         _NET_WM_NAME,
@@ -245,18 +244,16 @@ impl X11Desktop {
     /// Managed client windows, front to back.
     fn client_windows(&self) -> Result<Vec<Window>> {
         if self.wm_present() {
-            if let Some(v) = self
-                .prop32(
-                    self.root,
-                    self.atoms._NET_CLIENT_LIST_STACKING,
-                    AtomEnum::WINDOW,
-                )
-                .or_else(|| self.prop32(self.root, self.atoms._NET_CLIENT_LIST, AtomEnum::WINDOW))
-            {
+            if let Some(v) = self.prop32(
+                self.root,
+                self.atoms._NET_CLIENT_LIST_STACKING,
+                AtomEnum::WINDOW,
+            ) {
                 return Ok(v.into_iter().rev().collect());
             }
         }
-        // No EWMH window manager: mapped top-level windows in stacking order.
+        // No stacking list (`_NET_CLIENT_LIST` is in mapping order, useless for the pointer hit
+        // test): mapped top-level windows in the server's stacking order.
         let tree = self
             .conn
             .query_tree(self.root)
@@ -412,51 +409,53 @@ impl X11Desktop {
         })
     }
 
-    fn fake_key(&self, kc: u8, down: bool) -> Result<()> {
-        let ty = if down {
-            xproto::KEY_PRESS_EVENT
-        } else {
-            xproto::KEY_RELEASE_EVENT
-        };
+    fn fake(&self, event: u8, detail: u8) -> Result<()> {
         self.conn
-            .xtest_fake_input(ty, kc, CURRENT_TIME, self.root, 0, 0, 0)
+            .xtest_fake_input(event, detail, CURRENT_TIME, self.root, 0, 0, 0)
             .map_err(xerr)?;
-        let mut h = self.held();
-        if down {
-            h.keys.insert(kc);
-        } else {
-            h.keys.remove(&kc);
-        }
         Ok(())
     }
 
-    fn fake_button(&self, b: u8, down: bool) -> Result<()> {
-        let ty = if down {
-            xproto::BUTTON_PRESS_EVENT
-        } else {
-            xproto::BUTTON_RELEASE_EVENT
-        };
-        self.conn
-            .xtest_fake_input(ty, b, CURRENT_TIME, self.root, 0, 0, 0)
-            .map_err(xerr)?;
+    // Presses check the stop signal and are recorded before they are sent, all under the lock
+    // `release_all` takes. A stop from another thread therefore finds every key that is down.
+
+    fn key_down(&self, ctx: &Ctx, kc: u8) -> Result<()> {
         let mut h = self.held();
-        if down {
-            h.buttons.insert(b);
-        } else {
-            h.buttons.remove(&b);
-        }
+        ctx.check()?;
+        h.keys.insert(kc);
+        self.fake(xproto::KEY_PRESS_EVENT, kc)
+    }
+
+    fn key_up(&self, kc: u8) -> Result<()> {
+        let mut h = self.held();
+        self.fake(xproto::KEY_RELEASE_EVENT, kc)?;
+        h.keys.remove(&kc);
+        Ok(())
+    }
+
+    fn button_down(&self, ctx: &Ctx, b: u8) -> Result<()> {
+        let mut h = self.held();
+        ctx.check()?;
+        h.buttons.insert(b);
+        self.fake(xproto::BUTTON_PRESS_EVENT, b)
+    }
+
+    fn button_up(&self, b: u8) -> Result<()> {
+        let mut h = self.held();
+        self.fake(xproto::BUTTON_RELEASE_EVENT, b)?;
+        h.buttons.remove(&b);
         Ok(())
     }
 
     /// Taps `kc`, holding Shift if `shift`.
     fn tap(&self, ctx: &Ctx, kc: u8, shift: Option<u8>) -> Result<()> {
         if let Some(s) = shift {
-            self.fake_key(s, true)?;
+            self.key_down(ctx, s)?;
         }
-        self.fake_key(kc, true)?;
-        self.fake_key(kc, false)?;
+        self.key_down(ctx, kc)?;
+        self.key_up(kc)?;
         if let Some(s) = shift {
-            self.fake_key(s, false)?;
+            self.key_up(s)?;
         }
         self.sync()?;
         ctx.sleep(KEY_DELAY)
@@ -688,7 +687,12 @@ impl InputBackend for X11Desktop {
 
     fn button(&self, ctx: &Ctx, button: MouseButton, down: bool) -> Result<()> {
         ctx.require(Capability::Input)?;
-        self.fake_button(button_code(button), down)?;
+        let code = button_code(button);
+        if down {
+            self.button_down(ctx, code)?;
+        } else {
+            self.button_up(code)?;
+        }
         self.sync()
     }
 
@@ -703,9 +707,8 @@ impl InputBackend for X11Desktop {
         }
         for (b, n) in clicks {
             for _ in 0..n {
-                ctx.check()?;
-                self.fake_button(b, true)?;
-                self.fake_button(b, false)?;
+                self.button_down(ctx, b)?;
+                self.button_up(b)?;
                 self.sync()?;
                 ctx.sleep(Duration::from_millis(8))?;
             }
@@ -737,12 +740,12 @@ impl InputBackend for X11Desktop {
             }
         }
         for m in &mods {
-            self.fake_key(*m, true)?;
+            self.key_down(ctx, *m)?;
         }
-        self.fake_key(kc, true)?;
-        self.fake_key(kc, false)?;
+        self.key_down(ctx, kc)?;
+        self.key_up(kc)?;
         for m in mods.iter().rev() {
-            self.fake_key(*m, false)?;
+            self.key_up(*m)?;
         }
         self.sync()?;
         ctx.sleep(KEY_DELAY)
@@ -773,7 +776,11 @@ impl InputBackend for X11Desktop {
                         )
                     })?,
                 };
-                self.held().scratch = Some(kc);
+                {
+                    let mut h = self.held();
+                    ctx.check()?;
+                    h.scratch = Some(kc);
+                }
                 self.set_mapping(kc, map.per, sym)?;
                 ctx.sleep(REMAP_DELAY)?;
                 self.tap(ctx, kc, None)?;
@@ -786,19 +793,20 @@ impl InputBackend for X11Desktop {
     }
 
     fn release_all(&self) {
-        let (keys, buttons) = {
-            let h = self.held();
-            (h.keys.clone(), h.buttons.clone())
-        };
-        for b in buttons {
-            let _ = self.fake_button(b, false);
-        }
-        for k in keys.iter().rev() {
-            let _ = self.fake_key(*k, false);
+        {
+            let mut h = self.held();
+            for b in std::mem::take(&mut h.buttons) {
+                let _ = self.fake(xproto::BUTTON_RELEASE_EVENT, b);
+            }
+            for k in std::mem::take(&mut h.keys).into_iter().rev() {
+                let _ = self.fake(xproto::KEY_RELEASE_EVENT, k);
+            }
         }
         let _ = self.sync();
-        if let Ok(map) = self.keymap() {
-            self.restore_scratch(map.per);
+        if self.held().scratch.is_some() {
+            if let Ok(map) = self.keymap() {
+                self.restore_scratch(map.per);
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ Sky is designed to keep your data on your machine. This document states what Sky
 ## Today
 
 - **No telemetry, no analytics, no account, no sign-in.** Sky sends no usage data anywhere.
-- **Your prompts and replies** go from Sky's Rust backend to the provider you selected for that chat. By default only Ollama on `http://127.0.0.1:11434` is configured, so nothing leaves your machine.
+- **Your prompts and replies** go from Sky's Rust backend to the provider you selected for that chat. By default only Ollama on `http://127.0.0.1:11434` is configured, so nothing leaves your machine. Ollama can also offer models that run in its own cloud (names ending in `:cloud` or `-cloud`); Sky does not list them for a local Ollama and refuses to chat with them. A program on your computer that forwards requests by itself (a gateway or proxy) is outside Sky's view.
 - **Hosted providers are opt-in.** OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Mistral and custom endpoints on another host are used only after you add them in Settings and tick a consent box that names the host. Once added, the chat goes to that company under its terms. The model picker labels hosted services "Cloud" and other non-local servers "Network". At startup Sky only ever selects a local provider by itself; switching a running conversation to a non-local provider asks first.
 - **No automatic fallback.** Sky never switches from a local model to a hosted one by itself; a chat goes only to the provider you picked.
 - **Secret redaction.** Before a message goes to a provider on another machine, Sky replaces recognisable secrets (private keys, API keys and tokens, bearer tokens, JWTs, passwords in `password:` lines and URLs, payment card numbers) with `[redacted: …]` and tells you how many it removed. The original stays in your local chat. Coverage is partial; do not rely on it for secrets you would not otherwise send. Local providers on `127.0.0.1` get your text unchanged.
@@ -30,6 +30,7 @@ Sky is designed to keep your data on your machine. This document states what Sky
 | Log file | `sky.log` (and `sky.log.1`) in the platform app log directory, e.g. `~/.local/share/dev.sky.desktop/logs/` on Linux; at most about 5 MiB each | Diagnostics only. Every line is passed through the same redaction as outgoing text; Sky does not log message content, prompts, URLs with query strings, tool arguments or audio. Delete the files at any time. `SKY_LOG=debug` raises the level |
 | Autostart entry | Only if you enable it: the OS login-items mechanism (for example `~/.config/autostart/Sky.desktop` on Linux) | Removed when you turn autostart off |
 | Conversations | `sky.db` (plain SQLite, not encrypted; owner-only file mode on Linux and macOS), in the app data directory. Images are stored as BLOBs inside the database; a full-text search index (FTS5) is in the same file | Your messages, replies, reasoning text, attachment names, images, titles and which provider and model answered. **Temporary chats are never written.** Delete a chat in the history panel (Delete, with confirmation), or all of them (**Delete all chats**), which also removes Sky's own copies of the database: backups made before a schema migration, databases moved aside because they could not be opened, and the chats inside update snapshots, so restoring an earlier version does not bring them back. Export a chat as Markdown or JSON there. The `secure_delete` pragma is on, so freed pages are zeroed; this is not a forensic guarantee (journal, backups, snapshots, SSD wear levelling). Disk encryption is up to your operating system. Messages sent to a hosted provider go to that company as before. A reply interrupted by a crash is kept and marked as interrupted |
+| Memories (only after you turn memory on in Settings → Memory) | `memory/memory.db` and `memory/backups/` in the app data directory (plain SQLite, not encrypted; owner-only on Linux and macOS) | Only what you add yourself. Used with models on this computer; sent to a cloud provider only after you also turn on **Also send memories to cloud services**. View, search, edit, delete and export there. A memory you forget stays in the backups until they rotate; **Delete everything** removes the backups too. "Temporary" memories are never written |
 
 Ollama itself keeps its models and may keep its own logs; that is outside Sky's control. **Downloading a model** in Settings → Models asks your Ollama server to fetch it from Ollama's model library; that network request is made by Ollama, not by Sky, and only when you start it.
 
@@ -37,12 +38,12 @@ Ollama itself keeps its models and may keep its own logs; that is outside Sky's 
 
 | Feature | Rule |
 |---|---|
-| Memory (chapter 08) | Notes and preferences stored locally in SQLite. You can view, search, edit, delete and export. A "forget everything" action. Memory is off until you enable it. Chat history itself is already stored (see the table above). |
+| Memory of documents (chapter 08) | Only folders you share are indexed, locally. Not reachable from the app yet. |
 | Voice (chapter 09) | Speech recognition runs locally. Recording only while you hold push-to-talk (or an opt-in wake word), with a visible indicator. Audio is not sent to remote services without consent. |
 | Screen understanding (chapter 10) | Requires the OS permission and Sky's own permission, shows an indicator, never reads password fields, excludes Sky's own windows. Sent to a remote model only with explicit consent for that provider. |
 | Desktop control (chapter 12) | Every action goes through the permission system; local audit log you can read. |
 | Hardware detection (chapter 14) | Computed and used locally; never transmitted. |
-| Updates (chapter 19) | Opt-in checks. No network call at startup by default. |
+| Updates (chapter 19) | Opt-in checks. No network call at startup by default. A check is one request for a small file without an identifier; the server sees your IP address and the time. |
 | Logs and traces | Local only. Anything containing prompts or screen text is marked sensitive and never uploaded. |
 
 ## Your controls

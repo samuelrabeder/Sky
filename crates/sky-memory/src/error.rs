@@ -6,6 +6,10 @@ pub enum MemoryError {
     /// Memory is switched off; nothing is read or written for the assistant.
     #[error("memory is turned off")]
     Disabled,
+    /// The request leaves this computer and the user did not allow that for
+    /// memories.
+    #[error("memories may not be sent to services outside this computer")]
+    RemoteNotAllowed,
     /// An automatic (assistant or summary) write was attempted while
     /// automatic capture is off.
     #[error("automatic memory capture is turned off")]

@@ -116,13 +116,8 @@ export function reduceDictation(view: DictationView, event: VoiceEvent): Dictati
     case "autoStopped":
       return { ...view, notice: { kind: event.kind } };
     case "error":
-      return {
-        ...view,
-        state: "idle",
-        level: 0,
-        partial: "",
-        notice: { kind: "error", message: event.message },
-      };
+      // The recording may go on after an error; only a state event says that it ended.
+      return { ...view, notice: { kind: "error", message: event.message } };
   }
 }
 

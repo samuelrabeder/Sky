@@ -101,6 +101,8 @@ export type ChatEvent =
   | { type: "reasoning"; content: string }
   /** ADR 0006: values removed before sending to a hosted provider; sent once, before other events. */
   | { type: "redacted"; count: number; kinds: string[] }
+  /** Chapter 08: how many saved memories were added to the request; sent once, before other events. */
+  | { type: "memoryUsed"; count: number }
   | { type: "done"; finishReason: string | null; usage: Usage | null };
 
 /**

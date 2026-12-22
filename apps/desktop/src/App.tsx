@@ -45,6 +45,7 @@ import { createPauseGate } from "./lib/pause";
 import { createPersistence, type Runtime } from "./lib/chatPersistence";
 import { summaryToStore } from "./lib/persist";
 import { createSettle } from "./lib/settle";
+import { memoryRoom } from "./lib/memory";
 import {
   contextNotice,
   heldNotice,
@@ -1042,6 +1043,8 @@ export default function App() {
               ...(capabilities?.reasoning === true && { think: true }),
             },
             onEvent,
+            // Temporary chats never use memory; the backend decides whether it is on.
+            sessionOf(key)?.temporary === false ? memoryRoom(plan) : undefined,
           )
           .then(async (outcome) => {
             await settle.wait();

@@ -56,6 +56,8 @@ export interface Turn {
   reasoning?: string;
   /** Values removed before sending this turn's request to a hosted provider. */
   redacted?: { count: number; kinds: string[] };
+  /** Saved memories that were added to this turn's request. */
+  memoryUsed?: number;
   /** `interrupted`: Sky ended while the reply was streaming (restored from the store). */
   status: "streaming" | "done" | "cancelled" | "error" | "interrupted";
   /** User turns only, and only when files or images were attached. */
@@ -130,6 +132,7 @@ export function reducer(turns: Turn[], action: Action): Turn[] {
           const kinds = [...new Set([...(t.redacted?.kinds ?? []), ...ev.kinds])];
           return { ...t, redacted: { count: (t.redacted?.count ?? 0) + ev.count, kinds } };
         }
+        if (ev.type === "memoryUsed") return { ...t, memoryUsed: ev.count };
         const tokensPerSecond = throughput(ev.usage);
         const promptTokens = ev.usage?.promptTokens;
         const completionTokens = ev.usage?.completionTokens;

@@ -244,6 +244,7 @@ export const en = {
     /** `kinds` is the list of what was removed, or "" when unknown. */
     redacted: (count: number, kinds: string) =>
       `${count === 1 ? "1 value was" : `${count} values were`} removed before sending${kinds ? ` (${kinds})` : ""}`,
+    memoryUsed: (count: number) => `${count === 1 ? "1 memory was" : `${count} memories were`} used`,
     contextDropped: (n: number) =>
       n === 1 ? "1 earlier message was not sent (context estimate)" : `${n} earlier messages were not sent (context estimate)`,
     tooLong: (overBy: number, budget: number) =>
@@ -499,6 +500,7 @@ export const de: typeof en = {
     },
     redacted: (count, kinds) =>
       `${count === 1 ? "1 Wert wurde" : `${count} Werte wurden`} vor dem Senden entfernt${kinds ? ` (${kinds})` : ""}`,
+    memoryUsed: (count) => `${count === 1 ? "1 Erinnerung wurde" : `${count} Erinnerungen wurden`} verwendet`,
     contextDropped: (n) =>
       n === 1
         ? "1 frühere Nachricht wurde nicht gesendet (Kontextschätzung)"

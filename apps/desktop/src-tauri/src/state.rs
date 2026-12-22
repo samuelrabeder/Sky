@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::path::{Path, PathBuf};
 
 use futures_util::future::{AbortHandle, AbortRegistration};
+use sky_automation::KillSwitch;
 use sky_permissions::{Broker, Config as PermissionConfig};
 use sky_providers::ProviderError;
 use sky_store::{Store, DEFAULT_HOTKEY};
@@ -51,6 +52,10 @@ pub struct AppState {
     /// Decides every action that needs the user's permission. Decisions and
     /// the audit log are stored in `store`.
     pub permissions: Broker,
+    /// Stops what the broker cannot: running desktop automation (which lets
+    /// go of held keys) and the microphone. Triggered together with the
+    /// broker's emergency stop, by a panic and before Sky exits.
+    pub stop: KillSwitch,
     /// Where permission questions are sent: the main window's channel, once
     /// it has subscribed.
     prompt_channel: Mutex<Option<Channel<PromptEvent>>>,
@@ -123,6 +128,7 @@ impl AppState {
             store,
             data_dir: data_dir.map(Path::to_path_buf),
             permissions,
+            stop: KillSwitch::new(),
             prompt_channel: Mutex::new(None),
             active_chats: Mutex::new(HashMap::new()),
             active_pulls: Mutex::new(HashMap::new()),
@@ -323,8 +329,12 @@ impl AppState {
         pull.map(|p| p.handle.abort()).is_some()
     }
 
-    /// Aborts every chat and every download; used when Sky quits.
+    /// Aborts every chat, download, recording and automation run, and lets go
+    /// of keys that automation holds. Used by the emergency stop and before
+    /// Sky exits or restarts, because the system keeps such keys pressed after
+    /// the process is gone.
     pub fn abort_everything(&self) {
+        self.stop.trigger("Sky was stopped");
         self.abort_all();
         for (_, pull) in self.pulls().drain() {
             pull.handle.abort();

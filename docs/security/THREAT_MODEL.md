@@ -2,6 +2,8 @@
 
 Status: 2026-12-19, branch `security/hardening`. Covers the code that exists (chat, providers, settings, permission system) and the planned features that the permission system is built for (screen, voice, desktop control, updates). "Exists" and "Planned" are marked; nothing planned is claimed to work.
 
+The details for actions on the desktop and for updates are in [THREAT_MODEL_ACTIONS_UPDATES.md](THREAT_MODEL_ACTIONS_UPDATES.md) (2026-12-22).
+
 ## Scope and assumptions
 
 - Sky runs as the logged-in user on a single-user or multi-user desktop (Windows 10/11, macOS, Linux X11/Wayland).
@@ -52,7 +54,7 @@ Status: 2026-12-19, branch `security/hardening`. Covers the code that exists (ch
 | T8 | Time-of-check/time-of-use between approval and action | `Authorization` is unforgeable outside the crate and must be `verify()`ed right before acting; revoke and stop bump an epoch that invalidates it | Exists (consumers must call `verify`) |
 | T9 | Path traversal / symlink escape / credential theft through file actions | `PathPolicy` canonicalises (follows symlinks) before the root check, refuses `..`-escapes, device paths, reserved names, credential stores, browser profiles, system secrets and Sky's own data | Exists; consumer planned |
 | T10 | Sensitive screen content captured or sent | `ScreenPrivacy` excludes Sky's windows, password managers, private browsing, sign-in/payment/banking titles; screen content counts as untrusted and taints the task; remote vision needs `network.remote` | Rules exist; capture pipeline planned |
-| T11 | Microphone recording without the user knowing | `audio.record` is High risk; never remembered for tainted tasks | Capability exists; voice engine planned |
+| T11 | Microphone recording without the user knowing | Only a click or a held key starts a recording; *Always deny*, the emergency stop and voice being off refuse it; two-minute limit; the Dot shows an open microphone from Rust, not from the webview | Exists for dictation (R-28, R-34 to R-36); wake word planned |
 | T12 | Malicious update | Distribution branch: minisign signature verification (`allow_legacy = false`), https-only feeds, signed version in the trusted comment, updates off by default; Tauri updater not configured on this branch (tripwire: updater requires `pubkey` and https endpoints) | Partially reviewed (R-11) |
 | T13 | Supply-chain compromise of dependencies | `cargo audit`, `npm audit` and `cargo deny` (licences, bans, sources) in CI; `Cargo.lock` and `package-lock.json` committed | Exists; GitHub Actions pinned to commit SHAs (R-09) |
 | T14 | Local privacy leak to other accounts or backups | Owner-only `sky.db`/`providers.json`; audit log never stores request summaries; bounded to 5000 rows / 90 days; user can clear it | Exists |

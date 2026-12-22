@@ -51,7 +51,11 @@ Crate: `crates/sky-permissions` (no UI, Tauri or database dependency). Persisten
 
 ### Emergency stop
 
-`emergency_stop()`: refuses everything, withdraws waiting questions (their requesters get `emergencyStop`), drops session allows, invalidates issued approvals, and in the app also aborts running chats and downloads. Permanent entries are kept. Only the user can `resume()` (UI banner, Settings, IPC). The stop does not persist across restarts.
+`emergency_stop()`: refuses everything, withdraws waiting questions (their requesters get `emergencyStop`), drops session allows, invalidates issued approvals, and in the app also aborts running chats, downloads, recordings and automation. Permanent entries are kept. Only the user can `resume()` (UI banner, Settings, IPC). The stop does not persist across restarts.
+
+Automation and held input: `AppState::stop` is the kill switch of `sky-automation`. It and the broker stop fire each other, whichever is first, and `resume` resets both. Every trigger lets go of keys and mouse buttons that automation holds, without waiting for the run to react. The panic hook, quitting and restarting for an update trigger it too, because the system keeps such keys pressed after Sky is gone. Automation refuses to start unless the global shortcut below was registered.
+
+Microphone: a click or a held key is the user's own request, so dictation does not ask again, also under *Always ask*. *Always deny* for `audio.record`, the emergency stop and voice input being off refuse it and end a running recording.
 
 Global shortcut: at startup, after the show/hide shortcut, Sky registers the first candidate of `permissions::STOP_HOTKEYS` that differs from the show/hide shortcut and that the system accepts (Linux/macOS: `CommandOrControl+Shift+Escape`, then `CommandOrControl+Alt+Shift+S`; Windows: `Ctrl+Alt+Shift+S`, because Ctrl+Shift+Esc opens the Task Manager). It works while Sky is hidden and brings the window forward. The overview reports it as `stopHotkey` (null when none could be registered, e.g. on Wayland; a startup warning says so). The show/hide shortcut cannot be set to the stop shortcut. The automation engine should arm its kill switch with the `"hotkey"` source only when `stopHotkey` is set.
 
@@ -113,6 +117,7 @@ Questions reach the window over a `Channel`, so the capability file needs no eve
 - `cargo test -p sky-permissions` (63 tests: every rule above, including tampered stores, timeouts, prompt limits, emergency stop, expiry, audit without summaries, sanitised prompt text).
 - `cargo test -p sky-store permissions` (persistence across restart, bounded audit, unknown rows), `cargo test -p sky-desktop permissions`.
 - Vitest: `lib/permissions.test.ts`, `components/permissions.test.ts`, `lib/stopState.test.ts`.
+- Practical test of the microphone rules (release build without the recognizer, Linux/X11 under Xvfb, 2026-12-22): the push-to-talk key was refused with *Always deny* stored and after the stop shortcut, each with its own message in the window; Resume cleared the banner. No real microphone was available.
 - Practical test of the stop shortcut (release build, Linux/X11 under Xvfb, 2026-12-20): Ctrl+Shift+Esc via `xdotool` switched the stop on and showed the banner; with the window unmapped it came back; Settings → Permissions names the shortcut. Not tested: Windows, macOS, Wayland.
 - Practical test (release build, Linux/X11 under Xvfb, 2026-12-19): Settings → Permissions shows all 17 capabilities; *Always deny* for the microphone was stored in `sky.db` and shown again after a restart; Emergency stop showed the banner (delivered through the channel); Resume from the banner updated the Settings page.
 - **Not verified live:** a real question round trip in the window. No component asks for permission yet on this branch; the dialog is covered by component and broker tests. This becomes testable when the automation engine requests its first capability.

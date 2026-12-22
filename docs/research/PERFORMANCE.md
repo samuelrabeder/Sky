@@ -69,7 +69,19 @@ The Dot (V6-3) is a second WebView. Idle memory in this environment rose from 32
 
 The last row shows that the switch alone explains the difference. The Dot and the welcome screen look the same in both modes (screenshots of the same build compared; only faint differences on text edges).
 
-**15-minute idle soak (c1e1182, renderer on):** after a 60 s warm-up, memory stayed between 452 and 457 MB, trend -0.5 MB per hour, 5.9 s of CPU in total. No sign of a leak at idle. A soak with conversations is still open. Raw data: [idle-memory-xvfb.json](../benchmarks/v6/idle-memory-xvfb.json).
+**15-minute idle soak (c1e1182, renderer on):** after a 60 s warm-up, memory stayed between 452 and 457 MB, trend -0.5 MB per hour, 5.9 s of CPU in total. No sign of a leak at idle. Raw data: [idle-memory-xvfb.json](../benchmarks/v6/idle-memory-xvfb.json).
+
+**Chat soak (9031d01, renderer off):** one app process, 374 scripted messages in 16 minutes against the test model, a new chat after every 10. Raw data: [chat-soak-xvfb.json](../benchmarks/v6/chat-soak-xvfb.json).
+
+| | Total PSS |
+|---|---|
+| Before the first message | 228 MB |
+| Round 1, after 1 minute | 262 MB |
+| Round 1, end (187 messages) | 281 MB, 274 MB shortly after |
+| Round 2, after 2 minutes | 282 MB |
+| Round 2, end (374 messages) | 288 MB |
+
+Growth slows from about 18 MB over the last seven minutes of round 1 to about 6 MB over the last six minutes of round 2. Most of it is in the chat WebView. This does not look like a leak per message, but 16 minutes cannot rule out a slow one. Replies were only 16 tokens long; long replies, images and hours of use are not covered.
 
 Not verified: a real desktop without a GPU, virtual machines with a paravirtual GPU (they may have a render node, then nothing changes), and streaming smoothness with the renderer off.
 

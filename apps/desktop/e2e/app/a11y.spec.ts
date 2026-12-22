@@ -45,9 +45,11 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("axe: settings, every section", async ({ page }) => {
-      await openReady(page);
+      await openReady(page, {
+        memory: { enabled: true, backups: 1, entries: [{ content: "A" }, { content: "B" }], conflicts: [[0, 1]] },
+      });
       await page.getByRole("button", { name: "Settings" }).click();
-      for (const name of ["General", "Providers", "Models"]) {
+      for (const name of ["General", "Providers", "Models", "Memory"]) {
         await page.getByRole("tab", { name }).click();
         await expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
         await page.waitForLoadState("networkidle");

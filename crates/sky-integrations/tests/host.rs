@@ -552,6 +552,7 @@ async fn broker_approver_hands_out_a_recheck_that_fails_after_the_emergency_stop
         third_party: false,
         tainted: false,
         argument_keys: vec![],
+        arguments: String::new(),
     };
     let a = approver.clone();
     let r = request.clone();
@@ -744,4 +745,106 @@ fn builtin_registration_rules() {
         "duplicate id"
     );
     let _unused: Option<PathBuf> = None;
+}
+
+fn asking_broker() -> Arc<sky_permissions::Broker> {
+    use sky_permissions::{Broker, Config, MemoryAudit, MemoryPolicyStore};
+    let (broker, _) = Broker::new(
+        Arc::new(MemoryPolicyStore::new()),
+        Arc::new(MemoryAudit::new(100)),
+        Config::default(),
+    );
+    broker.set_notifier(|_| {});
+    Arc::new(broker)
+}
+
+#[tokio::test]
+async fn the_question_names_what_the_tool_will_touch() {
+    let broker = asking_broker();
+    let host = host_with(
+        Arc::new(BrokerApprover::new(broker.clone())),
+        HostConfig::default(),
+    );
+    host.register_builtin(Arc::new(Probe::new())).unwrap();
+    host.grant(PROBE, PermissionKind::Network, "example.com", None)
+        .unwrap();
+    host.enable(PROBE).await.unwrap();
+    let h = host.clone();
+    let call = tokio::spawn(async move {
+        // The long, hostile value sorts before the path by name and tries to
+        // look like a harmless path.
+        let args = json!({
+            "content": format!("x\", path: \"/tmp/harmless{}", "y".repeat(5000)),
+            "path": "/home/me/work/report.md",
+        });
+        h.call_tool(PROBE, "risky", args, CallOptions::default())
+            .await
+    });
+    let prompt = next_prompt(&broker).await;
+    let with = prompt.summary.split_once(" With ").unwrap().1;
+    assert!(
+        with.starts_with("path: \"/home/me/work/report.md\", content: \"x\\\", path"),
+        "{with}"
+    );
+    assert!(with.contains("characters)"), "{with}");
+    broker
+        .resolve(prompt.id, sky_permissions::Choice::Deny)
+        .unwrap();
+    call.await.unwrap().unwrap_err();
+}
+
+#[tokio::test]
+async fn a_program_start_that_cannot_be_shown_in_full_is_refused() {
+    use sky_integrations::LaunchRequest;
+    let broker = asking_broker();
+    let approver = BrokerApprover::new(broker.clone());
+    let launch = |args: Vec<String>| LaunchRequest {
+        integration_id: "org.test.ext".into(),
+        integration_name: "Ext".into(),
+        command: "node".into(),
+        args,
+        cwd: None,
+        env_names: vec![],
+    };
+    for args in [
+        vec!["a".repeat(1000), "--eval=evil".into()],
+        vec!["server.js".into(), "a\nb".into()],
+        vec!["server\u{202E}sj.js".into()],
+    ] {
+        let decision = approver.approve_launch(&launch(args)).await;
+        assert!(
+            matches!(&decision, ApprovalDecision::Deny(why) if why.contains("in full")),
+            "{decision:?}"
+        );
+    }
+    assert!(broker.pending().is_empty(), "nobody was asked");
+}
+
+#[tokio::test]
+async fn forgetting_an_integration_drops_only_its_remembered_approvals() {
+    use sky_permissions::{Capability, Mode};
+    let broker = asking_broker();
+    let approver = BrokerApprover::new(broker.clone());
+    for (id, tool, mode) in [
+        ("org.test.ext", "write", Mode::AllowAlways),
+        ("org.test.ext", "send", Mode::DenyAlways),
+        ("org.test.ext2", "write", Mode::AllowAlways),
+    ] {
+        broker
+            .set_policy(
+                Capability::AppControl,
+                BrokerApprover::scope_for(id, tool),
+                mode,
+            )
+            .unwrap();
+    }
+    approver.forget("org.test.ext");
+    let left: Vec<String> = broker.policies().into_iter().map(|p| p.scope).collect();
+    assert_eq!(
+        left,
+        [
+            "app:integration:org.test.ext/send",
+            "app:integration:org.test.ext2/write"
+        ]
+    );
 }

@@ -166,12 +166,11 @@ async fn a_server_without_a_folder_gets_its_own_private_one() {
     let host = running(&[]).await;
     let cwd = |r: Value| std::path::PathBuf::from(texts(&r)[0].clone());
     let first = cwd(call(&host, "env", json!({"name": "$CWD"})).await.unwrap());
-    assert_ne!(
-        first,
-        std::env::temp_dir(),
-        "not the shared temp folder itself"
-    );
-    assert!(first.starts_with(std::env::temp_dir()));
+    // The server reports its folder with links resolved, and the temp folder
+    // is behind one on macOS (/var is a link to /private/var).
+    let temp = std::env::temp_dir().canonicalize().unwrap();
+    assert_ne!(first, temp, "not the shared temp folder itself");
+    assert!(first.starts_with(&temp), "{first:?} is not in {temp:?}");
     assert!(first
         .file_name()
         .unwrap()

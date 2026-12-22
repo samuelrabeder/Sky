@@ -964,6 +964,7 @@ fn context_block_is_framed_budgeted_and_counts_as_use() {
     let block = f
         .engine
         .build_context(&ContextRequest {
+            remote: false,
             query: "atlas build server".into(),
             token_budget: 200,
             ..Default::default()
@@ -992,6 +993,7 @@ fn context_block_is_framed_budgeted_and_counts_as_use() {
     let empty = f
         .engine
         .build_context(&ContextRequest {
+            remote: false,
             query: "zzzz qqqq".into(),
             include_pinned: false,
             ..Default::default()
@@ -1014,6 +1016,7 @@ fn usage_raises_the_score_a_little() {
     for _ in 0..5 {
         f.engine
             .build_context(&ContextRequest {
+                remote: false,
                 query: "garden shed alpha".into(),
                 include_pinned: false,
                 max_items: 1,
@@ -1279,4 +1282,62 @@ fn concurrent_use_is_safe() {
         h.join().unwrap();
     }
     assert_eq!(e.stats().unwrap().total, 200);
+}
+
+#[test]
+fn requests_that_leave_the_computer_need_their_own_consent() {
+    let f = fixture();
+    f.remember(MemoryKind::LongTerm, "The build server is called Atlas");
+    let ask = |remote| {
+        f.engine.build_context(&ContextRequest {
+            query: "atlas".into(),
+            remote,
+            ..Default::default()
+        })
+    };
+    assert!(!f.engine.config().allow_remote, "off by default");
+    assert_eq!(ask(false).unwrap().items.len(), 1);
+    assert!(matches!(ask(true), Err(MemoryError::RemoteNotAllowed)));
+    assert!(
+        ContextRequest::default().remote,
+        "a caller that says nothing is treated as remote"
+    );
+    let uid = &f.engine.list(&ListFilter::default()).unwrap()[0].uid;
+    assert_eq!(
+        f.engine.get(uid).unwrap().access_count,
+        1,
+        "a refused request does not count as use"
+    );
+    cfg(
+        &f,
+        ConfigPatch {
+            allow_remote: Some(true),
+            ..Default::default()
+        },
+    );
+    assert_eq!(ask(true).unwrap().items.len(), 1);
+}
+
+#[test]
+fn restoring_a_backup_does_not_bring_back_a_withdrawn_consent() {
+    let f = fixture();
+    f.remember(MemoryKind::LongTerm, "The build server is called Atlas");
+    let allow = |on| {
+        cfg(
+            &f,
+            ConfigPatch {
+                allow_remote: Some(on),
+                ..Default::default()
+            },
+        )
+    };
+    allow(true);
+    let backup = f.engine.create_backup().unwrap();
+    allow(false);
+    f.engine.restore_backup(&backup.file_name).unwrap();
+    assert!(!f.engine.config().allow_remote);
+    assert!(f.engine.config().enabled, "other settings are restored");
+    allow(true);
+    f.engine.restore_backup(&backup.file_name).unwrap();
+    assert!(f.engine.config().allow_remote);
 }

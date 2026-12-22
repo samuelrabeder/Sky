@@ -715,3 +715,27 @@ async fn retries_send_the_same_body() {
         assert_eq!(r.headers["content-type"], "application/json");
     }
 }
+
+#[tokio::test]
+async fn a_local_provider_hides_and_refuses_ollama_cloud_models() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{"id": "llama3.2"}, {"id": "gpt-oss:cloud"}, {"id": "gpt-oss:120b-cloud"}]
+        })))
+        .mount(&server)
+        .await;
+    let mut cfg = config(&server, None, false);
+    cfg.kind = ProviderKind::Local;
+    let p = OpenAiCompatProvider::new(cfg).unwrap();
+    let models = p.list_models().await.unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "llama3.2");
+    let mut r = request();
+    r.model = "gpt-oss:120b-cloud".into();
+    let err = p.chat(r).await.err().unwrap();
+    assert!(matches!(err, ProviderError::InvalidRequest(_)), "{err:?}");
+    let sent = server.received_requests().await.unwrap();
+    assert!(sent.iter().all(|r| r.url.path() == "/v1/models"));
+}

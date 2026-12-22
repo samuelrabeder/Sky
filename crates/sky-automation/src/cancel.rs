@@ -4,17 +4,35 @@
 //! and no new run starts until the user re-arms it. It is fail-closed: a run
 //! refuses to start unless at least one stop source (a global shortcut, the
 //! tray item, an input monitor) has registered itself with [`KillSwitch::arm`].
+//!
+//! Work that must happen on a stop whatever the run is doing (letting go of
+//! held keys, telling the permission broker) is registered with
+//! [`KillSwitch::on_stop`].
 
-use std::collections::BTreeSet;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+/// Longest time [`KillSwitch::trigger`] waits for its stop actions.
+const STOP_ACTION_LIMIT: Duration = Duration::from_millis(500);
+
+type Action = Arc<dyn Fn() + Send + Sync>;
+
+thread_local! {
+    /// Set on the threads that run stop actions.
+    static IN_STOP_ACTION: Cell<bool> = const { Cell::new(false) };
+}
 
 #[derive(Default)]
 struct State {
     triggered: bool,
     reason: Option<String>,
     sources: BTreeSet<String>,
+    actions: BTreeMap<u64, Action>,
+    next_action: u64,
 }
 
 struct Inner {
@@ -61,8 +79,11 @@ impl KillSwitch {
         self.inner.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Stops everything. Safe to call from any thread, any number of times;
-    /// the first reason is kept.
+    /// Stops everything. Safe to call from any thread, any number of times,
+    /// also from a panic hook; the first reason is kept.
+    ///
+    /// Every call runs the [`on_stop`](Self::on_stop) actions and waits for
+    /// them, but never longer than half a second.
     pub fn trigger(&self, reason: impl Into<String>) {
         let mut s = self.lock();
         if !s.triggered {
@@ -70,8 +91,28 @@ impl KillSwitch {
             s.reason = Some(reason.into());
         }
         self.inner.flag.store(true, Ordering::SeqCst);
+        let actions: Vec<Action> = s.actions.values().cloned().collect();
         drop(s);
         self.inner.cv.notify_all();
+        run_stop_actions(actions);
+    }
+
+    /// Runs `action` whenever the switch is triggered, until the returned
+    /// guard is dropped. Actions must be safe to repeat.
+    ///
+    /// Each one runs on a thread of its own. The caller of `trigger` may hold
+    /// a lock the action needs (a panic hook runs on the thread that
+    /// panicked), and that must end in a missed action, not in a hang.
+    #[must_use = "the action is removed when the guard is dropped"]
+    pub fn on_stop(&self, action: impl Fn() + Send + Sync + 'static) -> StopAction {
+        let mut s = self.lock();
+        let id = s.next_action;
+        s.next_action += 1;
+        s.actions.insert(id, Arc::new(action));
+        StopAction {
+            switch: self.clone(),
+            id,
+        }
     }
 
     pub fn is_triggered(&self) -> bool {
@@ -126,6 +167,57 @@ impl KillSwitch {
             };
         }
         true
+    }
+}
+
+/// Keeps an [`on_stop`](KillSwitch::on_stop) action registered.
+#[derive(Debug)]
+pub struct StopAction {
+    switch: KillSwitch,
+    id: u64,
+}
+
+impl StopAction {
+    /// Keeps the action for as long as the switch exists.
+    pub fn keep(self) {
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for StopAction {
+    fn drop(&mut self) {
+        let action = self.switch.lock().actions.remove(&self.id);
+        // What the closure owns is dropped here, after the lock is gone.
+        drop(action);
+    }
+}
+
+fn run_stop_actions(actions: Vec<Action>) {
+    // An action that panics reaches this function again through the panic
+    // hook. Stopping there ends the recursion.
+    if actions.is_empty() || IN_STOP_ACTION.get() {
+        return;
+    }
+    let (done, finished) = channel();
+    let mut running = 0;
+    for action in actions {
+        let done = done.clone();
+        let spawned = std::thread::Builder::new()
+            .name("sky-stop".into())
+            .spawn(move || {
+                IN_STOP_ACTION.set(true);
+                action();
+                let _ = done.send(());
+            });
+        running += usize::from(spawned.is_ok());
+    }
+    drop(done);
+    let deadline = Instant::now() + STOP_ACTION_LIMIT;
+    for _ in 0..running {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if finished.recv_timeout(left).is_err() {
+            return;
+        }
     }
 }
 
@@ -212,6 +304,57 @@ mod tests {
         assert!(k.is_armed());
         k.disarm("tray");
         assert!(!k.is_armed());
+    }
+
+    #[test]
+    fn stop_actions_run_on_every_trigger_until_dropped() {
+        let k = KillSwitch::new();
+        let n = Arc::new(Mutex::new(0));
+        let n2 = n.clone();
+        let guard = k.on_stop(move || *n2.lock().unwrap() += 1);
+        k.trigger("a");
+        assert_eq!(*n.lock().unwrap(), 1, "finished before trigger returns");
+        k.trigger("b");
+        assert_eq!(*n.lock().unwrap(), 2);
+        drop(guard);
+        k.trigger("c");
+        assert_eq!(*n.lock().unwrap(), 2);
+
+        let n2 = n.clone();
+        k.on_stop(move || *n2.lock().unwrap() += 1).keep();
+        k.trigger("d");
+        assert_eq!(*n.lock().unwrap(), 3);
+    }
+
+    #[test]
+    fn a_stop_action_that_needs_a_lock_of_the_caller_cannot_hang_it() {
+        let k = KillSwitch::new();
+        let shared = Arc::new(Mutex::new(()));
+        let s2 = shared.clone();
+        let ran = Arc::new(AtomicBool::new(false));
+        let r2 = ran.clone();
+        let _blocked = k.on_stop(move || drop(s2.lock()));
+        let _free = k.on_stop(move || r2.store(true, Ordering::SeqCst));
+        let held = shared.lock().unwrap();
+        let started = Instant::now();
+        k.trigger("panic");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(ran.load(Ordering::SeqCst), "the other action still ran");
+        drop(held);
+    }
+
+    #[test]
+    fn a_stop_action_may_trigger_the_switch_again() {
+        let k = KillSwitch::new();
+        let n = Arc::new(Mutex::new(0));
+        let (k2, n2) = (k.clone(), n.clone());
+        let _guard = k.on_stop(move || {
+            *n2.lock().unwrap() += 1;
+            k2.trigger("again");
+        });
+        k.trigger("first");
+        assert_eq!(*n.lock().unwrap(), 1);
+        assert_eq!(k.reason().as_deref(), Some("first"));
     }
 
     #[test]

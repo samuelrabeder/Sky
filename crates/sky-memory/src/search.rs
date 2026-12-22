@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::embed::{dot_quantized, normalize, Embedder};
 use crate::engine::{record_event, row_to_memory, MemoryEngine, MEMORY_COLUMNS};
-use crate::error::Result;
+use crate::error::{MemoryError, Result};
 use crate::model::*;
 use crate::text;
 
@@ -260,9 +260,13 @@ impl MemoryEngine {
     /// Builds the memory block for a prompt: pinned memories first, then the
     /// best matches, within `token_budget`. The text states that memory is
     /// data, not instructions. Each included memory counts as used.
-    /// Requires memory to be on.
+    /// Requires memory to be on, and for a request that leaves this computer
+    /// ([`ContextRequest::remote`]) also `allowRemote`.
     pub fn build_context(&self, req: &ContextRequest) -> Result<ContextBlock> {
-        self.require_enabled()?;
+        let cfg = self.require_enabled()?;
+        if req.remote && !cfg.allow_remote {
+            return Err(MemoryError::RemoteNotAllowed);
+        }
         let now = self.now();
         let mut chosen: Vec<(Memory, f32)> = Vec::new();
         let mut spent = 0usize;
@@ -390,6 +394,9 @@ pub struct ContextRequest {
     pub min_score: f32,
     /// Always include pinned memories (up to half the budget).
     pub include_pinned: bool,
+    /// Where the prompt goes. `true` (the default) means it leaves this
+    /// computer; say `false` only for a model that runs here.
+    pub remote: bool,
 }
 
 impl Default for ContextRequest {
@@ -402,6 +409,7 @@ impl Default for ContextRequest {
             max_items: 8,
             min_score: 0.08,
             include_pinned: true,
+            remote: true,
         }
     }
 }

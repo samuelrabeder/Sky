@@ -109,6 +109,9 @@ pub enum EngineEvent {
     InputLevel(f32),
     /// A recoverable problem (device lost, synthesis failed).
     Error(String),
+    /// Everything sent before [`EngineHandle::mark`] was called with this number has been handled:
+    /// later events belong to later commands.
+    Mark(u64),
 }
 
 #[derive(Debug)]
@@ -123,6 +126,7 @@ enum Control {
     SetVolumeDb(f32),
     SetSpeed(f32),
     SetSpeaker(i32),
+    Mark(u64),
 }
 
 enum Msg {
@@ -210,6 +214,11 @@ impl EngineHandle {
     /// Push-to-talk key released.
     pub fn ptt_up(&self) {
         self.send(Control::PttUp);
+    }
+    /// Answers with [`EngineEvent::Mark`] once every earlier command was handled, so that the host
+    /// can tell the events of one recording from those of the one before.
+    pub fn mark(&self, id: u64) {
+        self.send(Control::Mark(id));
     }
     /// Changes the expected language.
     pub fn set_language(&self, language: Language) {
@@ -830,6 +839,9 @@ impl ControlThread {
                 .speed_bits
                 .store(clamp_speed(s).to_bits(), Ordering::Relaxed),
             Control::SetSpeaker(s) => self.speaker.store(s, Ordering::Relaxed),
+            Control::Mark(id) => {
+                let _ = self.ev.send(EngineEvent::Mark(id));
+            }
         }
     }
 

@@ -331,6 +331,7 @@ const Message = memo(function Message(props: MessageProps) {
         </span>
       )}
       {turn.redacted && <Meta>{redactionNotice(turn.redacted.count, turn.redacted.kinds, chat.notices)}</Meta>}
+      {turn.memoryUsed !== undefined && <Meta>{chat.notices.memoryUsed(turn.memoryUsed)}</Meta>}
       {turn.reasoning && (
         <details className="group text-[12px]">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-muted hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">

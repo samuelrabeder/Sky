@@ -238,12 +238,11 @@ impl MemoryEngine {
         // Best effort: an unreadable current database must not block a restore.
         let _ = self.write_backup("prerestore");
         self.restore_from(&info.path)?;
-        let mut w = Vec::new();
-        self.reload_after_restore(&mut w);
         Ok(info)
     }
 
     fn restore_from(&self, path: &Path) -> Result<()> {
+        let remote_was_allowed = self.config().allow_remote;
         let src = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -255,11 +254,17 @@ impl MemoryEngine {
         }
         sky_store::migrate(&mut live, MEMORY_MIGRATIONS)?;
         configure(&live, !self.is_volatile())?;
+        drop(live);
+        // A backup must not bring back a consent that was withdrawn since.
+        let mut warnings = Vec::new();
+        self.reload_config(&mut warnings);
+        if self.config().allow_remote && !remote_was_allowed {
+            self.update_config(crate::ConfigPatch {
+                allow_remote: Some(false),
+                ..Default::default()
+            })?;
+        }
         Ok(())
-    }
-
-    fn reload_after_restore(&self, warnings: &mut Vec<String>) {
-        self.reload_config(warnings);
     }
 
     /// Restores the newest backup that verifies. `Ok(None)` when none does.

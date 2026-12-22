@@ -45,6 +45,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 wiremock = "0.6"
 sky-agent = { path = "crates/sky-agent" }
+sky-automation = { path = "crates/sky-automation" }
 sky-permissions = { path = "crates/sky-permissions" }
 sky-providers = { path = "crates/sky-providers" }
 sky-store = { path = "crates/sky-store" }

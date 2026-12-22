@@ -18,7 +18,9 @@ use sky_permissions::paths::PathPolicy;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use crate::approver::{ApprovalDecision, ApprovalRequest, Approver, LaunchRequest};
+use crate::approver::{
+    preview_arguments, ApprovalDecision, ApprovalRequest, Approver, LaunchRequest,
+};
 use crate::credentials::CredentialStore;
 use crate::store::{
     now_ms, AuditEntry, AuditEvent, AuditQuery, Grant, IntegrationStore, StoreError,
@@ -387,6 +389,7 @@ impl IntegrationHost {
                     .store
                     .delete_grants_where(&id, None)
                     .map_err(store_err)?;
+                self.inner.approver.forget(&id);
             }
             self.inner.slots.write().expect("slots lock").remove(&id);
             self.inner.grants.write().expect("grants lock").remove(&id);
@@ -434,6 +437,7 @@ impl IntegrationHost {
             .store
             .delete_grants_where(id, None)
             .map_err(store_err)?;
+        self.inner.approver.forget(id);
         self.inner.store.registry_remove(id).map_err(store_err)?;
         self.inner.slots.write().expect("slots lock").remove(id);
         self.inner.grants.write().expect("grants lock").remove(id);
@@ -1028,10 +1032,14 @@ impl IntegrationHost {
     pub async fn list_tools(&self, id: &str) -> Result<Vec<ToolSpec>, IntegrationError> {
         let (integration, session) = self.enabled_slot(id)?;
         let timeout = self.inner.config.default_timeout;
-        let (ctx, _) = self.context(id, session.child_token(), timeout);
+        let (ctx, creds) = self.context(id, session.child_token(), timeout);
         tokio::time::timeout(timeout, integration.refresh_tools(&ctx))
             .await
-            .unwrap_or_else(|_| Err(IntegrationError::timeout(timeout)))?;
+            .unwrap_or_else(|_| Err(IntegrationError::timeout(timeout)))
+            .map_err(|mut e| {
+                e.message = creds.scrub(&e.message);
+                e
+            })?;
         Ok(integration.tools())
     }
 
@@ -1124,6 +1132,7 @@ impl IntegrationHost {
                 .as_object()
                 .map(|o| o.keys().cloned().collect())
                 .unwrap_or_default(),
+            arguments: preview_arguments(&args),
         };
         let recheck = match self.inner.approver.approve(&request).await {
             ApprovalDecision::Approve => None,

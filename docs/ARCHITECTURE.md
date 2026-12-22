@@ -19,7 +19,7 @@ This document describes both what exists today and the target architecture. Ever
 |---|---|---|
 | Workspace crates | `sky-providers`, `sky-store`, `sky-agent` (tool interface only), `sky-desktop` (Tauri shell) | `sky-permissions`, `sky-assets`, `sky-integrations`, `sky-hw`, `sky-resources`, `sky-memory`, `sky-voice`, `sky-screen`, `sky-automation` |
 | Providers | Ollama; OpenAI-compatible family (LM Studio, llama.cpp, OpenAI, OpenRouter, DeepSeek, Mistral, custom); Anthropic; Gemini. Request types for image, audio, tool calls and structured output ([ADR 0010](adr/0010-chat-content-parts-tools-structured-output.md)) | Using tools and audio from the app (the chat command refuses them from the WebView until ch. 09/13) |
-| Chat | Streaming chat with attachments and vision, cancel, persistent conversations in `sky-store` (migration 3): history, search, branching, export, temporary chats (ch. 07 part 3) | Memory, tools, structured output |
+| Chat | Streaming chat with attachments and vision, cancel, persistent conversations in `sky-store` (migration 3): history, search, branching, export, temporary chats (ch. 07 part 3); recall from memory (ch. 08) | Tools, structured output |
 | Modes | – | Chat, Assist, Agent |
 | Permissions | Minimal Tauri capabilities, CSP | Permission broker, risk classifier, emergency stop |
 | Screen / voice / control | – | See chapters 09, 10, 12 |

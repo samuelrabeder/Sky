@@ -30,6 +30,7 @@ export interface StoredUsage {
   completionTokens?: number;
   tokensPerSecond?: number;
   redacted?: { count: number; kinds: string[] };
+  memoryUsed?: number;
   errorCode?: ProviderErrorCode;
   /**
    * Where the request for this reply went: the provider's kind and host at that time (no schema
@@ -52,6 +53,7 @@ function storedUsage(turn: Turn): StoredUsage | undefined {
     ...(turn.completionTokens !== undefined && { completionTokens: turn.completionTokens }),
     ...(turn.tokensPerSecond !== undefined && { tokensPerSecond: turn.tokensPerSecond }),
     ...(turn.redacted && { redacted: turn.redacted }),
+    ...(turn.memoryUsed !== undefined && { memoryUsed: turn.memoryUsed }),
     ...(turn.errorCode && { errorCode: turn.errorCode }),
     ...(turn.origin?.kind && { provider: { kind: turn.origin.kind, host: turn.origin.host } }),
   };
@@ -85,6 +87,7 @@ export function parseStoredUsage(raw: unknown): StoredUsage {
       out.redacted = { count, kinds: kinds.filter((k): k is string => typeof k === "string") };
     }
   }
+  if (finiteNumber(r.memoryUsed) && r.memoryUsed > 0) out.memoryUsed = r.memoryUsed;
   if (typeof r.errorCode === "string" && r.errorCode !== "") out.errorCode = r.errorCode as ProviderErrorCode;
   const provider: unknown = r.provider;
   if (typeof provider === "object" && provider !== null) {
@@ -236,6 +239,7 @@ export function treeFromStored(
       ...(m.error !== undefined && { error: m.error }),
       ...(usage.errorCode && { errorCode: usage.errorCode }),
       ...(usage.redacted && { redacted: usage.redacted }),
+      ...(usage.memoryUsed !== undefined && { memoryUsed: usage.memoryUsed }),
       ...(usage.promptTokens !== undefined && { promptTokens: usage.promptTokens }),
       ...(usage.completionTokens !== undefined && { completionTokens: usage.completionTokens }),
       ...(usage.tokensPerSecond !== undefined && { tokensPerSecond: usage.tokensPerSecond }),

@@ -17,6 +17,7 @@ import type {
 } from "../../lib/types";
 import type { UpdateChannel, UpdateStatus } from "../../lib/updates";
 import type { HotkeyCheck, VoiceStatus } from "../../lib/voice";
+import { FakeMemory, type MemorySeed } from "./memory";
 import { FakeStore, type StoreSeed } from "./store";
 
 // A scripted stand-in for the Rust commands in src-tauri/src/commands.rs. It is only loaded by
@@ -62,6 +63,8 @@ export interface Scenario {
   store: StoreSeed | null;
   /** What the update commands report. Null (the default): they are unknown and fail. */
   updates: UpdateStatus | null;
+  /** Saved memories, read when the page loads. The default is off and empty, as in a new install. */
+  memory: MemorySeed;
 }
 
 export interface RecordedCall {
@@ -181,6 +184,7 @@ export function defaultScenario(): Scenario {
     hotkeyCheck: { ok: true, problem: null, warning: null, suggestion: null },
     store: null,
     updates: null,
+    memory: {},
   };
 }
 
@@ -235,6 +239,7 @@ function recordable(args: unknown): unknown {
 export function installBackend(): SkyMock {
   const scenario: Scenario = { ...defaultScenario(), ...(window.__skyMockInit ?? {}) };
   const store = scenario.store ? new FakeStore(scenario.store) : null;
+  const memory = new FakeMemory(scenario.memory);
   const calls: RecordedCall[] = [];
   /** Running chats and pulls: request id -> cancel. */
   const running = new Map<string, () => void>();
@@ -312,6 +317,8 @@ export function installBackend(): SkyMock {
 
     const stored = store?.handle(cmd, args);
     if (stored !== undefined) return stored;
+    const remembered = memory.handle(cmd, args);
+    if (remembered !== undefined) return remembered;
     switch (cmd) {
       case "app_info":
         return scenario.appInfo;

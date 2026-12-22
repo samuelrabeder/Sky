@@ -82,7 +82,7 @@ Sky is deliberately small: a floating window you summon with a hotkey, ask somet
 | Settings stored in SQLite: theme (system/light/dark), autostart, always-on-top, default chat model; reset to defaults; a broken database is moved aside and Sky starts with defaults | Done (verified on Linux/X11; autostart on Windows/macOS not verified) |
 | Model manager for Ollama: list, details, download with progress and cancel, delete | Done (download verified against a local mock server, delete and details against a real Ollama) |
 | First-run welcome: shows whether Ollama runs and offers next steps | Done |
-| Local chat history and memory (SQLite) | Planned |
+| Memory: things you ask Sky to remember, off by default, with a separate consent for cloud providers | Done (automated tests on Linux) |
 | Hosted API providers with keys stored in the OS credential store | Implemented; tested against mock servers only, no real API calls yet |
 | Voice input (local `whisper.cpp`) | Planned |
 | Screen understanding (permission-gated capture + vision models) | Planned |
@@ -119,10 +119,10 @@ Sky only claims what has been verified.
 |---|---|
 | Linux (X11) | Built and run locally. Window, global hotkey, `Esc` to hide and streaming chat verified (under Xvfb). |
 | Linux (Wayland) | Global hotkey not available: Wayland compositors do not allow global key grabs. Use the tray icon. A portal-based shortcut is planned. |
-| Windows 10/11 (x64) | CI build is defined; its jobs have not run (GitHub Actions has been blocked by an account billing issue since 2026-12-19). Not tested at runtime. |
-| macOS (Apple Silicon and Intel) | CI build is defined; its jobs have not run (GitHub Actions has been blocked by an account billing issue since 2026-12-19). Not tested at runtime. |
+| Windows 10/11 (x64) | Built, installed, started, upgraded and removed by automated jobs. Nobody has worked with it on a real desktop yet. |
+| macOS (Apple Silicon and Intel) | Same as Windows. |
 
-The Linux tray icon needs `libayatana-appindicator3` and a desktop environment with a status-notifier host. ARM64 builds for Windows and Linux are a goal but are not built in CI yet.
+The Linux tray icon needs `libayatana-appindicator3` and a desktop environment with a status-notifier host. ARM64 builds for Windows and Linux are made in CI but have never been started.
 
 ---
 
@@ -146,22 +146,9 @@ A model that does not fit in GPU memory spills into system RAM and runs much slo
 
 ## Getting started
 
-### Prerequisites
+There is no release yet. **[docs/SETUP.md](docs/SETUP.md)** explains how to try an unsigned test build, how to build Sky yourself, the first start, updates, removal and troubleshooting.
 
-- [Rust](https://www.rust-lang.org/tools/install) (stable)
-- [Node.js](https://nodejs.org) 22 or newer
-- [Ollama](https://ollama.com) running locally with at least one model, for example:
-  ```sh
-  ollama pull llama3.2
-  ```
-
-Platform-specific:
-
-| OS | Requirements |
-|---|---|
-| Linux (Debian/Ubuntu) | `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config` |
-| macOS | Xcode Command Line Tools (`xcode-select --install`) |
-| Windows | Microsoft C++ Build Tools and the WebView2 runtime (preinstalled on Windows 11) |
+To work on Sky you need [Rust](https://www.rust-lang.org/tools/install) (stable), [Node.js](https://nodejs.org) 22 or newer, the [system packages for your platform](docs/SETUP.md#build-from-source), and [Ollama](https://ollama.com) with at least one model (`ollama pull llama3.2`).
 
 ### Run in development mode
 
@@ -177,8 +164,6 @@ npm run tauri dev
 cd apps/desktop
 npm run tauri build
 ```
-
-There are no published installers yet.
 
 ---
 
@@ -381,7 +366,7 @@ Work is organised in 20 chapters. Status is honest: *Done* means every exit crit
 | 05 | Cloud providers | Partially done (hosted APIs tested against mocks only; secret redaction open) |
 | 06 | Settings & model management | Done (verified on Linux/X11) |
 | 07 | Chat & streaming | In progress (part 1 of 3 done) |
-| 08 | Local memory | Partially done (engine library; no UI yet) |
+| 08 | Local memory | Partially done (engine and settings page; no document search in the app) |
 | 09 | Voice engine | Open |
 | 10 | Screen understanding | Open |
 | 11 | Permission system | Open |
@@ -417,13 +402,13 @@ Any model your configured providers report: models installed in Ollama, LM Studi
 Yes, opt-in per provider through Settings. Sky never falls back to the cloud automatically.
 
 **Does my chat history persist?**
-No. Conversations live in memory and are gone when Sky restarts or you start a new chat. Local history is planned.
+Yes, in a database on your computer (`sky.db`). You can search, export and delete chats; a temporary chat is never saved.
 
 **Where can I download it?**
-There are no installers or releases yet. Build it from source (see [Getting started](#getting-started)).
+There is no release yet. You can try an unsigned test build or build Sky from source, see [docs/SETUP.md](docs/SETUP.md).
 
 **Does it run on Windows, macOS and Wayland?**
-The CI definition builds Windows and macOS, but those jobs have not run (GitHub Actions is blocked by an account billing issue; Linux jobs passed on `a39b6a2` before the block) and neither platform has been tested at runtime. On Wayland the global hotkey is not available. See [Platform support](#platform-support).
+Automated jobs build, install and start it on Windows and macOS; nobody has used it there yet. On Wayland global shortcuts are not available. See [Platform support](#platform-support).
 
 **Is Sky affiliated with OpenAI?**
 No. See the disclaimer above.
@@ -432,31 +417,10 @@ No. See the disclaimer above.
 
 ## Troubleshooting
 
-**"Ollama is not running"**
-Start it (`ollama serve`, or launch the Ollama app) and press **Retry**. Check that it answers: `curl http://127.0.0.1:11434/api/version`. If Ollama runs elsewhere, set `SKY_OLLAMA_URL` before starting Sky.
-
-**"No models installed"**
-Install one with `ollama pull <model>` (for example `ollama pull llama3.2`) and press **Retry**.
-
-**Replies are very slow or the first reply takes a long time**
-The model may be loading into memory on first use, or it may be too large for your GPU and running partly on the CPU. Try a smaller or more heavily quantised model. See [Hardware requirements](#hardware-requirements).
-
-**The hotkey does nothing**
-- On **Wayland** global hotkeys are not available; use the tray icon. A portal-based shortcut is planned.
-- Another application may already use `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS). Sky logs a message to its console output when registration fails. The shortcut cannot be changed yet.
-- If the tray icon is missing too, see the next item: without the tray and without a working hotkey there is no way to bring the window back.
-
-**No tray icon on Linux**
-The tray needs `libayatana-appindicator3` and a desktop environment with a status-notifier host (some GNOME setups need an AppIndicator extension). Install the library: `sudo apt install libayatana-appindicator3-dev` (build) or `libayatana-appindicator3-1` (run).
-
-**Build fails on Linux: WebKitGTK or other libraries not found**
-Install the build dependencies: `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config`. WebKitGTK **4.1** is required (Ubuntu 22.04 or newer, Debian 12 or newer or equivalent).
+Installing, first start, missing keychain, shortcuts, tray, slow replies: [docs/SETUP.md](docs/SETUP.md#troubleshooting).
 
 **`cargo clippy` or `cargo test` fails because `dist` is missing**
 Build the frontend once: `cd apps/desktop && npm ci && npm run build`.
-
-**The window disappeared**
-Press the hotkey, or click the tray icon. Closing the window and `Esc` only hide it; use the tray menu **Quit Sky** to exit.
 
 Still stuck? Open an issue with your OS, session type (X11 or Wayland), Sky and Ollama versions, and the console output.
 

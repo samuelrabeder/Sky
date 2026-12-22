@@ -11,11 +11,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::Serialize;
 use sky_integration_sdk::{Entry, Manifest, Risk};
-use sky_permissions::{Broker, Capability, Request, Scope};
+use sky_permissions::{sanitize_display, Broker, Capability, Request, Scope, MAX_SUMMARY_CHARS};
 
-/// What the approver sees. Argument *values* are not included: they may hold
-/// file contents or personal data and are shown by the UI from the original
-/// request if needed.
+/// What the approver sees.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalRequest {
@@ -28,6 +26,49 @@ pub struct ApprovalRequest {
     pub third_party: bool,
     pub tainted: bool,
     pub argument_keys: Vec<String>,
+    /// The arguments shortened for the question, because "write a file" can
+    /// only be judged with the path. May hold personal data: show it to the
+    /// user, never log or store it.
+    #[serde(skip)]
+    pub arguments: String,
+}
+
+/// Characters of one argument value shown before the middle is left out.
+const MAX_VALUE_PREVIEW: usize = 200;
+
+/// `key: value` pairs for the question, short values first, so that a long
+/// one cannot push the target out of sight. Of a long value the start and the
+/// end are shown: a path is decided by its end.
+pub(crate) fn preview_arguments(args: &serde_json::Value) -> String {
+    let mut pairs: Vec<(usize, String)> = args
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| {
+            let text = match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            // Escaped quotes, so that a value cannot pretend to be more pairs.
+            let text = sanitize_display(&text, usize::MAX).replace('"', "\\\"");
+            let length = text.chars().count();
+            let shown = if length <= MAX_VALUE_PREVIEW {
+                format!("\"{text}\"")
+            } else {
+                let half = MAX_VALUE_PREVIEW / 2;
+                let start: String = text.chars().take(half).collect();
+                let end: String = text.chars().skip(length - half).collect();
+                format!("\"{start} […] {end}\" ({length} characters)")
+            };
+            (length, format!("{}: {shown}", sanitize_display(key, 40)))
+        })
+        .collect();
+    pairs.sort();
+    pairs
+        .into_iter()
+        .map(|(_, pair)| pair)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// What starting an extension's local program means, for the approval dialog
@@ -146,6 +187,10 @@ pub trait Approver: Send + Sync {
             request.integration_name
         ))
     }
+
+    /// Drops approvals remembered for an integration that was removed or
+    /// whose program or permissions changed. The default remembers nothing.
+    fn forget(&self, _integration_id: &str) {}
 }
 
 /// Approves `Risk::Low`, denies everything else.
@@ -197,8 +242,13 @@ impl Approver for BrokerApprover {
         if request.risk == Risk::Low && !request.third_party {
             return ApprovalDecision::Approve;
         }
+        let arguments = if request.arguments.is_empty() {
+            String::new()
+        } else {
+            format!(" With {}", request.arguments)
+        };
         let summary = format!(
-            "{} wants to run its tool \"{}\"{}.",
+            "{} wants to run its tool \"{}\"{}.{arguments}",
             request.integration_name,
             request.tool,
             if request.third_party {
@@ -238,6 +288,14 @@ impl Approver for BrokerApprover {
             request.integration_name,
             request.command_line(),
         );
+        // What runs must be what the user read: nothing cut off, no invisible
+        // characters.
+        if sanitize_display(&summary, MAX_SUMMARY_CHARS) != summary {
+            return ApprovalDecision::Deny(format!(
+                "the program {} wants to start cannot be shown in full (at most {MAX_SUMMARY_CHARS} characters, no line breaks or invisible characters)",
+                request.integration_name
+            ));
+        }
         let broker_request = Request::new(
             Capability::ShellExecute,
             Scope::Other(request.command_line()),
@@ -245,6 +303,28 @@ impl Approver for BrokerApprover {
         .source("integrations")
         .summary(&summary);
         self.decide(broker_request).await
+    }
+
+    fn forget(&self, integration_id: &str) {
+        let prefix = format!("integration:{integration_id}/");
+        for policy in self.broker.policies() {
+            let Some(app) = policy.scope.strip_prefix("app:") else {
+                continue;
+            };
+            // Remembered refusals stay.
+            if policy.capability != Capability::AppControl
+                || !app.starts_with(&prefix)
+                || !policy.mode.allows()
+            {
+                continue;
+            }
+            if let Err(e) = self
+                .broker
+                .revoke(policy.capability, &Scope::App(app.to_owned()))
+            {
+                eprintln!("sky-integrations: cannot drop a remembered approval: {e}");
+            }
+        }
     }
 }
 

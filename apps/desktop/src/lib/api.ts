@@ -1,4 +1,14 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
+  MemoryConflict,
+  MemoryDeleteAllReport,
+  MemoryEntry,
+  MemoryKind,
+  MemoryOverview,
+  MemoryPatch,
+  MemoryResolution,
+  MemorySaveResult,
+} from "./memory";
 import type { DotState } from "./dot";
 import { formatError } from "./errors";
 import type {
@@ -82,6 +92,23 @@ export const api = {
   voiceCancel: () => invoke<null>("voice_cancel"),
   /** Checks a push-to-talk key before saving it; suggests another one when it is taken. */
   voiceCheckHotkey: (accelerator: string) => invoke<HotkeyCheck>("voice_check_hotkey", { accelerator }),
+  memoryOverview: () => invoke<MemoryOverview>("memory_overview"),
+  memoryConfigure: (patch: { enabled?: boolean; allowRemote?: boolean }) =>
+    invoke<MemoryOverview>("memory_configure", { ...patch }),
+  /** Newest first; with a query the best matches (then `offset` does not apply). */
+  memoryList: (query: string, offset: number, limit: number) =>
+    invoke<MemoryEntry[]>("memory_list", { query, offset, limit }),
+  memoryAdd: (kind: MemoryKind, content: string, confirmSensitive: boolean) =>
+    invoke<MemorySaveResult>("memory_add", { kind, content, confirmSensitive }),
+  memoryUpdate: (id: string, patch: MemoryPatch) => invoke<MemorySaveResult>("memory_update", { id, patch }),
+  memoryDelete: (id: string) => invoke<null>("memory_delete", { id }),
+  memoryConflicts: () => invoke<MemoryConflict[]>("memory_conflicts"),
+  memoryResolveConflict: (id: number, resolution: MemoryResolution) =>
+    invoke<null>("memory_resolve_conflict", { id, resolution }),
+  /** Deletes every memory and its backups. */
+  memoryDeleteAll: () => invoke<MemoryDeleteAllReport>("memory_delete_all"),
+  /** Opens the native save dialog. Resolves with the saved path, or null when the user cancelled. */
+  memoryExport: () => invoke<string | null>("memory_export"),
   /** How a local model would run under the active profile; null when Sky cannot plan it. */
   modelPlan: (providerId: string, modelId: string) =>
     invoke<ModelPlan | null>("model_plan", { providerId, modelId }),
@@ -100,10 +127,12 @@ export const api = {
     providerId: string,
     request: ChatRequest,
     onEvent: (event: ChatEvent) => void,
+    /** Tokens left for saved memories. Absent: this request does not use memory. */
+    memoryTokens?: number,
   ): Promise<ChatOutcome> {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
-    return invoke<ChatOutcome>("chat", { requestId, providerId, request, onEvent: channel });
+    return invoke<ChatOutcome>("chat", { requestId, providerId, request, ...(memoryTokens !== undefined && { memoryTokens }), onEvent: channel });
   },
 
   // --- Chapter 07 part 3: stored conversations. Temporary chats never reach these commands. ---

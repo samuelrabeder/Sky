@@ -2,15 +2,15 @@
 //! threads, queues and timing are the real ones.
 
 use sky_voice::dictation::{
-    Dictation, DictationConfig, DictationState, EventSink, PartsFactory, Source, VoiceEvent,
+    Dictation, DictationConfig, DictationState, EventSink, PartsFactory, Permit, Source, VoiceEvent,
 };
 use sky_voice::engine::EngineParts;
-use sky_voice::error::Result;
+use sky_voice::error::{Result, VoiceError};
 use sky_voice::io::{CaptureEvent, CaptureSource, VirtualSpeaker};
 use sky_voice::stt::Recognizer;
 use sky_voice::types::{Language, Transcript};
 use sky_voice::vad::EnergyVad;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -76,6 +76,9 @@ struct Rig {
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
     text: Arc<Mutex<String>>,
+    allowed: Arc<AtomicBool>,
+    /// Loading the models waits while a test holds this.
+    loading: Arc<Mutex<()>>,
 }
 
 fn rig(config: DictationConfig) -> Rig {
@@ -86,8 +89,11 @@ fn rig(config: DictationConfig) -> Rig {
     let stops = Arc::new(AtomicUsize::new(0));
     let text = Arc::new(Mutex::new("Wie spät ist es?".to_string()));
     let speaker = Arc::new(VirtualSpeaker::start(16_000).unwrap());
+    let allowed = Arc::new(AtomicBool::new(true));
+    let loading = Arc::new(Mutex::new(()));
 
     let factory: PartsFactory = {
+        let loading = loading.clone();
         let (mic_tx, loads, starts, stops, text) = (
             mic_tx.clone(),
             loads.clone(),
@@ -97,6 +103,7 @@ fn rig(config: DictationConfig) -> Rig {
         );
         Box::new(move || {
             loads.fetch_add(1, Ordering::SeqCst);
+            drop(loading.lock().unwrap());
             let (tx, rx) = mpsc::channel();
             *mic_tx.lock().unwrap() = Some(tx);
             Ok(EngineParts {
@@ -117,14 +124,26 @@ fn rig(config: DictationConfig) -> Rig {
         let events = events.clone();
         Arc::new(move |e| events.lock().unwrap().push(e))
     };
+    let permit: Permit = {
+        let allowed = allowed.clone();
+        Box::new(move || {
+            if allowed.load(Ordering::SeqCst) {
+                Ok(())
+            } else {
+                Err(VoiceError::NotAllowed("stopped".into()))
+            }
+        })
+    };
     Rig {
-        dict: Dictation::new(factory, sink, config),
+        dict: Dictation::new(factory, permit, sink, config),
         events,
         mic_tx,
         loads,
         starts,
         stops,
         text,
+        allowed,
+        loading,
     }
 }
 
@@ -166,6 +185,17 @@ impl Rig {
                 _ => None,
             })
             .collect()
+    }
+
+    fn wait_microphone_closed(&self) {
+        let end = Instant::now() + PATIENCE;
+        while Instant::now() < end {
+            if self.starts.load(Ordering::SeqCst) == self.stops.load(Ordering::SeqCst) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the microphone is still open");
     }
 
     fn wait_idle(&self) {
@@ -315,7 +345,7 @@ fn silence_gives_no_text() {
 #[test]
 fn a_forgotten_click_recording_stops_by_itself() {
     let r = rig(DictationConfig {
-        max_click_ms: 2_000,
+        max_recording_ms: 2_000,
         ..DictationConfig::default()
     });
     r.dict.toggle().unwrap();
@@ -323,6 +353,100 @@ fn a_forgotten_click_recording_stops_by_itself() {
     assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::AutoStopped))));
     assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
     r.wait_idle();
+}
+
+#[test]
+fn a_key_whose_release_got_lost_stops_by_itself() {
+    let r = rig(DictationConfig {
+        max_recording_ms: 700,
+        ..DictationConfig::default()
+    });
+    r.dict.key_down().unwrap();
+    r.feed(1200, 0.3);
+    r.wait_idle();
+    r.wait_microphone_closed();
+    let auto = |e: &VoiceEvent| matches!(e, VoiceEvent::AutoStopped);
+    let reports = r.events.lock().unwrap().iter().filter(|e| auto(e)).count();
+    assert_eq!(reports, 1, "reported once");
+    r.dict.key_up();
+    assert_eq!(r.dict.status().state, DictationState::Idle);
+}
+
+#[test]
+fn without_permission_nothing_is_loaded_and_the_microphone_stays_closed() {
+    let r = rig(DictationConfig::default());
+    r.allowed.store(false, Ordering::SeqCst);
+    assert!(matches!(r.dict.toggle(), Err(VoiceError::NotAllowed(_))));
+    assert!(matches!(r.dict.key_down(), Err(VoiceError::NotAllowed(_))));
+    assert_eq!(r.loads.load(Ordering::SeqCst), 0);
+    assert_eq!(r.dict.status().state, DictationState::Idle);
+    r.allowed.store(true, Ordering::SeqCst);
+    r.dict.toggle().unwrap();
+    assert_eq!(r.dict.status().state, DictationState::Listening);
+}
+
+/// Loading takes seconds: a stop or `Esc` in that time must not be forgotten.
+fn stopped_while_loading(stop: impl Fn(&Rig)) -> (Rig, Result<()>) {
+    let r = rig(DictationConfig::default());
+    let result = std::thread::scope(|s| {
+        let models = r.loading.lock().unwrap();
+        let start = s.spawn(|| r.dict.toggle());
+        while r.loads.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stop(&r);
+        drop(models);
+        start.join().unwrap()
+    });
+    // Long enough for the engine to open the microphone if it were told to.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(r.dict.status().state, DictationState::Idle);
+    assert_eq!(r.starts.load(Ordering::SeqCst), 0, "the microphone opened");
+    (r, result)
+}
+
+#[test]
+fn a_cancel_while_models_load_prevents_the_recording() {
+    let (r, result) = stopped_while_loading(|r| r.dict.cancel());
+    assert!(result.is_ok());
+    r.dict.toggle().unwrap();
+    assert_eq!(r.dict.status().state, DictationState::Listening);
+}
+
+#[test]
+fn losing_the_permission_while_models_load_prevents_the_recording() {
+    let (_, result) = stopped_while_loading(|r| r.allowed.store(false, Ordering::SeqCst));
+    assert!(matches!(result, Err(VoiceError::NotAllowed(_))));
+}
+
+/// The last state the UI and the Dot hear about must match the microphone, wherever a cancel
+/// lands during the start.
+#[test]
+fn a_cancel_during_the_start_leaves_the_microphone_closed() {
+    let r = rig(DictationConfig::default());
+    r.dict.toggle().unwrap();
+    r.dict.cancel();
+    for i in 0..60u64 {
+        std::thread::scope(|s| {
+            s.spawn(|| r.dict.toggle().unwrap());
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_micros(i * 7));
+                r.dict.cancel();
+            });
+        });
+        // The cancel may have come first; end what is still running.
+        r.dict.cancel();
+        let idle = |e: &[VoiceEvent]| {
+            let last = e.iter().rev().find_map(|e| match e {
+                VoiceEvent::State { state } => Some(*state),
+                _ => None,
+            });
+            last == Some(DictationState::Idle)
+        };
+        assert!(r.wait_for(idle), "round {i}");
+        r.wait_idle();
+        r.wait_microphone_closed();
+    }
 }
 
 #[test]
@@ -358,16 +482,19 @@ fn a_failing_load_is_reported_and_leaves_dictation_usable() {
         let calls = calls.clone();
         Box::new(move || {
             calls.fetch_add(1, Ordering::SeqCst);
-            Err(sky_voice::error::VoiceError::Unsupported(
-                "models are missing".into(),
-            ))
+            Err(VoiceError::Unsupported("models are missing".into()))
         })
     };
     let sink: EventSink = {
         let events = events.clone();
         Arc::new(move |e| events.lock().unwrap().push(e))
     };
-    let d = Dictation::new(factory, sink, DictationConfig::default());
+    let d = Dictation::new(
+        factory,
+        Box::new(|| Ok(())),
+        sink,
+        DictationConfig::default(),
+    );
     assert!(d.toggle().is_err());
     assert_eq!(d.status().state, DictationState::Idle);
     assert!(d.toggle().is_err());

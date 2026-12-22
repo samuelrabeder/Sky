@@ -55,6 +55,9 @@ pub enum AutomationError {
     /// The foreground window changed between planning and acting.
     #[error("focus changed: expected {expected}, found {actual}")]
     FocusMismatch { expected: String, actual: String },
+    /// The target is no longer what the user was shown when they approved.
+    #[error("the target changed after it was approved: {0}")]
+    TargetChanged(String),
     /// The user moved the pointer while Sky was acting.
     #[error("user activity detected; automation stopped")]
     UserInterference,
@@ -105,6 +108,7 @@ impl AutomationError {
             Self::NotFound(_) => "notFound",
             Self::Ambiguous { .. } => "ambiguous",
             Self::FocusMismatch { .. } => "focusMismatch",
+            Self::TargetChanged(_) => "targetChanged",
             Self::UserInterference => "userInterference",
             Self::SecureField => "secureField",
             Self::SelfTarget => "selfTarget",

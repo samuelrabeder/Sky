@@ -935,6 +935,11 @@ pub enum ChatEvent {
     /// names.
     #[serde(rename_all = "camelCase")]
     Redacted { count: u32, kinds: Vec<String> },
+    /// How many stored memories were added to the request. Produced by the
+    /// app shell, never by a provider; sent once, before any provider event,
+    /// and only when `count > 0`.
+    #[serde(rename_all = "camelCase")]
+    MemoryUsed { count: u32 },
     /// One complete tool call (ADR 0010), emitted once its arguments are
     /// fully received and before [`ChatEvent::Done`]. Servers only produce
     /// tool calls for requests that define [`ChatRequest::tools`]. The call
@@ -1080,6 +1085,33 @@ pub const MAX_LICENSE_CHARS: usize = 2000;
 /// Longest accepted name of a model to pull, inspect or delete.
 pub const MAX_MANAGED_MODEL_LEN: usize = 200;
 
+/// Whether an Ollama server forwards `name` to Ollama's cloud because of the
+/// name alone: its tag is `cloud` or ends in `-cloud` (any case), the rule of
+/// the server's own `modelref` package. Such a name needs no model on disk.
+pub fn is_cloud_model_name(name: &str) -> bool {
+    let Some((_, tag)) = name.trim().rsplit_once(':') else {
+        return false;
+    };
+    let tag = tag.trim().to_ascii_lowercase();
+    tag == "cloud" || (tag.ends_with("-cloud") && !tag.contains('/'))
+}
+
+/// Refuses `name` for a local provider when [`is_cloud_model_name`] holds.
+pub(crate) fn refuse_cloud_name(name: &str) -> Result<(), ProviderError> {
+    if is_cloud_model_name(name) {
+        return Err(cloud_model_refused(name));
+    }
+    Ok(())
+}
+
+pub(crate) fn cloud_model_refused(name: &str) -> ProviderError {
+    ProviderError::InvalidRequest(format!(
+        "{} runs in Ollama's cloud, not on this computer. Sky does not send chats there \
+         through a local provider. Choose a model that is installed here.",
+        shorten(name)
+    ))
+}
+
 /// Checks a model name before it is sent to a server's management API:
 /// 1 to 200 characters from `[A-Za-z0-9._:/@+-]`, no leading `/` or `-`, no
 /// `..`.
@@ -1136,6 +1168,30 @@ pub enum ProviderStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_names_follow_the_servers_rule() {
+        for name in [
+            "gpt-oss:cloud",
+            "gpt-oss:120b-cloud",
+            "gpt-oss:120B-CLOUD",
+            "me/model:cloud ",
+            "host:5000/model:20b-cloud",
+        ] {
+            assert!(is_cloud_model_name(name), "{name}");
+        }
+        for name in [
+            "gpt-oss:20b",
+            "cloud",
+            "my-cloud",
+            "my-cloud:latest",
+            "x:cloudy",
+            "gpt-oss:cloud:local",
+            "host:5000/my-cloud",
+        ] {
+            assert!(!is_cloud_model_name(name), "{name}");
+        }
+    }
 
     fn valid() -> ChatRequest {
         ChatRequest {

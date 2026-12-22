@@ -51,10 +51,23 @@ const SENSITIVE_HOME_DIRS: &[(&str, &str)] = &[
     (".local/share/keyrings", "the system keyring"),
     (".local/share/kwalletd", "the system keyring"),
     (".mozilla", "browser profile"),
+    // The same programs installed as Snap or Flatpak.
+    ("snap/firefox", "browser profile"),
+    ("snap/chromium", "browser profile"),
+    ("snap/brave", "browser profile"),
+    ("snap/thunderbird", "mail profile"),
+    (".var/app", "data of sandboxed apps"),
     (".config/google-chrome", "browser profile"),
     (".config/chromium", "browser profile"),
     (".config/BraveSoftware", "browser profile"),
     (".config/microsoft-edge", "browser profile"),
+    (".config/vivaldi", "browser profile"),
+    (".config/opera", "browser profile"),
+    (".config/gh", "GitHub credentials"),
+    (".config/rclone", "cloud credentials"),
+    (".bash_history", "commands typed in a shell"),
+    (".zsh_history", "commands typed in a shell"),
+    (".local/share/fish", "commands typed in a shell"),
     (".thunderbird", "mail profile"),
     ("Library/Keychains", "the system keychain"),
     ("Library/Cookies", "browser cookies"),
@@ -115,6 +128,52 @@ const SENSITIVE_FILE_NAMES: &[(&str, &str)] = &[
     ("Cookies", "browser cookies"),
 ];
 
+/// Files and folders below the home directory whose content is run without a
+/// further question: at login, when a shell starts, or by the service manager.
+/// Writing there would turn a file permission into running programs. Reading
+/// stays allowed.
+const AUTORUN_HOME_PATHS: &[&str] = &[
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".bash_aliases",
+    ".profile",
+    ".zshrc",
+    ".zshenv",
+    ".zprofile",
+    ".zlogin",
+    ".zlogout",
+    ".config/fish",
+    ".xprofile",
+    ".xinitrc",
+    ".xsession",
+    ".xsessionrc",
+    ".pam_environment",
+    ".gitconfig",
+    ".config/git",
+    ".config/autostart",
+    ".config/autostart-scripts",
+    ".config/systemd",
+    ".config/environment.d",
+    ".config/plasma-workspace",
+    ".local/bin",
+    ".local/share/applications",
+    ".local/share/systemd",
+    ".local/share/dbus-1",
+    "bin",
+    "Library/LaunchAgents",
+    "AppData/Roaming/Microsoft/Windows/Start Menu",
+    "Documents/PowerShell",
+    "Documents/WindowsPowerShell",
+];
+
+/// Folders whose content a developer tool runs wherever they are: Git hooks
+/// and settings, editor tasks.
+const AUTORUN_FOLDERS: &[&str] = &[".git", ".vscode", ".idea"];
+
+const AUTORUN_REASON: &str = "files that start programs";
+
 /// File name suffixes that usually hold private keys.
 const SENSITIVE_SUFFIXES: &[(&str, &str)] = &[
     (".pem", "a key or certificate"),
@@ -168,8 +227,16 @@ impl PathPolicy {
     /// exist and resolve inside a root; the file name must be a plain name.
     /// If the file already exists it is resolved like
     /// [`PathPolicy::resolve_existing`], so a symlink cannot redirect the
-    /// write.
+    /// write. Places whose files are run automatically are refused.
     pub fn resolve_for_write(&self, path: &Path) -> Result<PathBuf, PathError> {
+        let resolved = self.resolve_target(path)?;
+        if self.autorun(&resolved) {
+            return Err(PathError::Sensitive(AUTORUN_REASON));
+        }
+        Ok(resolved)
+    }
+
+    fn resolve_target(&self, path: &Path) -> Result<PathBuf, PathError> {
         check_shape(path)?;
         // The name is checked first: on Windows `CON` or `notes.txt.` would
         // otherwise resolve to a device or to another existing file.
@@ -194,6 +261,25 @@ impl PathPolicy {
             return Err(PathError::OutsideRoots);
         }
         Ok(())
+    }
+
+    /// Whether programs run what is stored at `resolved`.
+    fn autorun(&self, resolved: &Path) -> bool {
+        let below_home = self
+            .home
+            .as_ref()
+            .and_then(|home| resolved.strip_prefix(home).ok())
+            .is_some_and(|rel| {
+                AUTORUN_HOME_PATHS
+                    .iter()
+                    .any(|p| starts_with_ignore_case(rel, Path::new(p)))
+            });
+        below_home
+            || resolved.components().any(|c| {
+                AUTORUN_FOLDERS
+                    .iter()
+                    .any(|f| c.as_os_str().eq_ignore_ascii_case(f))
+            })
     }
 
     /// Why `resolved` is protected, if it is. Exposed so other modules (for
@@ -449,6 +535,49 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn places_that_start_programs_can_be_read_but_not_written() {
+        let e = env();
+        for dir in [".config/autostart", "work/repo/.git/hooks", ".local/bin"] {
+            std::fs::create_dir_all(e.home.join(dir)).unwrap();
+        }
+        std::fs::write(e.home.join(".bashrc"), "alias ll=ls").unwrap();
+        for name in [
+            ".bashrc",
+            ".zshenv",
+            ".config/autostart/x.desktop",
+            ".local/bin/ls",
+            "work/repo/.git/hooks/pre-commit",
+            "work/repo/.git/config",
+        ] {
+            assert!(
+                matches!(
+                    e.policy.resolve_for_write(&e.home.join(name)),
+                    Err(PathError::Sensitive(AUTORUN_REASON))
+                ),
+                "{name}"
+            );
+        }
+        assert!(e.policy.resolve_existing(&e.home.join(".bashrc")).is_ok());
+        // Look-alikes are ordinary files.
+        for name in ["work/.gitignore", "work/.bashrc", "work/bin.txt"] {
+            assert!(
+                e.policy.resolve_for_write(&e.home.join(name)).is_ok(),
+                "{name}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_start_file_is_not_a_way_around() {
+        let e = env();
+        std::fs::write(e.home.join(".bashrc"), "").unwrap();
+        let link = e.work.join("harmless.txt");
+        std::os::unix::fs::symlink(e.home.join(".bashrc"), &link).unwrap();
+        assert!(e.policy.resolve_for_write(&link).is_err());
     }
 
     #[test]

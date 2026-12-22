@@ -149,6 +149,7 @@ pub trait AccessibilityBackend: Send + Sync {
 pub trait InputBackend: Send + Sync {
     fn pointer_position(&self, ctx: &Ctx) -> Result<Point>;
     fn move_pointer(&self, ctx: &Ctx, to: Point) -> Result<()>;
+    /// See [`release_all`](Self::release_all) for the rule on pressing.
     fn button(&self, ctx: &Ctx, button: MouseButton, down: bool) -> Result<()>;
     /// Scroll by lines; positive `dy` is down, positive `dx` right.
     fn scroll(&self, ctx: &Ctx, dx: i32, dy: i32) -> Result<()>;
@@ -157,6 +158,11 @@ pub trait InputBackend: Send + Sync {
     /// Type text, honouring `ctx.check()` between characters.
     fn type_text(&self, ctx: &Ctx, text: &str) -> Result<()>;
     /// Release every key and button this backend is holding. Needs no grant.
+    ///
+    /// Also called from another thread than the run, right after the stop
+    /// signal. Nothing may stay pressed after it, so a press must check
+    /// `ctx.check()` and be recorded as held under the same lock that
+    /// `release_all` takes: it is then either refused or released.
     fn release_all(&self);
 }
 

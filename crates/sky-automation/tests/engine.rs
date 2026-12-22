@@ -308,6 +308,26 @@ fn mode_ceiling_applies() {
 }
 
 #[test]
+fn without_a_window_list_there_is_no_pointer_input() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let mut backend = desk.backend();
+    backend.windows = None;
+    let kill = KillSwitch::new();
+    kill.arm("test");
+    let eng = Engine::new(backend, kill, config(Mode::Drive))
+        .with_gate(Arc::new(RecordingGate::default()));
+    let click = Step::new(Action::Click {
+        target: Target::point(10, 10),
+        button: MouseButton::Left,
+        count: 1,
+    });
+    let r = eng.run(&[click], RunOptions::default());
+    assert_ne!(r.status, RunStatus::Completed);
+    assert!(input_events(&desk).is_empty(), "{:?}", desk.events());
+}
+
+#[test]
 fn click_with_verification_and_gate_scope() {
     let desk = MockDesktop::new();
     desk.add_editor();
@@ -556,6 +576,76 @@ fn run_time_limit_cuts_waits() {
             ..
         })
     ));
+}
+
+fn drag() -> Step {
+    Step::new(Action::Drag {
+        from: Target::Element {
+            window: editor(),
+            query: q(Role::Text, "Ready"),
+        },
+        to: Target::Element {
+            window: editor(),
+            query: q(Role::Button, "Save"),
+        },
+        button: MouseButton::Left,
+    })
+}
+
+#[test]
+fn a_stop_releases_buttons_while_the_run_is_blocked() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let (eng, _) = engine(&desk, config(Mode::Drive));
+    let kill = eng.kill_switch().clone();
+    let (pressed_tx, pressed) = std::sync::mpsc::channel();
+    let (resume, resume_rx) = std::sync::mpsc::channel::<()>();
+    let resume_rx = Mutex::new(resume_rx);
+    // A backend call that hangs with the button down.
+    desk.lock().on_button_down = Some(Arc::new(move || {
+        pressed_tx.send(()).unwrap();
+        let _ = resume_rx.lock().unwrap().recv();
+    }));
+    let run = thread::spawn(move || eng.run(&[drag()], RunOptions::default()));
+    pressed.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!desk.lock().held_buttons.is_empty());
+    kill.trigger("hotkey");
+    assert!(
+        desk.lock().held_buttons.is_empty(),
+        "released before the run could react"
+    );
+    resume.send(()).unwrap();
+    assert_eq!(run.join().unwrap().status, RunStatus::Cancelled);
+}
+
+#[test]
+fn a_panic_in_a_run_releases_buttons_and_frees_the_engine() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let (eng, _) = engine(&desk, config(Mode::Drive));
+    desk.lock().on_button_down = Some(Arc::new(|| panic!("backend bug")));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        eng.run(&[drag()], RunOptions::default())
+    }));
+    assert!(r.is_err());
+    assert!(desk.lock().held_buttons.is_empty());
+    assert!(!eng.is_running());
+}
+
+#[test]
+fn a_finished_run_leaves_no_stop_action_behind() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let (eng, _) = engine(&desk, config(Mode::Drive));
+    let r = eng.run(&[drag()], RunOptions::default());
+    assert_eq!(r.status, RunStatus::Completed, "{r:#?}");
+    let released = |d: &MockDesktop| {
+        let ev = d.events();
+        ev.iter().filter(|e| **e == MockEvent::Released).count()
+    };
+    let before = released(&desk);
+    eng.kill_switch().trigger("later");
+    assert_eq!(released(&desk), before);
 }
 
 #[test]
@@ -1127,4 +1217,168 @@ fn plan_json_from_a_model_runs() {
     assert_eq!(r.status, RunStatus::Completed, "{r:#?}");
     assert_eq!(desk.element_value("text").as_deref(), Some("Notiz"));
     assert!(desk.events().contains(&MockEvent::Key("Ctrl+S".into())));
+}
+
+/// Answers like a user: after a while, in which the desktop changes.
+struct SlowGate {
+    desk: MockDesktop,
+    wait: Duration,
+    change: fn(&mut sky_automation::mock::MockState),
+}
+
+impl PermissionGate for SlowGate {
+    fn authorize(
+        &self,
+        r: &GateRequest,
+        _: &Cancellation,
+    ) -> Result<Box<dyn Authorization>, Denial> {
+        if matches!(r.capability, Capability::Input | Capability::ElementControl) {
+            thread::sleep(self.wait);
+            (self.change)(&mut self.desk.lock());
+        }
+        Ok(Box::new(Auth(Arc::default())))
+    }
+}
+
+fn run_with_slow_answer(
+    step: Step,
+    change: fn(&mut sky_automation::mock::MockState),
+) -> (MockDesktop, RunReport) {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let kill = KillSwitch::new();
+    kill.arm("test");
+    let eng =
+        Engine::new(desk.backend(), kill, config(Mode::Drive)).with_gate(Arc::new(SlowGate {
+            desk: desk.clone(),
+            wait: Duration::from_millis(300),
+            change,
+        }));
+    let r = eng.run(&[step], RunOptions::default());
+    (desk, r)
+}
+
+fn save_button(s: &mut sky_automation::mock::MockState) -> &mut sky_automation::model::Element {
+    let w = &mut s.windows[0];
+    w.tree
+        .children
+        .iter_mut()
+        .find(|e| e.id.0 == "save")
+        .unwrap()
+}
+
+#[test]
+fn a_target_that_moved_while_the_question_was_open_is_clicked_where_it_is_now() {
+    // R-48
+    let (desk, r) =
+        run_with_slow_answer(Step::new(click(editor(), q(Role::Button, "Save"))), |s| {
+            save_button(s).bounds = Some(Rect::new(500, 500, 80, 30));
+        });
+    assert!(r.error.is_none(), "{r:#?}");
+    assert_eq!(desk.lock().pointer, Point::new(540, 515));
+    assert_eq!(button_events(&desk), 2);
+}
+
+#[test]
+fn a_target_that_became_another_one_while_the_question_was_open_is_refused() {
+    let by_role = ElementQuery {
+        name: None,
+        name_contains: Some("a".into()),
+        ..q(Role::Button, "Save")
+    };
+    let (desk, r) = run_with_slow_answer(Step::new(click(editor(), by_role)), |s| {
+        save_button(s).name = Some("Pay now".into());
+    });
+    assert!(
+        matches!(r.error, Some(AutomationError::TargetChanged(_))),
+        "{r:#?}"
+    );
+    assert_eq!(button_events(&desk), 0);
+}
+
+#[test]
+fn another_document_in_the_approved_window_is_refused() {
+    let (desk, r) =
+        run_with_slow_answer(Step::new(click(editor(), q(Role::Button, "Save"))), |s| {
+            s.windows[0].info.title = "Contract - Editor".into();
+        });
+    assert!(
+        matches!(r.error, Some(AutomationError::TargetChanged(_))),
+        "{r:#?}"
+    );
+    assert_eq!(button_events(&desk), 0);
+}
+
+#[test]
+fn the_time_the_user_takes_to_answer_does_not_use_up_the_step() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let kill = KillSwitch::new();
+    kill.arm("test");
+    let mut cfg = config(Mode::Drive);
+    cfg.limits.step_timeout = Duration::from_millis(400);
+    let eng = Engine::new(desk.backend(), kill, cfg).with_gate(Arc::new(SlowGate {
+        desk: desk.clone(),
+        wait: Duration::from_millis(600),
+        change: |_| {},
+    }));
+    let step = Step::new(click(editor(), q(Role::Button, "Save")));
+    let r = eng.run(&[step], RunOptions::default());
+    assert!(r.error.is_none(), "{r:#?}");
+    assert_eq!(button_events(&desk), 2);
+}
+
+#[test]
+fn a_window_that_opens_during_the_pointer_movement_gets_no_click() {
+    let desk = MockDesktop::new();
+    desk.add_editor();
+    let mut cfg = config(Mode::Drive);
+    cfg.pointer_move = Duration::from_millis(500);
+    let (eng, _) = engine(&desk, cfg);
+    let other = desk.clone();
+    let opener = thread::spawn(move || {
+        while !other
+            .events()
+            .iter()
+            .any(|e| matches!(e, MockEvent::PointerMove(_)))
+        {
+            thread::sleep(Duration::from_millis(1));
+        }
+        other.add_window("Allow?", "sky", 1, Rect::new(150, 150, 200, 200), vec![]);
+    });
+    let r = eng.run(&[click_at(200, 200)], RunOptions::default());
+    opener.join().unwrap();
+    assert_eq!(r.error, Some(AutomationError::SelfTarget), "{r:#?}");
+    assert_eq!(button_events(&desk), 0);
+}
+
+#[test]
+fn typing_into_a_terminal_asks_for_code_execution() {
+    // R-49: a remembered permission to type must not become a shell.
+    let desk = MockDesktop::new();
+    desk.add_window("user@host", "xterm", 77, Rect::new(0, 0, 600, 400), vec![]);
+    let terminal = WindowSelector::title("user@host");
+    let (eng, gate) = engine(&desk, config(Mode::Drive));
+    let r = eng.run(
+        &[
+            Step::new(Action::TypeText {
+                text: "id".into(),
+                target: None,
+            })
+            .guard(terminal.clone()),
+            Step::new(Action::PressKey {
+                chord: "enter".parse().unwrap(),
+            })
+            .guard(terminal),
+        ],
+        RunOptions::default(),
+    );
+    assert!(r.error.is_none(), "{r:#?}");
+    let log = gate.log.lock().unwrap();
+    let input: Vec<_> = log
+        .iter()
+        .filter(|r| r.capability == Capability::Input)
+        .map(|r| (r.permission, r.app.as_deref()))
+        .collect();
+    assert_eq!(input, [("shell.execute", Some("xterm")); 2]);
 }

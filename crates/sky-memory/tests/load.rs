@@ -297,6 +297,7 @@ fn run_memory_load(n: usize, vectors: bool) {
         |i| {
             let block = engine
                 .build_context(&ContextRequest {
+                    remote: false,
                     query: queries[i].0.clone(),
                     token_budget: 600,
                     ..Default::default()

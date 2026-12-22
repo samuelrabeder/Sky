@@ -87,12 +87,14 @@ Rules:
 
 - Module: `crates/sky-providers/src/ollama.rs`. Uses Ollama's native REST API, not the OpenAI-compatible one, so model metadata is available.
 - Default endpoint `http://127.0.0.1:11434`; override in Settings or with the `SKY_OLLAMA_URL` environment variable. The URL must be `http` or `https`.
+- **Models that run in Ollama's cloud are refused.** A local Ollama forwards a chat to its own cloud when the model's tag is `cloud` or ends in `-cloud`, or when `/api/show` reports `remote_model` or `remote_host` for it (a local name can point to such a model). Sky calls this provider local, so it would neither redact nor ask. Those models are missing from the model list, cannot be downloaded in Settings, and a chat with them fails with `invalidRequest` before any message is sent. An Ollama on another host counts as remote and keeps them, with consent and redaction. The provider kind *Local* of the OpenAI-compatible client applies the tag rule only, because that API does not say where a model runs.
 - Endpoints used:
 
 | Purpose | Request |
 |---|---|
 | Status and version | `GET /api/version` (2 s timeout) |
 | Model list | `GET /api/tags` (10 s timeout); maps name, size, family, parameter size, quantisation level |
+| Where a model runs | `POST /api/show` before each chat; 404 means the server has no remote models, any other failure stops the chat |
 | Chat | `POST /api/chat` with `stream: true`; newline-delimited JSON; optional `options.temperature` |
 
 - Connect timeout 3 s. A chat stream has no overall timeout, because generation can take long on CPU; cancel by dropping the stream.

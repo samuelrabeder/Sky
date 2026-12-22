@@ -1,7 +1,7 @@
 //! Executing one step: preview, permission, guards, the backend call, undo
 //! and verification.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::action::{Action, Capability, Expectation, FocusGuard, MouseButton, Step};
 use crate::backend::{Ctx, InputBackend};
@@ -18,6 +18,10 @@ use super::{Engine, GateParams, Grants, Outcome, RunEvent, RunState, UndoEntry};
 /// Largest number of elements `FindElements` returns.
 const MAX_FOUND: usize = 200;
 
+/// A target found longer ago than this is looked up again right before the action. A remembered
+/// permission answers at once and stays below it; a question to the user does not.
+const TARGET_MAX_AGE: Duration = Duration::from_millis(250);
+
 /// What resolution found for the preview and the action.
 #[derive(Default)]
 struct Plan {
@@ -27,6 +31,35 @@ struct Plan {
     point_to: Option<Point>,
     region: Option<Rect>,
     bounds_to: Option<Rect>,
+}
+
+impl Plan {
+    /// Whether `now` is still what the user was shown in `self`. The same thing at another place is
+    /// fine, another window title or another field is not.
+    fn check_same_target(&self, now: &Plan) -> Result<()> {
+        let changed = |what: &str, was: &str, is: &str| {
+            Err(AutomationError::TargetChanged(format!(
+                "{what} was \"{}\", now \"{}\"",
+                crate::preview::excerpt(was),
+                crate::preview::excerpt(is)
+            )))
+        };
+        if let (Some(a), Some(b)) = (&self.window, &now.window) {
+            if a.id != b.id || a.title != b.title || a.app_name != b.app_name {
+                return changed("the window", &a.title, &b.title);
+            }
+        }
+        if let (Some(a), Some(b)) = (&self.element, &now.element) {
+            if a.role != b.role || a.name != b.name {
+                return changed(
+                    "the element",
+                    a.name.as_deref().unwrap_or(""),
+                    b.name.as_deref().unwrap_or(""),
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 fn need<T: ?Sized>(o: Option<&std::sync::Arc<T>>, cap: Capability) -> Result<&std::sync::Arc<T>> {
@@ -113,6 +146,16 @@ impl Engine {
             }
             _ => {}
         }
+        // Input without a target goes to the window in front, or under the pointer. Naming it lets
+        // the question and the permission say which application receives it.
+        let input = action.is_keyboard_input() || action.is_pointer_input();
+        if input && plan.window.is_none() && !self.config.dry_run && self.backend.windows.is_some()
+        {
+            plan.window = match plan.point {
+                Some(p) => self.top_window_at(st, g, action, p)?,
+                None => self.focused_window(st, g, action)?,
+            };
+        }
         Ok(plan)
     }
 
@@ -170,7 +213,7 @@ pub(super) fn execute(
     let resolved = engine.with_wait(st, step.wait_for_target_ms, || {
         engine.resolve_plan(st, g, action)
     });
-    let plan = match resolved {
+    let mut plan = match resolved {
         Ok(p) => p,
         Err(
             e @ (AutomationError::NotFound(_)
@@ -188,6 +231,7 @@ pub(super) fn execute(
         }
         Err(e) => return Err(e),
     };
+    let resolved_at = Instant::now();
     Engine::fill_preview(preview, &plan);
 
     // Facts for the gate.
@@ -216,28 +260,7 @@ pub(super) fn execute(
         preview.details.push("No focus check for this step".into());
     }
 
-    // Protected fields.
-    if let Some(e) = &plan.element {
-        let writes = matches!(action, Action::TypeText { .. })
-            || matches!(
-                action,
-                Action::Element {
-                    action: ElementAction::SetValue,
-                    ..
-                }
-            );
-        if writes && e.state.secure {
-            return Err(AutomationError::SecureField);
-        }
-        if let Action::Element { action: ea, .. } = action {
-            if !e.actions.contains(ea) {
-                return Err(AutomationError::unsupported(
-                    format!("{ea:?}"),
-                    "the element does not offer this action",
-                ));
-            }
-        }
-    }
+    check_element(action, &plan)?;
     if matches!(action, Action::TypeText { target: None, .. }) && !dry {
         match focused_element_secure(engine, st, g, action) {
             Some(true) => return Err(AutomationError::SecureField),
@@ -277,7 +300,6 @@ pub(super) fn execute(
         Action::OpenApp { program, .. } => Some(program_name(program)),
         _ => plan.window.as_ref().and_then(|w| w.app_name.clone()),
     };
-    let deadline = engine.step_deadline();
     let params = GateParams {
         capability: cap,
         action,
@@ -288,7 +310,9 @@ pub(super) fn execute(
     };
     // Mint the grant now (asks the gate) so that the guard checks below run
     // as close to the action as possible.
-    engine.ctx(st, g, params, deadline)?;
+    engine.ctx(st, g, params, engine.step_deadline())?;
+    // The time budget starts after the answer, not while the question is open.
+    let deadline = engine.step_deadline();
 
     // 7. Baselines for change detection.
     let mut baselines = Vec::new();
@@ -299,6 +323,20 @@ pub(super) fn execute(
             }
             _ => None,
         });
+    }
+
+    // The question may have been open for a while. Look the target up again, so that the action
+    // goes to what was approved and to where it is now (review item R-48).
+    if resolved_at.elapsed() > TARGET_MAX_AGE {
+        let now = engine.resolve_plan(st, g, action)?;
+        plan.check_same_target(&now)?;
+        check_element(action, &now)?;
+        if matches!(action, Action::TypeText { target: None, .. })
+            && focused_element_secure(engine, st, g, action) == Some(true)
+        {
+            return Err(AutomationError::SecureField);
+        }
+        plan = now;
     }
 
     // Focus guard and pointer watchdog, immediately before acting.
@@ -317,7 +355,9 @@ pub(super) fn execute(
     // Pointer hit test (review item R-17): the click goes to whatever window is on top at the
     // point. If that is one of Sky's own windows (an always-on-top permission question, say) the
     // action would approve itself; if the step names a window, something else covers it.
-    if action.is_pointer_input() && engine.backend.windows.is_some() {
+    // Without a window list that cannot be checked, so there is no pointer input (R-31).
+    if action.is_pointer_input() {
+        need(engine.backend.windows.as_ref(), Capability::ObserveWindows)?;
         for p in [plan.point, plan.point_to].into_iter().flatten() {
             check_pointer_target(engine, st, g, action, p, guard.as_ref())?;
         }
@@ -346,6 +386,33 @@ pub(super) fn execute(
         }
     }
     Ok(Some(outcome))
+}
+
+/// Refuses protected fields and actions the element does not offer.
+fn check_element(action: &Action, plan: &Plan) -> Result<()> {
+    let Some(e) = &plan.element else {
+        return Ok(());
+    };
+    let writes = matches!(
+        action,
+        Action::TypeText { .. }
+            | Action::Element {
+                action: ElementAction::SetValue,
+                ..
+            }
+    );
+    if writes && e.state.secure {
+        return Err(AutomationError::SecureField);
+    }
+    if let Action::Element { action: ea, .. } = action {
+        if !e.actions.contains(ea) {
+            return Err(AutomationError::unsupported(
+                format!("{ea:?}"),
+                "the element does not offer this action",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `Some(true)` if the focused element is protected, `None` if unknown.
@@ -648,6 +715,7 @@ fn act(
             let input = need(b.input.as_ref(), Capability::Input)?;
             st.input_used = true;
             move_pointer(engine, st, ctx, input.as_ref(), point(plan)?)?;
+            recheck_under_pointer(engine, st, g, step, point(plan)?)?;
             click(ctx, input.as_ref(), *button, *count)?;
             Ok(Outcome::None)
         }
@@ -669,6 +737,7 @@ fn act(
                 .point_to
                 .ok_or_else(|| AutomationError::NotFound("drop position".into()))?;
             move_pointer(engine, st, ctx, input.as_ref(), point(plan)?)?;
+            recheck_under_pointer(engine, st, g, step, point(plan)?)?;
             input.button(ctx, *button, true)?;
             ctx.sleep(Duration::from_millis(60))?;
             let from = point(plan)?;
@@ -717,6 +786,20 @@ fn act(
         }
         Action::Wait { .. } => Ok(Outcome::None),
     }
+}
+
+/// The visible pointer movement takes time in which a window can open under the pointer.
+fn recheck_under_pointer(
+    engine: &Engine,
+    st: &RunState,
+    g: &mut Grants,
+    step: &Step,
+    p: Point,
+) -> Result<()> {
+    if engine.backend.windows.is_none() {
+        return Ok(());
+    }
+    check_pointer_target(engine, st, g, &step.action, p, step.effective_guard())
 }
 
 fn point(plan: &Plan) -> Result<Point> {

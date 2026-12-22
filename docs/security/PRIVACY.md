@@ -52,4 +52,4 @@ Implemented in `apps/desktop/src-tauri/src/redact.rs` (ADR 0006). It also recogn
 - Encrypting `sky.db` at rest: not done; relies on OS account separation and disk encryption.
 - Secure memory wiping of keys in process memory (`zeroize`): not done (R-10).
 - Deleting a single chat does not reach update snapshots (up to 3) until they rotate out or the user deletes all chats (R-15, accepted trade-off: scrubbing every snapshot on each delete is costly).
-- Memory (chapter 08) must add its tables to the inventory above with deletion controls.
+- Memory (chapter 08): stored data and deletion controls are listed in [../PRIVACY.md](../PRIVACY.md) and [../MEMORY.md](../MEMORY.md).

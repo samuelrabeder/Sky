@@ -99,9 +99,11 @@ describe("reduceDictation", () => {
     expect(run([{ kind: "state", state: "listening" }], noticed).notice).toBeNull();
   });
 
-  it("an error ends the recording and shows its message", () => {
-    const view = run([{ kind: "state", state: "listening" }, { kind: "error", message: "No microphone" }]);
-    expect(view).toEqual({ state: "idle", level: 0, partial: "", notice: { kind: "error", message: "No microphone" } });
+  it("an error shows its message; the recording ends only when a state event says so", () => {
+    const during = run([{ kind: "state", state: "listening" }, { kind: "error", message: "No microphone" }]);
+    expect(during.state).toBe("listening");
+    expect(during.notice).toEqual({ kind: "error", message: "No microphone" });
+    expect(run([{ kind: "state", state: "idle" }], during)).toEqual({ state: "idle", level: 0, partial: "", notice: { kind: "error", message: "No microphone" } });
   });
 
   it("explains timeouts and auto-stops", () => {

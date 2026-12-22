@@ -4,9 +4,10 @@ use futures_util::future::Abortable;
 use futures_util::StreamExt;
 use sky_providers::{ChatEvent, ChatRequest, ProviderError, ProviderKind};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use super::{ChatOutcome, Feature};
+use crate::memory::{self, MemoryState};
 use crate::redact;
 use crate::resources::{self, ResourcesState};
 use crate::state::{validate_request_id, AppState};
@@ -22,20 +23,34 @@ pub const FEATURE: Feature = Feature {
 /// Streams a completion to `on_event`. Resolves once the stream finished,
 /// failed, or was cancelled through [`cancel_chat`] (or because the window
 /// that listens to `on_event` is gone).
+///
+/// `memory_tokens` is the room left for memories (chapter 08); absent means
+/// the request must not use memory, as for temporary chats, titles and
+/// summaries.
 #[tauri::command]
 pub async fn chat(
     state: State<'_, AppState>,
-    resources: State<'_, ResourcesState>,
+    app: AppHandle,
     request_id: String,
     provider_id: String,
     request: ChatRequest,
+    memory_tokens: Option<u32>,
     on_event: Channel<ChatEvent>,
 ) -> Result<ChatOutcome, ProviderError> {
     validate_request_id(&request_id)?;
     request.validate()?;
     refuse_agent_fields(&request)?;
     let provider = state.providers.get(&provider_id)?;
-    let (request, _in_use) = plan_local(&resources, &provider_id, provider.as_ref(), request).await;
+    // Before redaction, so hosted providers get memories redacted as well.
+    let (request, remembered) =
+        recall(&app, provider.info().kind, request, memory_tokens).await?;
+    let (request, _in_use) = plan_local(
+        &app.state::<ResourcesState>(),
+        &provider_id,
+        provider.as_ref(),
+        request,
+    )
+    .await;
     // Hosted providers never see secrets the redaction rules recognise. The
     // user is told once, before anything else, how many values were removed.
     let (request, redacted) = redact_off_thread(provider.info().kind, request).await?;
@@ -44,7 +59,7 @@ pub async fn chat(
     let tools_offered = !request.tools.is_empty();
 
     let run = async move {
-        if let Some(event) = redacted {
+        for event in [redacted, remembered].into_iter().flatten() {
             if on_event.send(event).is_err() {
                 return Ok(ChatOutcome::Cancelled);
             }
@@ -65,6 +80,30 @@ pub async fn chat(
         Ok(outcome) => outcome,
         Err(_aborted) => Ok(ChatOutcome::Cancelled),
     }
+}
+
+/// Adds what Sky remembers about the newest message to the request
+/// ([`crate::memory::MemoryState::recall`]).
+async fn recall(
+    app: &AppHandle,
+    kind: ProviderKind,
+    request: ChatRequest,
+    memory_tokens: Option<u32>,
+) -> Result<(ChatRequest, Option<ChatEvent>), ProviderError> {
+    let Some(budget) = memory_tokens else {
+        return Ok((request, None));
+    };
+    let leaves = memory::leaves_this_computer(kind, &request.model);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut request = request;
+        let used = app
+            .state::<MemoryState>()
+            .recall(&mut request, budget, leaves);
+        (request, memory::used_event(used))
+    })
+    .await
+    .map_err(|e| ProviderError::Config(format!("background task failed: {e}")))
 }
 
 /// For local servers Sky manages: sets the context window, GPU offload and

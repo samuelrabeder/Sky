@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::action::{Action, Capability, Mode};
 use crate::cancel::Cancellation;
+use crate::key::{Key, Modifier};
 use crate::preview::Preview;
 
 /// Facts the engine knows about a request. They describe; they do not
@@ -89,9 +90,15 @@ pub trait PermissionGate: Send + Sync {
     ) -> Result<Box<dyn Authorization>, Denial>;
 }
 
-/// The broker capability id for an action's primary capability.
-pub fn permission_id(action: &Action, cap: Capability) -> &'static str {
+/// The broker capability id for an action's primary capability. `app` is the application that
+/// receives it, when known.
+pub fn permission_id(action: &Action, cap: Capability, app: Option<&str>) -> &'static str {
     match cap {
+        Capability::Input | Capability::ElementControl
+            if app.is_some_and(is_command_line) || opens_a_launcher(action) =>
+        {
+            "shell.execute"
+        }
         Capability::ObserveWindows | Capability::ObserveUi => "screen.accessibility",
         Capability::ScreenCapture => "screen.capture",
         Capability::ClipboardRead => "clipboard.read",
@@ -184,6 +191,61 @@ const INTERPRETERS: &[&str] = &[
     "wt",
     "conhost",
 ];
+
+/// Applications whose window takes commands. What is typed there runs as a program, so input into
+/// them is code execution (review item R-49). Names that contain "term" are matched as well.
+const COMMAND_LINES: &[&str] = &[
+    "konsole",
+    "yakuake",
+    "guake",
+    "alacritty",
+    "kitty",
+    "ghostty",
+    "tilix",
+    "ptyxis",
+    "org.gnome.ptyxis",
+    "foot",
+    "rxvt",
+    "urxvt",
+    "st",
+    "st-256color",
+    "warp",
+    "hyper",
+    "tabby",
+    "wt",
+    "conhost",
+    "openconsole",
+    "cmd",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "wsl",
+    "mintty",
+];
+
+fn is_command_line(app: &str) -> bool {
+    let lower = app.trim().to_lowercase();
+    let name = lower.strip_suffix(".exe").unwrap_or(&lower);
+    name.contains("term") || COMMAND_LINES.contains(&name)
+}
+
+/// Shortcuts that open a field in which the next text starts a program: the Windows key menu and
+/// Run dialog, Spotlight, Alt+F2.
+fn opens_a_launcher(action: &Action) -> bool {
+    let Action::PressKey { chord } = action else {
+        return false;
+    };
+    match chord.key {
+        Key::Space => chord.has(Modifier::Meta),
+        // On macOS these are Quit, Save and Cut.
+        Key::Char('r' | 's' | 'x' | 'q') => {
+            chord.has(Modifier::Meta) && cfg!(not(target_os = "macos"))
+        }
+        Key::F(2) => chord.has(Modifier::Alt),
+        Key::Escape => chord.modifiers == [Modifier::Control],
+        _ => false,
+    }
+}
 
 /// File extensions of scripts and installers: starting one runs its content.
 const SCRIPT_EXTENSIONS: &[&str] = &[
@@ -303,34 +365,96 @@ mod tests {
         let key = Action::PressKey {
             chord: "enter".parse().unwrap(),
         };
-        assert_eq!(permission_id(&key, Capability::Input), "input.keyboard");
+        assert_eq!(
+            permission_id(&key, Capability::Input, None),
+            "input.keyboard"
+        );
         let click = Action::Click {
             target: crate::action::Target::point(0, 0),
             button: Default::default(),
             count: 1,
         };
-        assert_eq!(permission_id(&click, Capability::Input), "input.mouse");
+        assert_eq!(
+            permission_id(&click, Capability::Input, None),
+            "input.mouse"
+        );
         let open = Action::OpenApp {
             program: "x".into(),
             args: vec![],
         };
-        assert_eq!(permission_id(&open, Capability::AppControl), "app.launch");
+        assert_eq!(
+            permission_id(&open, Capability::AppControl, None),
+            "app.launch"
+        );
         let script = Action::OpenApp {
             program: "sh".into(),
             args: vec!["-c".into(), "id".into()],
         };
         assert_eq!(
-            permission_id(&script, Capability::AppControl),
+            permission_id(&script, Capability::AppControl, None),
             "shell.execute"
         );
         let close = Action::CloseApp {
             window: WindowSelector::title("x"),
         };
-        assert_eq!(permission_id(&close, Capability::AppControl), "app.control");
         assert_eq!(
-            permission_id(&Action::ListWindows, Capability::ObserveWindows),
+            permission_id(&close, Capability::AppControl, None),
+            "app.control"
+        );
+        assert_eq!(
+            permission_id(&Action::ListWindows, Capability::ObserveWindows, None),
             "screen.accessibility"
         );
+    }
+
+    #[test]
+    fn input_into_a_command_line_is_code_execution() {
+        let text = Action::TypeText {
+            text: "id\n".into(),
+            target: None,
+        };
+        for app in [
+            "xterm",
+            "gnome-terminal-server",
+            "org.gnome.Terminal",
+            "WindowsTerminal.exe",
+            "Terminal",
+            "iTerm2",
+            "Konsole",
+            "cmd.exe",
+            "st",
+        ] {
+            assert_eq!(
+                permission_id(&text, Capability::Input, Some(app)),
+                "shell.execute",
+                "{app}"
+            );
+        }
+        for app in ["gedit", "firefox", "studio", "Notes"] {
+            assert_eq!(
+                permission_id(&text, Capability::Input, Some(app)),
+                "input.keyboard",
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
+    fn opening_a_program_launcher_is_code_execution() {
+        let id = |chord: &str| {
+            let a = Action::PressKey {
+                chord: chord.parse().unwrap(),
+            };
+            permission_id(&a, Capability::Input, Some("gedit"))
+        };
+        assert_eq!(id("alt+f2"), "shell.execute");
+        assert_eq!(id("meta+space"), "shell.execute");
+        assert_eq!(id("ctrl+escape"), "shell.execute");
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(id("meta+r"), "shell.execute");
+        for normal in ["escape", "enter", "f2", "ctrl+s", "ctrl+r", "alt+f4"] {
+            assert_eq!(id(normal), "input.keyboard", "{normal}");
+        }
     }
 
     fn launch(program: &str, args: &[&str]) -> &'static str {

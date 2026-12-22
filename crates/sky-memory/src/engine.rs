@@ -322,6 +322,9 @@ impl MemoryEngine {
         if let Some(v) = patch.enabled {
             cfg.enabled = v;
         }
+        if let Some(v) = patch.allow_remote {
+            cfg.allow_remote = v;
+        }
         if let Some(v) = patch.auto_capture {
             cfg.auto_capture = v;
         }

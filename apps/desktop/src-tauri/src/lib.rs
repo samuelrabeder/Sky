@@ -4,6 +4,7 @@ mod events;
 mod features;
 mod files;
 mod logging;
+mod memory;
 mod permissions;
 mod providers;
 mod pull_progress;

@@ -60,7 +60,8 @@ features!(
     updates,
     conversations,
     dot,
-    voice
+    voice,
+    memory
 );
 
 /// Where the generated permission sets go. Inside `permissions/`, so

@@ -52,6 +52,10 @@ Every action is written to the activity log.
 | `High` | Changes data (for example `write_text_file`) | Approver: broker prompt |
 
 - Third-party extensions are always at least `Medium`, whatever their tool metadata (`readOnlyHint` etc.) claims.
+- The question shows the tool's arguments: short values first, long ones with their start, end and length. They are shown only, never logged.
+- Starting an extension's program is refused without a question when the command line, folder and variable names cannot be shown exactly (more than 1000 characters, line breaks or invisible characters).
+- Removing an extension, or updating it with another program or other permissions, drops the approvals remembered for its tools.
+- `fs.write` never reaches places whose files are run automatically: `.git`, `.vscode` and `.idea` folders, shell start files, autostart entries, services and `~/.local/bin`. See `sky-permissions::paths`.
 - `BrokerApprover` maps a call to the broker capability `app.control` with scope `integration:<id>/<tool>`. A broker without a prompt UI refuses instead of waiting. The host keeps the broker's `Authorization` and verifies it again immediately before the tool starts (`ApprovalDecision::ApproveChecked`), so an emergency stop or a revoked permission between the question and the call still stops the call. A request marked `tainted` (untrusted content in the model context) cannot use a remembered "always" approval. The emergency stop refuses every call, including low-risk ones.
 - `LowRiskOnly` approves `Low` and refuses everything else; it is the safe default where no prompt UI exists.
 

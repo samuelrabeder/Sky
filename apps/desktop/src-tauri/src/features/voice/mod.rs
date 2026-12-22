@@ -28,19 +28,13 @@ pub fn voice_status(voice: State<'_, VoiceState>) -> VoiceStatus {
 }
 
 /// Click on the microphone: starts a recording, or ends the running one and delivers the text as
-/// `voice.transcript`. Refused while voice input is off in the settings. The first recording
-/// loads the models, which takes a few seconds; the call returns when recording has begun.
+/// `voice.transcript`. Refused while voice input is off, the microphone is denied in the
+/// permissions or the emergency stop is active. The first recording loads the models, which takes a few seconds; the call returns when recording has begun.
 #[tauri::command]
 pub async fn voice_toggle(app: AppHandle) -> Result<(), AppError> {
     let handle = app.clone();
     blocking(&app, move |_| {
-        let voice = handle.state::<VoiceState>();
-        if !voice.is_enabled() {
-            return Err(AppError::InvalidRequest(
-                "voice input is off; turn it on in the settings".into(),
-            ));
-        }
-        voice.toggle().map_err(|e| {
+        handle.state::<VoiceState>().toggle().map_err(|e| {
             tracing::warn!("dictation could not start: {e}");
             AppError::InvalidRequest(voice::user_message(&e))
         })

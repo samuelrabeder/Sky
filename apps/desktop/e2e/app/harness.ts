@@ -54,6 +54,7 @@ export async function callsOf(page: Page, cmd: string): Promise<RecordedCall[]> 
 export interface RecordedChat {
   requestId: string;
   providerId: string;
+  memoryTokens?: number;
   request: { model: string; messages: ChatMessage[]; think?: boolean };
 }
 

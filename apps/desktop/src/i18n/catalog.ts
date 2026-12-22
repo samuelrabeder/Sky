@@ -1,6 +1,7 @@
 import * as chat from "./messages/chat";
 import * as dot from "./messages/dot";
 import * as history from "./messages/history";
+import * as memory from "./messages/memory";
 import * as models from "./messages/models";
 import * as permissionPrompt from "./messages/permissionPrompt";
 import * as permissions from "./messages/permissions";
@@ -17,6 +18,7 @@ const en = {
   chat: chat.en,
   dot: dot.en,
   history: history.en,
+  memory: memory.en,
   models: models.en,
   permissionPrompt: permissionPrompt.en,
   permissions: permissions.en,
@@ -35,6 +37,7 @@ const de: Catalog = {
   chat: chat.de,
   dot: dot.de,
   history: history.de,
+  memory: memory.de,
   models: models.de,
   permissionPrompt: permissionPrompt.de,
   permissions: permissions.de,

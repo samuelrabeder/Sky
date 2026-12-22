@@ -20,11 +20,11 @@ use crate::retry::{retry_initial, RetryPolicy};
 use crate::sse::SseEvent;
 use crate::sse_stream::{sse_chat_stream, SseHandler};
 use crate::tool_stream::ToolCalls;
-use crate::types::{merge_system_runs, OutgoingMessage};
+use crate::types::{merge_system_runs, refuse_cloud_name, OutgoingMessage};
 use crate::{
-    AudioAttachment, ChatEvent, ChatRequest, ChatStream, ModelCapabilities, ModelInfo, Provider,
-    ProviderError, ProviderInfo, ProviderKind, ProviderStatus, ResponseFormat, Role,
-    ToolDefinition, Usage,
+    is_cloud_model_name, AudioAttachment, ChatEvent, ChatRequest, ChatStream, ModelCapabilities,
+    ModelInfo, Provider, ProviderError, ProviderInfo, ProviderKind, ProviderStatus, ResponseFormat,
+    Role, ToolDefinition, Usage,
 };
 
 /// Audio types the protocol's `input_audio` part documents, with the
@@ -221,6 +221,8 @@ impl Provider for OpenAiCompatProvider {
             .filter_map(|v| serde_json::from_value::<ModelEntry>(v).ok())
             .filter(ModelEntry::produces_text)
             .map(Into::into)
+            // Ollama's `/v1` API lists the models it forwards to its cloud.
+            .filter(|m: &ModelInfo| self.kind != ProviderKind::Local || !is_cloud_model_name(&m.id))
             .collect();
         models.sort_by(|a, b| a.id.cmp(&b.id));
         models.dedup_by(|a, b| a.id == b.id);
@@ -232,6 +234,9 @@ impl Provider for OpenAiCompatProvider {
         let supported: Vec<&str> = AUDIO_FORMATS.iter().map(|(mime, _)| *mime).collect();
         request.check_audio_support(&self.name, &supported)?;
         self.require_key()?;
+        if self.kind == ProviderKind::Local {
+            refuse_cloud_name(&request.model)?;
+        }
         let resp = match self.open_chat(&request, true).await {
             // Some servers reject `stream_options`; ask again without it
             // (usage is then simply not reported).

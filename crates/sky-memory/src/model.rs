@@ -340,6 +340,9 @@ pub enum Resolution {
 pub struct MemoryConfig {
     /// Master switch. Off means nothing is stored or recalled.
     pub enabled: bool,
+    /// Allow memories in requests that leave this computer. Off: only models
+    /// running here see them.
+    pub allow_remote: bool,
     /// Allow the assistant to create memories on its own.
     pub auto_capture: bool,
     /// Compute and use vectors (needs an embedder).
@@ -364,6 +367,7 @@ impl Default for MemoryConfig {
         use MemoryKind::*;
         Self {
             enabled: false,
+            allow_remote: false,
             auto_capture: false,
             vector_search: false,
             documents_enabled: false,
@@ -406,6 +410,7 @@ impl MemoryConfig {
 #[serde(rename_all = "camelCase", default)]
 pub struct ConfigPatch {
     pub enabled: Option<bool>,
+    pub allow_remote: Option<bool>,
     pub auto_capture: Option<bool>,
     pub vector_search: Option<bool>,
     pub documents_enabled: Option<bool>,

@@ -23,6 +23,9 @@ pub enum VoiceError {
     /// The operation was cancelled by the caller.
     #[error("cancelled")]
     Cancelled,
+    /// The host does not allow the microphone now; the message is for the user.
+    #[error("not allowed: {0}")]
+    NotAllowed(String),
     /// File system error.
     #[error("io: {0}")]
     Io(#[from] std::io::Error),

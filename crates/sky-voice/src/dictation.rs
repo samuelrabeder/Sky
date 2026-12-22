@@ -9,10 +9,14 @@
 //!
 //! Two ways to start, one recording at a time:
 //!
-//! * **Click**: [`Dictation::toggle`] starts, the next call stops and delivers the text. A
-//!   forgotten recording ends by itself after [`DictationConfig::max_click_ms`].
+//! * **Click**: [`Dictation::toggle`] starts, the next call stops and delivers the text.
 //! * **Key**: [`Dictation::key_down`] starts, [`Dictation::key_up`] stops. Key presses are
 //!   ignored while a click recording runs, and releasing a key never ends a click recording.
+//!
+//! Every recording ends by itself after [`DictationConfig::max_recording_ms`]: a click can be
+//! forgotten, and the system can lose the release of a key.
+//!
+//! The host decides whether the microphone may open ([`Permit`]).
 //!
 //! The microphone is only open while a recording runs (the engine closes it shortly after the
 //! key is released). The transcript is *delivered*, never inserted: what happens to the user's
@@ -36,6 +40,12 @@ pub type PartsFactory = Box<dyn Fn() -> Result<EngineParts> + Send + Sync>;
 /// Receives everything the UI should know. Called from the pump thread: keep it short.
 pub type EventSink = Arc<dyn Fn(VoiceEvent) + Send + Sync>;
 
+/// Whether the microphone may open now. Asked before models are loaded and again right before the
+/// recording starts, because loading takes seconds. It runs under the controller's lock: a host
+/// that withdraws the permission first and calls [`Dictation::cancel`] second can be sure that no
+/// recording survives. It must not call back into [`Dictation`].
+pub type Permit = Box<dyn Fn() -> Result<()> + Send + Sync>;
+
 /// What the UI is told. `kind` is the tag on the wire.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -52,7 +62,7 @@ pub enum VoiceEvent {
     NoSpeech,
     /// The recognizer took too long; nothing was transcribed.
     Timeout,
-    /// A forgotten click recording was stopped.
+    /// The recording reached its maximum length and was stopped.
     AutoStopped,
     /// Something failed; the message is for the user.
     Error { message: String },
@@ -83,8 +93,8 @@ pub enum Source {
 pub struct DictationConfig {
     /// Language of the speech (`Auto` lets the recognizer decide).
     pub language: Language,
-    /// A click recording that is still running after this long is stopped.
-    pub max_click_ms: u64,
+    /// A recording that is still running after this long is stopped.
+    pub max_recording_ms: u64,
     /// Recognizer wait limit after the recording ended.
     pub final_timeout_ms: u64,
 }
@@ -93,7 +103,7 @@ impl Default for DictationConfig {
     fn default() -> Self {
         Self {
             language: Language::Auto,
-            max_click_ms: 120_000,
+            max_recording_ms: 120_000,
             final_timeout_ms: 8_000,
         }
     }
@@ -123,14 +133,38 @@ struct Inner {
     state: DictationState,
     source: Option<Source>,
     started: Option<Instant>,
+    /// Bumped by every cancel, so that a start that is still loading models notices it.
+    cancels: u64,
+    /// Number of the current recording; bumped by every start and cancel. The engine reports with
+    /// a delay, and what it says about an earlier recording must not touch this one.
+    recording: u64,
     config: DictationConfig,
 }
 
 /// Dictation controller. Cheap to share behind an `Arc`.
 pub struct Dictation {
     factory: PartsFactory,
-    sink: EventSink,
+    permit: Permit,
+    reporter: Arc<Reporter>,
     inner: Arc<Mutex<Inner>>,
+}
+
+/// Tells the UI about state changes. Several threads change the state; each calls
+/// [`Reporter::state`] afterwards, and the last thing the UI hears is always the true state.
+struct Reporter {
+    sink: EventSink,
+    reported: Mutex<DictationState>,
+}
+
+impl Reporter {
+    fn state(&self, inner: &Mutex<Inner>) {
+        let mut reported = self.reported.lock().unwrap_or_else(|e| e.into_inner());
+        let state = lock(inner).state;
+        if *reported != state {
+            *reported = state;
+            (self.sink)(VoiceEvent::State { state });
+        }
+    }
 }
 
 fn lock(m: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
@@ -139,15 +173,26 @@ fn lock(m: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 
 impl Dictation {
     /// Creates a controller. Nothing is loaded until the first recording starts.
-    pub fn new(factory: PartsFactory, sink: EventSink, config: DictationConfig) -> Self {
+    pub fn new(
+        factory: PartsFactory,
+        permit: Permit,
+        sink: EventSink,
+        config: DictationConfig,
+    ) -> Self {
         Self {
             factory,
-            sink,
+            permit,
+            reporter: Arc::new(Reporter {
+                sink,
+                reported: Mutex::new(DictationState::Idle),
+            }),
             inner: Arc::new(Mutex::new(Inner {
                 running: None,
                 state: DictationState::Idle,
                 source: None,
                 started: None,
+                cancels: 0,
+                recording: 0,
                 config,
             })),
         }
@@ -221,24 +266,24 @@ impl Dictation {
         }
     }
 
-    /// Throws the recording away; no text is delivered.
+    /// Throws the recording away; no text is delivered. A recording that is about to start (models
+    /// are loading) does not start.
     pub fn cancel(&self) {
-        let engine = {
+        {
             let mut g = lock(&self.inner);
-            if g.state == DictationState::Idle {
-                return;
-            }
+            g.cancels += 1;
+            g.recording += 1;
             g.state = DictationState::Idle;
             g.source = None;
             g.started = None;
-            g.running.as_ref().map(|r| r.engine.clone())
-        };
-        if let Some(e) = engine {
-            e.stop();
+            // Under the lock, so that it cannot overtake or follow the commands of a new start.
+            // Always sent, even if the state says idle: this is what closes the microphone.
+            if let Some(r) = &g.running {
+                r.engine.stop();
+                r.engine.mark(g.recording);
+            }
         }
-        (self.sink)(VoiceEvent::State {
-            state: DictationState::Idle,
-        });
+        self.reporter.state(&self.inner);
     }
 
     /// Releases the models and devices (idle unloading). A running recording is cancelled first.
@@ -256,8 +301,12 @@ impl Dictation {
     }
 
     fn start(&self, source: Source) -> Result<()> {
+        let (needs_engine, cancels) = {
+            let g = lock(&self.inner);
+            (self.permit)()?;
+            (g.running.is_none(), g.cancels)
+        };
         // Load outside the lock: it takes seconds and the UI keeps asking for the status.
-        let needs_engine = lock(&self.inner).running.is_none();
         if needs_engine {
             let parts = (self.factory)()?;
             let mut g = lock(&self.inner);
@@ -270,7 +319,7 @@ impl Dictation {
                     engine,
                     stop_pump.clone(),
                     self.inner.clone(),
-                    self.sink.clone(),
+                    self.reporter.clone(),
                 );
                 g.running = Some(Running {
                     engine: handle,
@@ -279,22 +328,23 @@ impl Dictation {
                 });
             }
         }
-        let engine = {
+        {
             let mut g = lock(&self.inner);
-            if g.state != DictationState::Idle {
+            if g.state != DictationState::Idle || g.cancels != cancels {
                 return Ok(());
             }
+            (self.permit)()?;
             g.state = DictationState::Listening;
             g.source = Some(source);
             g.started = Some(Instant::now());
-            g.running.as_ref().map(|r| r.engine.clone())
-        };
-        if let Some(e) = engine {
-            e.ptt_down();
+            g.recording += 1;
+            // Under the lock, so that the stop of a cancel right after this cannot overtake it.
+            if let Some(r) = &g.running {
+                r.engine.mark(g.recording);
+                r.engine.ptt_down();
+            }
         }
-        (self.sink)(VoiceEvent::State {
-            state: DictationState::Listening,
-        });
+        self.reporter.state(&self.inner);
         Ok(())
     }
 }
@@ -320,30 +370,38 @@ fn spawn_pump(
     engine: Engine,
     stop: Arc<AtomicBool>,
     inner: Arc<Mutex<Inner>>,
-    sink: EventSink,
+    reporter: Arc<Reporter>,
 ) -> JoinHandle<()> {
     let handle = engine.handle();
     std::thread::spawn(move || {
-        let set_state = |state: DictationState| {
-            let mut g = lock(&inner);
-            if g.state == state {
-                return false;
+        let sink = &reporter.sink;
+        // The recording the engine's events belong to.
+        let mut marked = 0;
+        // Applies a state the engine reported for recording `of`, unless that one is over.
+        let set_state = |state: DictationState, of: u64| {
+            {
+                let mut g = lock(&inner);
+                if g.recording != of || g.state == state {
+                    return;
+                }
+                g.state = state;
+                if state == DictationState::Idle {
+                    g.source = None;
+                    g.started = None;
+                }
             }
-            g.state = state;
-            if state == DictationState::Idle {
-                g.source = None;
-                g.started = None;
-            }
-            true
+            reporter.state(&inner);
         };
         while !stop.load(Ordering::SeqCst) {
-            // A forgotten click recording ends by itself.
             let overdue = {
-                let g = lock(&inner);
-                g.state == DictationState::Listening
-                    && g.source == Some(Source::Click)
-                    && g.started
-                        .is_some_and(|t| t.elapsed() > Duration::from_millis(g.config.max_click_ms))
+                let mut g = lock(&inner);
+                let limit = Duration::from_millis(g.config.max_recording_ms);
+                let overdue = g.state == DictationState::Listening
+                    && g.started.is_some_and(|t| t.elapsed() > limit);
+                if overdue {
+                    g.started = None; // Reported once.
+                }
+                overdue
             };
             if overdue {
                 sink(VoiceEvent::AutoStopped);
@@ -352,28 +410,23 @@ fn spawn_pump(
             let Ok(ev) = engine.events().recv_timeout(Duration::from_millis(100)) else {
                 continue;
             };
+            if let EngineEvent::Mark(id) = ev {
+                marked = id;
+                continue;
+            }
+            // Text and results of a cancelled recording are dropped; problems are always told.
+            let stale = lock(&inner).recording != marked;
+            if stale && !matches!(ev, EngineEvent::Error(_)) {
+                continue;
+            }
             match ev {
                 EngineEvent::State(State::Listening) => {
-                    if set_state(DictationState::Listening) {
-                        sink(VoiceEvent::State {
-                            state: DictationState::Listening,
-                        });
-                    }
+                    set_state(DictationState::Listening, marked)
                 }
                 EngineEvent::State(State::Transcribing) => {
-                    if set_state(DictationState::Transcribing) {
-                        sink(VoiceEvent::State {
-                            state: DictationState::Transcribing,
-                        });
-                    }
+                    set_state(DictationState::Transcribing, marked);
                 }
-                EngineEvent::State(State::Idle) => {
-                    if set_state(DictationState::Idle) {
-                        sink(VoiceEvent::State {
-                            state: DictationState::Idle,
-                        });
-                    }
-                }
+                EngineEvent::State(State::Idle) => set_state(DictationState::Idle, marked),
                 EngineEvent::State(_) => {}
                 EngineEvent::InputLevel(db) => {
                     if lock(&inner).state == DictationState::Listening {

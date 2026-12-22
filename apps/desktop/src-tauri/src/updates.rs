@@ -496,6 +496,7 @@ pub async fn install<R: Runtime>(
     }
     run_installer(updates, &update, |state| state.pending = None).await?;
     updates.set_progress("restarting", 0, None);
+    app.state::<crate::state::AppState>().abort_everything();
     app.restart();
 }
 
@@ -541,6 +542,7 @@ pub async fn rollback<R: Runtime>(app: &AppHandle<R>, updates: &Updates) -> Resu
     }
     run_installer(updates, &update, |state| state.clear_restore()).await?;
     updates.set_progress("restarting", 0, None);
+    app.state::<crate::state::AppState>().abort_everything();
     app.restart();
 }
 

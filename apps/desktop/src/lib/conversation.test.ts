@@ -191,6 +191,8 @@ describe("reasoning, redaction, regenerate and rewind", () => {
     turns = ev(turns, { type: "redacted", count: 1, kinds: ["apiKey"] });
     expect(turns[1]?.redacted).toEqual({ count: 3, kinds: ["apiKey", "password"] });
     expect(turns[0]).not.toHaveProperty("redacted");
+    turns = ev(turns, { type: "memoryUsed", count: 2 });
+    expect(turns[1]).toMatchObject({ memoryUsed: 2, status: "streaming" });
   });
 
   it("ignores reasoning and redaction after the turn ended", () => {

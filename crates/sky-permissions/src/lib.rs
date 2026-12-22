@@ -27,7 +27,7 @@ pub mod untrusted;
 pub use audit::{AuditEntry, AuditSink, MemoryAudit, Reason};
 pub use broker::{
     Authorization, Broker, BrokerError, Choice, Config, Denial, Evaluation, PendingPrompt,
-    PolicyView, Request,
+    PolicyView, Request, MAX_SUMMARY_CHARS,
 };
 pub use capability::{Capability, Risk, Scope, ScopeError, UnknownCapability, MAX_SCOPE_LEN};
 pub use policy::{MemoryPolicyStore, Mode, PolicyEntry, PolicyStore, StoreError};

@@ -445,6 +445,7 @@ impl InputBackend for MockDesktop {
             let mut s = self.lock();
             let name = format!("{button:?}");
             if down {
+                ctx.check()?;
                 s.held_buttons.insert(name);
             } else {
                 s.held_buttons.remove(&name);

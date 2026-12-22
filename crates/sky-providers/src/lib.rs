@@ -27,8 +27,8 @@ pub use provider::{ChatStream, ModelManager, Provider, PullStream};
 pub use registry::ProviderRegistry;
 pub use retry::RetryPolicy;
 pub use types::{
-    json_depth_at_most, json_len, validate_model_name, validate_tool_name, AudioAttachment,
-    ChatEvent, ChatMessage, ChatRequest, ImageAttachment, KeepAlive, LoadedModel,
+    is_cloud_model_name, json_depth_at_most, json_len, validate_model_name, validate_tool_name,
+    AudioAttachment, ChatEvent, ChatMessage, ChatRequest, ImageAttachment, KeepAlive, LoadedModel,
     ModelArchitecture, ModelCapabilities, ModelDetails, ModelInfo, ProviderInfo, ProviderKind,
     ProviderStatus, PullEvent, ResponseFormat, Role, RuntimeOptions, ToolCall, ToolDefinition,
     Usage, ALLOWED_AUDIO_MIME_TYPES, ALLOWED_IMAGE_MIME_TYPES, MAX_AUDIO_BYTES,

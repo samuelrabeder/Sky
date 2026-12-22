@@ -174,45 +174,8 @@ impl MemoryEngine {
     pub fn export_to_path(&self, path: &Path, opts: &ExportOptions) -> Result<u64> {
         let tmp = path.with_extension("sky-export.partial");
         let result = (|| {
-            let file = std::fs::File::create(&tmp)?;
-            let mut w = BufWriter::new(file);
-            write!(
-                w,
-                "{{\"format\":\"{EXPORT_FORMAT}\",\"version\":{EXPORT_VERSION},\"exportedAt\":{},\"memories\":[",
-                self.now()
-            )?;
-            let mut count = 0u64;
-            let mut offset = 0usize;
-            loop {
-                let page = self.list(&ListFilter {
-                    kinds: Some(opts.kinds.clone().unwrap_or_else(|| {
-                        MemoryKind::ALL
-                            .into_iter()
-                            .filter(|k| !k.is_volatile())
-                            .collect()
-                    })),
-                    include_superseded: opts.include_superseded,
-                    offset,
-                    limit: 500,
-                    ..ListFilter::default()
-                })?;
-                if page.is_empty() {
-                    break;
-                }
-                offset += page.len();
-                for m in page {
-                    if m.kind.is_volatile() {
-                        continue;
-                    }
-                    if count > 0 {
-                        w.write_all(b",")?;
-                    }
-                    serde_json::to_writer(&mut w, &ExportItem::from(m))
-                        .map_err(|e| MemoryError::Io(e.to_string()))?;
-                    count += 1;
-                }
-            }
-            w.write_all(b"]}")?;
+            let mut w = BufWriter::new(std::fs::File::create(&tmp)?);
+            let count = self.export_to_writer(&mut w, opts)?;
             w.flush()?;
             w.get_ref().sync_all()?;
             drop(w);
@@ -223,6 +186,49 @@ impl MemoryEngine {
             let _ = std::fs::remove_file(&tmp);
         }
         result
+    }
+
+    /// Writes what [`export_to_path`](Self::export_to_path) writes to `w`,
+    /// for callers that save it themselves.
+    pub fn export_to_writer(&self, w: &mut impl Write, opts: &ExportOptions) -> Result<u64> {
+        write!(
+            w,
+            "{{\"format\":\"{EXPORT_FORMAT}\",\"version\":{EXPORT_VERSION},\"exportedAt\":{},\"memories\":[",
+            self.now()
+        )?;
+        let mut count = 0u64;
+        let mut offset = 0usize;
+        loop {
+            let page = self.list(&ListFilter {
+                kinds: Some(opts.kinds.clone().unwrap_or_else(|| {
+                    MemoryKind::ALL
+                        .into_iter()
+                        .filter(|k| !k.is_volatile())
+                        .collect()
+                })),
+                include_superseded: opts.include_superseded,
+                offset,
+                limit: 500,
+                ..ListFilter::default()
+            })?;
+            if page.is_empty() {
+                break;
+            }
+            offset += page.len();
+            for m in page {
+                if m.kind.is_volatile() {
+                    continue;
+                }
+                if count > 0 {
+                    w.write_all(b",")?;
+                }
+                serde_json::to_writer(&mut *w, &ExportItem::from(m))
+                    .map_err(|e| MemoryError::Io(e.to_string()))?;
+                count += 1;
+            }
+        }
+        w.write_all(b"]}")?;
+        Ok(count)
     }
 
     /// Reads an export file. Needs memory to be on. See the module docs.

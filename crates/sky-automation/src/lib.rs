@@ -30,7 +30,7 @@ pub mod preview;
 
 pub use action::{Action, Capability, Expectation, FocusGuard, Mode, RegionSpec, Step, Target};
 pub use backend::Backend;
-pub use cancel::{Cancellation, KillSwitch};
+pub use cancel::{Cancellation, KillSwitch, StopAction};
 pub use engine::{
     Engine, EngineConfig, Journal, Limits, Outcome, RunEvent, RunObserver, RunOptions, RunReport,
     RunStatus, StepReport, StepStatus, WindowFilter,

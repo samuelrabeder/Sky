@@ -1,14 +1,25 @@
 # Memory and local documents
 
-Status: **engine implemented and tested (chapter 08, part 1)**. The Tauri commands and the memory screen are not built yet; until they are, nothing in the app creates or shows memories. See [progress/memory-engine.md](progress/memory-engine.md) for the verified state.
+Status: **engine and app integration implemented and tested on Linux (chapter 08)**. Settings → Memory shows, adds, edits and deletes memories, and chats use them when memory is on. The document index is not reachable from the app yet. See [progress/memory-engine.md](progress/memory-engine.md) for the verified state.
 
-`sky-memory` is a local, user-controlled memory for Sky. It is a library with no UI or Tauri dependency (`crates/sky-memory`).
+`sky-memory` is a local, user-controlled memory for Sky. It is a library with no UI or Tauri dependency (`crates/sky-memory`). The app part is `apps/desktop/src-tauri/src/memory.rs` with the commands in `features/memory/`.
+
+## In the app
+
+- **Off by default.** Until the user turns memory on, looking at the page or chatting creates no file. The files are in `memory/` inside the app data folder.
+- **Only the user adds memories.** Sky saves nothing from chats by itself (`autoCapture` has no switch in the app). Kinds offered: fact (`longTerm`), preference (pinned, so it is part of every request), project and temporary.
+- **In a chat** the `chat` command puts the pinned and the matching memories in front of the newest user message, framed as untrusted data. It uses at most 800 tokens and only what the context plan leaves; below 200 tokens it adds nothing. The reply says how many memories were used. Temporary chats, chat titles and context summaries never use memory: the UI does not pass `memoryTokens` for them.
+- **Cloud needs its own consent** (`allowRemote`, off). Without it the engine refuses to build a context for a request that leaves the computer. A provider that is not local counts as leaving, and so does an Ollama model whose name ends in `-cloud` or `:cloud`, because Ollama forwards those to its cloud service. This is a check of the name; a cloud model stored under another name is not recognised. With consent, memories pass the same secret redaction as the rest of the message.
+- The block itself is not stored in the chat, but a reply can repeat a memory. Replies are part of the chat: if you continue it with a cloud provider, they are sent along like every earlier message.
+- **Forgetting one memory** leaves it in the memory backups until they rotate; the page says so. **Delete everything** also removes the backups and the copies set aside after a damaged or newer database, and names what could not be deleted.
+- Restoring a backup never turns `allowRemote` back on.
 
 ## What the user controls
 
 | Control | Default | Effect |
 |---|---|---|
 | `enabled` | **off** | Master switch. Off: nothing is stored or recalled for the assistant. The user can still list, search, edit, delete, export and back up what exists. |
+| `allowRemote` | **off** | Allows memories in requests that leave this computer. |
 | `autoCapture` | off | Lets the assistant create memories on its own (origins `assistant` and `summary`). Off: only memories the user creates, confirms or imports. |
 | `vectorSearch` | off | Computes and uses vectors (needs an embedder). Off: full-text search only. |
 | `documentsEnabled` | off | Allows indexing of folders the user shared. |
@@ -94,7 +105,7 @@ Not detected: free-form sensitive facts (health, religion, politics), names, add
 
 ## Export and import
 
-`export_to_path` writes one JSON file (`sky-memory-export`, version 1; no vectors, no temporary memories) through a temporary file and an atomic rename. `import_from_path` validates every entry like a new memory (credentials are skipped and counted), never overwrites a newer local edit, folds duplicates, refuses files over 256 MB and files from a newer export version, and applies everything in one transaction. Export works while memory is off.
+`export_to_path` (or `export_to_writer`) writes one JSON file (`sky-memory-export`, version 1; no vectors, no temporary memories) through a temporary file and an atomic rename. `import_from_path` validates every entry like a new memory (credentials are skipped and counted), never overwrites a newer local edit, folds duplicates, refuses files over 256 MB and files from a newer export version, and applies everything in one transaction. Export works while memory is off.
 
 ## Documents (optional local RAG)
 
@@ -114,4 +125,4 @@ PDF, Markdown, TXT, DOCX, CSV and source code, from folders the user explicitly 
 
 ## Not done
 
-Tauri commands, the memory screen, an Ollama embedding adapter, the chat integration (what to remember, when to recall), passphrase-encrypted exports, encryption at rest (SQLite files are plain; the operating system's disk encryption is the protection), OCR, semantic duplicate detection without shared words, and runs on Windows and macOS.
+Import, backups and restore in the app (engine only), sharing document folders in the app, automatic capture, an Ollama embedding adapter, the `sky-resources` reporter, passphrase-encrypted exports, encryption at rest (SQLite files are plain; the operating system's disk encryption is the protection), OCR, semantic duplicate detection without shared words, and runs on Windows and macOS.

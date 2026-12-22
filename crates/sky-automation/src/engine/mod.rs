@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, Capability, Mode, Step};
-use crate::backend::{Backend, Ctx, OcrWord, PermissionState, TreeLimits};
-use crate::cancel::{Cancellation, KillSwitch};
+use crate::backend::{Backend, Ctx, InputBackend, OcrWord, PermissionState, TreeLimits};
+use crate::cancel::{Cancellation, KillSwitch, StopAction};
 use crate::error::{AutomationError, LimitKind, Result};
 use crate::geometry::{Monitor, Point, Rect};
 use crate::image::CapturedImage;
@@ -282,6 +282,33 @@ impl Drop for RunningGuard<'_> {
     }
 }
 
+/// Lets go of held keys and buttons when the run does not get to do it
+/// itself: on a stop from another thread while the run is blocked, in the
+/// panic hook of a build that aborts (the operating system keeps synthetic
+/// keys pressed after the process is gone), and while unwinding.
+struct HeldInput {
+    input: Arc<dyn InputBackend>,
+    _on_stop: StopAction,
+}
+
+impl HeldInput {
+    fn new(kill: &KillSwitch, input: Arc<dyn InputBackend>) -> Self {
+        let on_stop = input.clone();
+        Self {
+            input,
+            _on_stop: kill.on_stop(move || on_stop.release_all()),
+        }
+    }
+}
+
+impl Drop for HeldInput {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.input.release_all();
+        }
+    }
+}
+
 impl Engine {
     /// An engine that denies everything until a gate is set.
     pub fn new(backend: Backend, kill: KillSwitch, config: EngineConfig) -> Self {
@@ -380,6 +407,11 @@ impl Engine {
         if !dry && self.config.require_armed_stop && !self.kill.is_armed() {
             return early(AutomationError::NotArmed);
         }
+        // Before the check, so that a stop is either seen here or releases.
+        let _held = match &self.backend.input {
+            Some(input) if !dry => Some(HeldInput::new(&self.kill, input.clone())),
+            _ => None,
+        };
         if self.kill.is_triggered() {
             return early(AutomationError::Cancelled(
                 self.kill
@@ -608,7 +640,7 @@ impl Engine {
                 run_id: st.run_id,
                 step: grants.step,
                 capability: cap,
-                permission: permission_id(req.action, cap),
+                permission: permission_id(req.action, cap, req.app.as_deref()),
                 app: req.app,
                 source: "automation",
                 tainted: st.tainted,

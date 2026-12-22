@@ -388,15 +388,9 @@ static STOP_HOOK: OnceLock<StopHook> = OnceLock::new();
 
 /// Registers the function a panic triggers after it was logged.
 ///
-/// This is the seam for the global emergency stop: once `sky-permissions`
-/// provides its `StopSignal`, the shell registers a hook that triggers it
-/// (which also releases held input). Until then no hook is registered and a
-/// panic is only logged. Only one hook can be registered; a second call
-/// returns the rejected hook.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "seam for the sky-permissions stop signal")
-)]
+/// `permissions::install_stop` registers the global emergency stop here,
+/// which also releases held input. Before that a panic is only logged. Only
+/// one hook can be registered; a second call returns the rejected hook.
 pub fn set_stop_hook(hook: StopHook) -> Result<(), StopHook> {
     STOP_HOOK.set(hook)
 }

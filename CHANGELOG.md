@@ -9,11 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Every installer and the portable archive contain `THIRD_PARTY_NOTICES.txt` with the licence texts of the packages Sky is built from.
+- Memory (chapter 08): Settings → Memory keeps what you ask Sky to remember, in German and English. Off by default. View, search, edit, always include, forget, settle contradictions, export and delete everything including backups. Matching memories are added to chats as untrusted data, and the reply says how many were used. They are sent to cloud providers, including cloud models of a local Ollama, only after a second consent. Temporary chats never use memory. See `docs/MEMORY.md`.
 - Sky Dot (V6-3): a small blue glass Dot at the top centre of the active monitor shows what Sky is doing (ready, reading along, thinking, working, writing, paused, error; voice states follow with voice input). It never takes the keyboard focus, stays on top, follows the monitor you work on and opens the chat when clicked. Animations only for active states and never with reduced motion; the chat mirrors the state for screen readers. Own window with a minimal capability (`capabilities/dot.json`).
 - German user interface (V6-2): every UI string comes from a typed English/German catalogue; Settings › General › Language offers System (default), English and Deutsch, applied at once and kept across restarts. A unit test fails on hard-coded UI text in the app's components. Messages that come from the Rust side or from providers stay English. Conventions and glossary: `docs/design/I18N.md`.
 
+### Documentation
+
+- `docs/SETUP.md`: test builds, building, first start, updates, removal and troubleshooting. The README's outdated answers on history, downloads and platforms are corrected.
+
+### Security
+
+- Models that a local Ollama runs in its own cloud (`:cloud`, `-cloud`, and local names that point to one) are no longer listed or used. Sky treated them as local, so chats left the computer without redaction, without the cloud label and without consent (R-39).
+- Integrations (not in the app yet): a file permission can no longer be used to write files that start programs; questions show what a tool will touch and an extension's full command line; approvals do not outlive an extension (R-40 to R-45).
+
 ### Changed
 
+- Desktop automation (library only, not yet in the app): the target is looked up again after a permission question and right before a click, and typing into a terminal or a program launcher asks for "run commands" instead of "type".
 - Windows: integrations could not read files in shared folders, and sharing Sky's own data folder or a credential folder was not refused. Shared folders are now resolved the same way as the protected ones.
 - Linux without a GPU (virtual machines, remote desktops): about half the idle memory, 219 MB instead of 455 MB in the test environment, and less CPU at start. Sky turns WebKitGTK's DMA-BUF renderer off there; `WEBKIT_DISABLE_DMABUF_RENDERER=0` turns it back on.
 - Windows: installed RAM, available RAM and the CPU name are detected. Before, every Windows machine was planned as if it had 8 GiB, and low-memory warnings never appeared.
@@ -61,6 +72,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The emergency stop, quitting, an update restart and a crash now let go of keys and mouse buttons that desktop automation holds; before, the system kept them pressed (seen on Linux/X11). The stop also ends a voice recording.
+- Voice input obeys *Always deny* for the microphone, a cancel or switching it off while the models load prevents the recording, a recording by key also ends after two minutes, and an error no longer hides an open microphone from the Dot.
 - Deleting all chats now also removes Sky's own database copies (pre-migration backups, databases moved aside, chats inside update snapshots), so a rollback does not bring them back (R-15). The history panel has a **Delete all chats** control.
 
 - Duplicate React keys of the message list and the composer left stale message lists in the DOM (found in the chapter 07 part 3 practical test).

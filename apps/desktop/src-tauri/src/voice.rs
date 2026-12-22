@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use sky_permissions::{Capability, Evaluation, Request, Scope};
 use sky_store::{VoiceLanguage, VoiceSettings};
 use sky_voice::dictation::{Dictation, DictationConfig, DictationState, EventSink, VoiceEvent};
 use sky_voice::ptt_key::{PttKey, DEFAULT_RELEASE_GRACE};
@@ -121,7 +122,6 @@ fn language(l: VoiceLanguage) -> Language {
     }
 }
 
-/// Bus topic and payload of a dictation event.
 /// What the Dot must show after `event`: `Some(Some(_))` the microphone is open, `Some(None)` it
 /// is closed, `None` the event says nothing about it.
 fn microphone_after(event: &VoiceEvent) -> Option<Option<Microphone>> {
@@ -129,11 +129,13 @@ fn microphone_after(event: &VoiceEvent) -> Option<Option<Microphone>> {
         VoiceEvent::State { state, .. } => {
             Some((*state == DictationState::Listening).then_some(Microphone::Listening))
         }
-        VoiceEvent::Error { .. } => Some(None),
+        // An error alone does not close the microphone (a recognizer can fail while a recording
+        // goes on). When it does, a state event follows.
         _ => None,
     }
 }
 
+/// Bus topic of a dictation event.
 fn bus_topic(event: &VoiceEvent) -> Topic {
     let name = match event {
         VoiceEvent::State { .. } => "state",
@@ -160,8 +162,44 @@ pub fn user_message(error: &VoiceError) -> String {
             "No microphone could be opened. Check that one is connected and that Sky may use it."
                 .into()
         }
+        VoiceError::NotAllowed(why) => why.clone(),
         VoiceError::Unsupported(_) => "This build of Sky has no voice input.".into(),
         _ => "Voice input could not start.".into(),
+    }
+}
+
+/// The text shown for an error of the running engine. The engine's own text goes to the log only;
+/// it can contain device names and paths.
+fn running_error(detail: &str) -> &'static str {
+    tracing::warn!("voice input failed while running: {detail}");
+    if detail.starts_with("microphone:") {
+        "The microphone stopped working. Check that it is still connected."
+    } else {
+        "The speech could not be recognised. Try again."
+    }
+}
+
+/// Whether the microphone may open now. A click or a held key is the user's own request, so an
+/// undecided permission is no obstacle; a refusal, the emergency stop and voice input being
+/// switched off are.
+fn microphone_permit(state: &AppState, enabled: bool) -> Result<(), VoiceError> {
+    let refuse = |why: &str| Err(VoiceError::NotAllowed(why.into()));
+    if state.stop.is_triggered() || state.permissions.is_stopped() {
+        return refuse("Sky is stopped. Resume it to use voice input.");
+    }
+    if !enabled {
+        return refuse("Voice input is off; turn it on in the settings.");
+    }
+    let microphone = Request::new(
+        Capability::AudioRecord,
+        Scope::Other("microphone".to_owned()),
+    )
+    .source("Voice input");
+    match state.permissions.evaluate(&microphone) {
+        Evaluation::Deny(_) => {
+            refuse("The microphone is blocked in Settings, Permissions. Allow it there first.")
+        }
+        Evaluation::Allow(_) | Evaluation::Ask => Ok(()),
     }
 }
 
@@ -206,9 +244,28 @@ impl VoiceState {
                 }
             })
         };
+        let engine_sink: EventSink = {
+            let sink = sink.clone();
+            Arc::new(move |event| {
+                sink(match event {
+                    VoiceEvent::Error { message } => VoiceEvent::Error {
+                        message: running_error(&message).to_owned(),
+                    },
+                    other => other,
+                })
+            })
+        };
+        let permit = {
+            let app = app.clone();
+            Box::new(move || {
+                let enabled = app.state::<VoiceState>().is_enabled();
+                microphone_permit(&app.state::<AppState>(), enabled)
+            })
+        };
         let dictation = Arc::new(Dictation::new(
             parts_factory(models.clone()),
-            sink.clone(),
+            permit,
+            engine_sink,
             DictationConfig {
                 language: language(settings.language),
                 ..DictationConfig::default()
@@ -268,6 +325,16 @@ impl VoiceState {
 
     pub fn cancel(&self) {
         self.dictation.cancel();
+    }
+
+    /// Ends a recording that is no longer allowed, for example after the microphone was refused in
+    /// the permission settings.
+    pub fn enforce_permit(app: &AppHandle) {
+        if let Some(voice) = app.try_state::<VoiceState>() {
+            if microphone_permit(&app.state::<AppState>(), voice.is_enabled()).is_err() {
+                voice.cancel();
+            }
+        }
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -435,7 +502,9 @@ pub fn apply_settings(app: &AppHandle, settings: &VoiceSettings) {
     };
     let mut registered = None;
     if wanted.is_none() {
-        // Off: nothing listens, nothing stays in memory.
+        // Off: nothing listens, nothing stays in memory. Withdraw the permission first, so that a
+        // recording whose models are still loading does not start afterwards.
+        lock(&voice.inner).settings.enabled = false;
         voice.dictation.unload();
     } else if previous == wanted {
         registered = previous;
@@ -483,6 +552,11 @@ pub fn setup(app: &AppHandle) {
     });
     let models = models_dir(state.data_dir.as_deref(), std::env::var_os(MODELS_ENV));
     app.manage(VoiceState::new(app, settings.clone(), models));
+    let handle = app.clone();
+    state
+        .stop
+        .on_stop(move || handle.state::<VoiceState>().cancel())
+        .keep();
     apply_settings(app, &settings);
     start_idle_unloading(app);
 }
@@ -576,15 +650,66 @@ mod tests {
             Some(None)
         );
         assert_eq!(microphone_after(&state(DictationState::Idle)), Some(None));
+        // A recognizer error can arrive while the microphone stays open: the Dot must not hide it.
         assert_eq!(
             microphone_after(&VoiceEvent::Error {
                 message: "x".into()
             }),
-            Some(None)
+            None
         );
         // Levels, partial text and notices do not touch the Dot.
         assert_eq!(microphone_after(&VoiceEvent::Level { db: -20.0 }), None);
         assert_eq!(microphone_after(&VoiceEvent::NoSpeech), None);
+    }
+
+    #[test]
+    fn the_microphone_obeys_the_stop_the_permission_and_the_setting() {
+        use crate::permissions::{resume, trigger_emergency_stop};
+        use sky_permissions::Mode;
+
+        let s = AppState::new(
+            None,
+            None,
+            None,
+            Arc::new(crate::secrets::MemoryStore::default()),
+        );
+        let refused = |enabled| match microphone_permit(&s, enabled) {
+            Err(VoiceError::NotAllowed(why)) => Some(why),
+            Err(other) => panic!("{other}"),
+            Ok(()) => None,
+        };
+        assert_eq!(refused(true), None, "the click or key press is the request");
+        assert!(refused(false).unwrap().contains("off"));
+
+        trigger_emergency_stop(&s);
+        assert!(refused(true).unwrap().contains("stopped"));
+        resume(&s);
+        assert_eq!(refused(true), None);
+        s.stop.trigger("hotkey");
+        assert!(refused(true).is_some(), "also before the broker knows");
+        s.stop.reset();
+
+        let set = |mode| {
+            s.permissions
+                .set_policy(Capability::AudioRecord, Scope::Any, mode)
+                .unwrap()
+        };
+        set(Mode::DenyAlways);
+        assert!(refused(true).unwrap().contains("blocked"));
+        set(Mode::AllowAlways);
+        assert_eq!(refused(true), None);
+    }
+
+    #[test]
+    fn engine_errors_reach_the_user_without_details() {
+        for detail in [
+            "microphone: audio: /dev/snd/pcmC0D0c busy",
+            "speech recognition failed: /home/x/model.onnx",
+        ] {
+            let shown = running_error(detail);
+            assert!(!shown.contains('/'), "{shown}");
+        }
+        assert_ne!(running_error("microphone: x"), running_error("other"));
     }
 
     #[test]

@@ -544,7 +544,7 @@ async fn prompt_text_is_sanitised() {
     let f = fixture();
     let request = Request::new(Capability::AppLaunch, Scope::App("calc".into()))
         .source("auto\u{202E}mation")
-        .summary(&format!("Open\u{202E}gpj.exe\nnow {}", "x".repeat(1000)));
+        .summary(&format!("Open\u{202E}gpj.exe\nnow {}", "x".repeat(2000)));
     let broker = f.broker.clone();
     let task = tokio::spawn(async move { broker.authorize(request).await });
     let prompt = answer(&f, Choice::Deny).await;

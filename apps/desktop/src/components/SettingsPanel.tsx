@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import { nextTabIndex } from "../lib/tabs";
 import type { AppInfo, AppSettings, ProviderEntry, SettingsPatch } from "../lib/types";
 import { GeneralSection } from "./GeneralSection";
+import { MemorySection } from "./MemorySection";
 import { ModelsSection } from "./ModelsSection";
 import { PermissionsSection } from "./PermissionsSection";
 import { ProvidersSection } from "./ProvidersSection";
@@ -12,7 +13,7 @@ import { UpdatesSection } from "./UpdatesSection";
 import { VoiceSection } from "./VoiceSection";
 import { Close } from "./icons";
 
-export type SettingsSection = "general" | "providers" | "models" | "resources" | "voice" | "permissions" | "updates";
+export type SettingsSection = "general" | "providers" | "models" | "resources" | "voice" | "memory" | "permissions" | "updates";
 
 /** Tab order; the labels come from `t.settings.sections`. */
 const SECTIONS: readonly { id: SettingsSection }[] = [
@@ -21,6 +22,7 @@ const SECTIONS: readonly { id: SettingsSection }[] = [
   { id: "models" },
   { id: "resources" },
   { id: "voice" },
+  { id: "memory" },
   { id: "permissions" },
   { id: "updates" },
 ];
@@ -172,6 +174,7 @@ export function SettingsPanel({
         {section === "voice" && (
           <VoiceSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
         )}
+        {section === "memory" && <MemorySection />}
         {section === "permissions" && <PermissionsSection />}
         {section === "updates" && <UpdatesSection />}
       </div>
