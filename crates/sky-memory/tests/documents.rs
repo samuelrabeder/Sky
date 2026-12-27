@@ -717,7 +717,7 @@ fn document_context_is_framed_as_untrusted_file_content() {
         ctx.text
     );
     assert_eq!(
-        ctx.text.matches("</untrusted token=").count(),
+        ctx.text.matches("</untrusted boundary=").count(),
         1,
         "the file cannot close the block"
     );

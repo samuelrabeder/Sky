@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-20. This file records what is verified, not what is hoped. See [ROADMAP.md](ROADMAP.md) for chapter scope and exit criteria.
+Last updated: 2026-12-22. This file records what is verified, not what is hoped. See [ROADMAP.md](ROADMAP.md) for chapter scope and exit criteria.
 
 ## Summary
 
@@ -51,7 +51,7 @@ Last updated: 2026-12-20. This file records what is verified, not what is hoped.
 | 10 | Screen understanding | Open | – | Everything |
 | 11 | Permission system | Partially done | `sky-permissions` broker, activity log, emergency stop in Settings, tray and as a hotkey, path and network policy ([review](security/SECURITY_REVIEW.md)) | Permission prompt with a real consumer |
 | 12 | Desktop control | Partially done | `sky-automation` library for X11, 13 of 13 end-to-end tests under Xvfb | Not used by the app; R-18; Windows, macOS and Wayland backends |
-| 13 | Agent engine | Open | Groundwork (phase 0): tool interface in `sky-agent`, tool calls and structured output in the provider types | Pipeline, modes, MCP adapter |
+| 13 | Agent engine | Started | Tool interface, tool loop with broker decisions, three read-only tools in the chat (ADR 0014) | Modes, verification of effects, MCP adapter, a run with a real model |
 | 14 | Hardware optimisation | Partially done | `sky-hw`, `sky-resources` with profiles, budgets and idle unloading, wired into Settings | GPU verification, free VRAM, reporters for speech and memory |
 | 15 | Cross-platform compatibility | Open | CI matrix defined | Runtime verification on Windows, macOS, Wayland; ARM64 |
 | 16 | Security audit | Partially done | Review part 1 with findings R-01 to R-32, `cargo audit`, `cargo deny` and `npm audit` in CI | Part 2 from 23 Dec; open findings in the review |
@@ -229,6 +229,24 @@ PR #18 (public export flow, split secret fixtures, per-thread task pool, `sky-be
 
 - Merged into integration/v1 after the security review: PR 19 (integration host, SDK, reference integrations) and PR 20 (desktop automation engine and testbed). Both are libraries: no Tauri commands and no UI yet, so the app does not expose them. R-16, R-17 (X11), R-19 to R-23 are marked fixed in SECURITY_REVIEW.md; R-18 was closed on 2026-12-22.
 - Checks on the merged state: fmt clean; clippy 1.100 workspace `-D warnings` clean (cargo manifest warnings about unused dependencies, not errors); `cargo test --workspace` 1256 passed, 0 failed, 2 ignored; `cargo audit` no vulnerabilities, 7 "unmaintained" warnings (`ttf-parser`, `zbus_names`, `zvariant`, `zvariant_derive`); tsc and ESLint clean; Vitest 902 passed; Playwright 271 passed, 6 skipped. Not run on the merged state: the automation E2E on X11 (`SKY_AUTOMATION_E2E=1`; engines reported 13/13 on the branch), `cargo deny`, a release build and a practical test.
+
+### Tools in the chat (2026-12-22)
+
+
+Run of the built app (Linux x64, Xvfb, openbox, `tauri build --no-bundle`) against a scripted stand-in for Ollama that answers with tool calls:
+
+| Step | Result |
+|---|---|
+| Time | answered without a question |
+| `~/.ssh/id_ed25519` | refused before any question; the model learns only that nothing can be read there |
+| List a folder, *Allow once* | names reach the model inside the untrusted frame; the Dot shows the paused ring during the question |
+| Read a file afterwards | the question warns about outside content and offers no remembering |
+| Escape in the question | step "Not allowed", nothing read, focus back in the composer |
+| *Allow once* | file text reaches the model inside the frame |
+
+Found and fixed on the way: for hosted providers the secret redaction replaced the random mark of the untrusted frame with a fixed text, so content could have closed the frame. The mark is now made of letters only and called `boundary`; a test sends a framed text through the redaction.
+
+Not run: a real model that calls tools, Windows, macOS, Wayland.
 
 ## Untested platforms and features
 

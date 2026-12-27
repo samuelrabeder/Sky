@@ -1,6 +1,7 @@
 import { composeMessage, displayName, utf8Length, type TextFile } from "./attachments";
 import type { Summary } from "./compress";
 import { throughput, type Turn, type TurnAttachments, type TurnOrigin, type TurnProvider } from "./conversation";
+import { parseSteps, storableSteps } from "./tools";
 import { initialLeaf, type Tree } from "./tree";
 import type {
   MessagePatch,
@@ -10,6 +11,7 @@ import type {
   ProviderKind,
   StoredFile,
   StoredMessage,
+  ToolStep,
   Usage,
 } from "./types";
 
@@ -32,6 +34,9 @@ export interface StoredUsage {
   redacted?: { count: number; kinds: string[] };
   memoryUsed?: number;
   errorCode?: ProviderErrorCode;
+  /** Tool calls of the reply, without their results. */
+  steps?: ToolStep[];
+  toolLimit?: boolean;
   /**
    * Where the request for this reply went: the provider's kind and host at that time (no schema
    * change: it lives in the opaque `usage` JSON). Compared with the provider when a chat is opened.
@@ -55,6 +60,8 @@ function storedUsage(turn: Turn): StoredUsage | undefined {
     ...(turn.redacted && { redacted: turn.redacted }),
     ...(turn.memoryUsed !== undefined && { memoryUsed: turn.memoryUsed }),
     ...(turn.errorCode && { errorCode: turn.errorCode }),
+    ...(turn.steps && turn.steps.length > 0 && { steps: storableSteps(turn.steps) }),
+    ...(turn.toolLimit && { toolLimit: true }),
     ...(turn.origin?.kind && { provider: { kind: turn.origin.kind, host: turn.origin.host } }),
   };
   return Object.keys(usage).length > 0 ? usage : undefined;
@@ -89,6 +96,9 @@ export function parseStoredUsage(raw: unknown): StoredUsage {
   }
   if (finiteNumber(r.memoryUsed) && r.memoryUsed > 0) out.memoryUsed = r.memoryUsed;
   if (typeof r.errorCode === "string" && r.errorCode !== "") out.errorCode = r.errorCode as ProviderErrorCode;
+  const steps = parseSteps(r.steps);
+  if (steps.length > 0) out.steps = steps;
+  if (r.toolLimit === true) out.toolLimit = true;
   const provider: unknown = r.provider;
   if (typeof provider === "object" && provider !== null) {
     const { kind, host } = provider as Record<string, unknown>;
@@ -239,6 +249,8 @@ export function treeFromStored(
       ...(m.error !== undefined && { error: m.error }),
       ...(usage.errorCode && { errorCode: usage.errorCode }),
       ...(usage.redacted && { redacted: usage.redacted }),
+      ...(usage.steps && { steps: usage.steps }),
+      ...(usage.toolLimit && { toolLimit: true }),
       ...(usage.memoryUsed !== undefined && { memoryUsed: usage.memoryUsed }),
       ...(usage.promptTokens !== undefined && { promptTokens: usage.promptTokens }),
       ...(usage.completionTokens !== undefined && { completionTokens: usage.completionTokens }),

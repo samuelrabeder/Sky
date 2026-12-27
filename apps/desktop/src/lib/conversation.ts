@@ -1,4 +1,5 @@
-import type { ChatEvent, ChatMessage, ImageAttachment, ProviderErrorCode, ProviderKind, Usage } from "./types";
+import { closeSteps, withStep } from "./tools";
+import type { ChatEvent, ChatMessage, ImageAttachment, ProviderErrorCode, ProviderKind, ToolStep, Usage } from "./types";
 
 /** An image on a sent message; the name is for display only and never sent. */
 export interface TurnImage extends ImageAttachment {
@@ -54,6 +55,10 @@ export interface Turn {
   content: string;
   /** Reasoning text (ADR 0006). Kept apart from `content` and never sent back to the model. */
   reasoning?: string;
+  /** Tool calls of this reply (ADR 0014). Their results are not kept and never sent again. */
+  steps?: ToolStep[];
+  /** The model still wanted tools when the limit for one reply was reached. */
+  toolLimit?: boolean;
   /** Values removed before sending this turn's request to a hosted provider. */
   redacted?: { count: number; kinds: string[] };
   /** Saved memories that were added to this turn's request. */
@@ -132,28 +137,31 @@ export function reducer(turns: Turn[], action: Action): Turn[] {
           const kinds = [...new Set([...(t.redacted?.kinds ?? []), ...ev.kinds])];
           return { ...t, redacted: { count: (t.redacted?.count ?? 0) + ev.count, kinds } };
         }
+        if (ev.type === "toolStep") {
+          const { id, tool, target, status, reason } = ev;
+          return { ...t, steps: withStep(t.steps, { id, tool, target, status, ...(reason && { reason }) }) };
+        }
         if (ev.type === "memoryUsed") return { ...t, memoryUsed: ev.count };
         const tokensPerSecond = throughput(ev.usage);
         const promptTokens = ev.usage?.promptTokens;
         const completionTokens = ev.usage?.completionTokens;
         return {
-          ...t,
-          status: "done",
+          ...ended(t, "done"),
+          ...(ev.finishReason === "toolLimit" && { toolLimit: true }),
           ...(tokensPerSecond !== undefined && { tokensPerSecond }),
           ...(typeof promptTokens === "number" && { promptTokens }),
           ...(typeof completionTokens === "number" && { completionTokens }),
         };
       });
     case "finish":
-      return update(turns, action.id, (t) => (t.status === "streaming" ? { ...t, status: "done" } : t));
+      return update(turns, action.id, (t) => (t.status === "streaming" ? ended(t, "done") : t));
     case "cancelled":
       return update(turns, action.id, (t) =>
-        t.status === "streaming" ? { ...t, status: "cancelled" } : t,
+        t.status === "streaming" ? ended(t, "cancelled") : t,
       );
     case "failed":
       return update(turns, action.id, (t) => ({
-        ...t,
-        status: "error",
+        ...ended(t, "error"),
         error: action.error,
         ...(action.code && { errorCode: action.code }),
       }));
@@ -186,6 +194,11 @@ export function reducer(turns: Turn[], action: Action): Turn[] {
     case "clear":
       return [];
   }
+}
+
+/** A reply that is over; a tool step still open then was stopped with it. */
+function ended(turn: Turn, status: "done" | "cancelled" | "error"): Turn {
+  return { ...turn, status, ...(turn.steps && { steps: closeSteps(turn.steps) }) };
 }
 
 function update(turns: Turn[], id: string, fn: (t: Turn) => Turn): Turn[] {

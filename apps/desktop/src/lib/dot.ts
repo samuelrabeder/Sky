@@ -25,6 +25,8 @@ export interface DotInputs {
   phase: "summarising" | "streaming" | null;
   /** The reply has produced visible text (before that Sky is thinking). */
   hasText: boolean;
+  /** What a tool of the reply is doing: running, or waiting for the user's permission. */
+  tool: "waiting" | "running" | null;
   /** The display of the reply is paused. */
   paused: boolean;
   /** A request just failed (shown for a few seconds, see ERROR_MS). */
@@ -39,7 +41,8 @@ export const ERROR_MS = 4000;
 
 /**
  * The state to show. Precedence: listening to the user beats everything (they are talking); then
- * a failure, a pause, Sky's own work (summarising, thinking, writing), speaking, readiness for
+ * a failure, a pause (also while a permission question is open), Sky's own work (summarising, a tool,
+ * thinking, writing), speaking, readiness for
  * voice, typing, and idle.
  */
 export function dotState(i: DotInputs): DotState {
@@ -47,6 +50,7 @@ export function dotState(i: DotInputs): DotState {
   if (i.failed) return "error";
   if (i.phase !== null && i.paused) return "paused";
   if (i.phase === "summarising") return "working";
+  if (i.phase === "streaming" && i.tool !== null) return i.tool === "waiting" ? "paused" : "working";
   if (i.phase === "streaming") return i.hasText ? "writing" : "thinking";
   if (i.voice === "speaking") return "speaking";
   if (i.voice === "armed") return "armed";

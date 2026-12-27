@@ -21,10 +21,11 @@ const KEY_SYSTEM_PROMPT: &str = "systemPrompt";
 const KEY_AUTO_COMPRESS: &str = "autoCompress";
 const KEY_RESOURCES: &str = "resources";
 const KEY_VOICE: &str = "voice";
+const KEY_TOOLS: &str = "tools";
 
 /// Keys restored by [`Store::reset`]. `firstRunCompleted` is deliberately
 /// absent.
-const RESET_KEYS: [&str; 10] = [
+const RESET_KEYS: [&str; 11] = [
     KEY_THEME,
     KEY_LANGUAGE,
     KEY_HOTKEY,
@@ -35,6 +36,7 @@ const RESET_KEYS: [&str; 10] = [
     KEY_AUTO_COMPRESS,
     KEY_RESOURCES,
     KEY_VOICE,
+    KEY_TOOLS,
 ];
 
 /// A store plus the problems met while opening it.
@@ -178,6 +180,9 @@ impl Store {
         if let Some(v) = &patch.voice {
             put(&tx, KEY_VOICE, v, now)?;
         }
+        if let Some(v) = &patch.tools {
+            put(&tx, KEY_TOOLS, v, now)?;
+        }
         tx.commit()?;
         patch.apply_to(&mut result);
         Ok(result)
@@ -207,6 +212,7 @@ impl Store {
         result.auto_compress = defaults.auto_compress;
         result.resources = defaults.resources;
         result.voice = defaults.voice;
+        result.tools = defaults.tools;
         Ok(result)
     }
 
@@ -246,6 +252,7 @@ fn settings_from_rows(rows: &HashMap<String, String>) -> (AppSettings, Vec<Strin
     read_key(rows, KEY_AUTO_COMPRESS, &mut s.auto_compress, &mut warnings);
     read_key(rows, KEY_RESOURCES, &mut s.resources, &mut warnings);
     read_key(rows, KEY_VOICE, &mut s.voice, &mut warnings);
+    read_key(rows, KEY_TOOLS, &mut s.tools, &mut warnings);
     (s, warnings)
 }
 
@@ -379,6 +386,7 @@ mod tests {
                 auto_compress: false,
                 resources: ResourceSettings::default(),
                 voice: crate::settings::VoiceSettings::default(),
+                tools: crate::settings::ToolSettings::default(),
             }
         );
     }
@@ -733,6 +741,18 @@ mod tests {
         );
         assert_eq!(store.reset().unwrap().voice, d);
         assert_eq!(store.settings().unwrap().voice, d);
+    }
+
+    #[test]
+    fn tools_are_off_by_default_persist_and_reset_switches_them_off() {
+        let store = mem();
+        assert!(!store.settings().unwrap().tools.enabled);
+        store
+            .update(patch(json!({"tools": {"enabled": true}})))
+            .unwrap();
+        assert!(store.settings().unwrap().tools.enabled, "persisted");
+        assert!(!store.reset().unwrap().tools.enabled);
+        assert!(!store.settings().unwrap().tools.enabled);
     }
 
     #[test]

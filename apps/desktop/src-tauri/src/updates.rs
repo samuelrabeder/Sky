@@ -10,8 +10,9 @@
 //! automatic checks on (off by default). A check is one HTTPS request for a
 //! small JSON file; Sky sends no identifier.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -34,6 +35,10 @@ const UPDATER_PUBKEY: Option<&str> = option_env!("SKY_UPDATER_PUBKEY");
 /// How long a run must last before it counts as healthy.
 const HEALTHY_AFTER: Duration = Duration::from_secs(20);
 const FIRST_AUTO_CHECK_DELAY: Duration = Duration::from_secs(60);
+/// A download without any new data for this long is given up.
+const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
+/// Larger than any installer of Sky by a wide margin; the download is held in memory.
+const MAX_DOWNLOAD_BYTES: u64 = 1024 * 1024 * 1024;
 const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn now_secs() -> i64 {
@@ -555,16 +560,20 @@ async fn run_installer(
     undo: impl FnOnce(&mut UpdateState),
 ) -> Result<(), String> {
     updates.set_progress("downloading", 0, None);
-    let mut downloaded: u64 = 0;
-    let result = update
-        .download_and_install(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                updates.set_progress("downloading", downloaded, total);
-            },
-            || updates.set_progress("installing", 0, None),
-        )
-        .await;
+    let received = AtomicU64::new(0);
+    let download = update.download(
+        |chunk, total| {
+            let now = received.fetch_add(chunk as u64, Ordering::Relaxed) + chunk as u64;
+            updates.set_progress("downloading", now, total);
+        },
+        || updates.set_progress("installing", 0, None),
+    );
+    let result = match limited(download, &received, DOWNLOAD_STALL, MAX_DOWNLOAD_BYTES).await {
+        // Verifies the signature once more. Not under the limits: it must not be cut off.
+        Ok(Ok(bytes)) => update.install(bytes).map_err(|e| e.to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(limit) => Err(limit),
+    };
     if let Err(e) = result {
         updates.set_progress("idle", 0, None);
         let mut state = lock(&updates.state);
@@ -575,6 +584,40 @@ async fn run_installer(
         return Err(format!("The update was not installed: {e}"));
     }
     Ok(())
+}
+
+/// Runs a download that counts its bytes in `received`, and drops it when no data arrives for
+/// `stall` or more than `max_bytes` arrive. The updater plugin has neither limit, and a server
+/// that stops sending would block every update action until Sky is restarted (review item R-52).
+async fn limited<F: Future>(
+    download: F,
+    received: &AtomicU64,
+    stall: Duration,
+    max_bytes: u64,
+) -> Result<F::Output, String> {
+    let watch = async {
+        let step = stall.min(Duration::from_secs(1));
+        let mut seen = received.load(Ordering::Relaxed);
+        let mut since = tokio::time::Instant::now();
+        loop {
+            tokio::time::sleep(step).await;
+            let now = received.load(Ordering::Relaxed);
+            if now > max_bytes {
+                return "the file is larger than any Sky installer".to_owned();
+            }
+            if now != seen {
+                seen = now;
+                since = tokio::time::Instant::now();
+            } else if since.elapsed() >= stall {
+                return format!("the server sent nothing for {} seconds", stall.as_secs());
+            }
+        }
+    };
+    tokio::select! {
+        biased;
+        done = download => Ok(done),
+        reason = watch => Err(reason),
+    }
 }
 
 /// Starts the healthy-run timer and, if the user allowed it, the daily check.
@@ -719,5 +762,48 @@ mod tests {
         assert!(u.try_begin().is_err());
         drop(first);
         assert!(u.try_begin().is_ok());
+    }
+
+    /// Sends `chunks` pieces of `size` bytes, one every `every`; then never ends if `hang`.
+    async fn sender(received: &AtomicU64, chunks: u32, size: u64, every: Duration, hang: bool) {
+        for _ in 0..chunks {
+            tokio::time::sleep(every).await;
+            received.fetch_add(size, Ordering::Relaxed);
+        }
+        if hang {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_download_that_keeps_sending_is_not_cut_off() {
+        let n = AtomicU64::new(0);
+        let slow = sender(&n, 100, 1, Duration::from_secs(50), false);
+        assert!(limited(slow, &n, DOWNLOAD_STALL, MAX_DOWNLOAD_BYTES)
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_stops_sending_ends_the_download() {
+        let n = AtomicU64::new(0);
+        let start = tokio::time::Instant::now();
+        let stuck = sender(&n, 3, 1000, Duration::from_secs(1), true);
+        let e = limited(stuck, &n, DOWNLOAD_STALL, MAX_DOWNLOAD_BYTES)
+            .await
+            .unwrap_err();
+        assert!(e.contains("sent nothing"), "{e}");
+        assert!(start.elapsed() < Duration::from_secs(70));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_endless_download_is_stopped() {
+        let n = AtomicU64::new(0);
+        let endless = sender(&n, u32::MAX, 1 << 20, Duration::from_millis(10), true);
+        let e = limited(endless, &n, DOWNLOAD_STALL, MAX_DOWNLOAD_BYTES)
+            .await
+            .unwrap_err();
+        assert!(e.contains("larger"), "{e}");
+        assert!(n.load(Ordering::Relaxed) < MAX_DOWNLOAD_BYTES + (200 << 20));
     }
 }

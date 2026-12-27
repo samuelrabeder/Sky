@@ -15,7 +15,9 @@ import type {
   PullEvent,
   SettingsPatch,
 } from "../../lib/types";
+import type { PromptEvent } from "../../lib/permissions";
 import type { UpdateChannel, UpdateStatus } from "../../lib/updates";
+import type { SpeechModelStatus } from "../../lib/speechModel";
 import type { HotkeyCheck, VoiceStatus } from "../../lib/voice";
 import { FakeMemory, type MemorySeed } from "./memory";
 import { FakeStore, type StoreSeed } from "./store";
@@ -54,6 +56,8 @@ export interface Scenario {
   latency: number;
   /** What `voice_status` reports besides `enabled`, which follows the settings. */
   voice: Omit<VoiceStatus, "enabled">;
+  /** The speech model. Installing only reports the start; a spec sends the rest as `voice.model`. */
+  speechModel: SpeechModelStatus;
   /** What `voice_check_hotkey` answers. */
   hotkeyCheck: HotkeyCheck;
   /**
@@ -82,6 +86,8 @@ export interface SkyMock {
   callsOf: (cmd: string) => RecordedCall[];
   /** Request ids of chats that are still running. */
   activeChats: () => string[];
+  /** Sends a permission question, its withdrawal or the emergency stop to the window. */
+  permission: (event: PromptEvent) => void;
   /** Sends an event on the app event bus, as the backend would. */
   emitSky: (topic: string, payload: unknown) => Promise<unknown>;
 }
@@ -159,6 +165,7 @@ export function defaultScenario(): Scenario {
       autoCompress: true,
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
       voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
+      tools: { enabled: false },
     },
     appInfo: {
       version: "0.1.0",
@@ -180,6 +187,29 @@ export function defaultScenario(): Scenario {
       loaded: false,
       state: "idle",
       hotkey: { accelerator: "Control+Space", registered: true, problem: null, warning: null, suggestion: null },
+    },
+    speechModel: {
+      state: "installed",
+      completed: 672_251_245,
+      total: 672_251_245,
+      problem: null,
+      managed: true,
+      credits: [
+        {
+          name: "Parakeet TDT 0.6b v3",
+          author: "NVIDIA; converted to ONNX (int8) by the sherpa-onnx project",
+          licence: "CC BY 4.0",
+          licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
+          sourceUrl: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+        },
+        {
+          name: "Silero VAD",
+          author: "Silero Team",
+          licence: "MIT",
+          licenceUrl: "https://github.com/snakers4/silero-vad/blob/master/LICENSE",
+          sourceUrl: "https://github.com/snakers4/silero-vad",
+        },
+      ],
     },
     hotkeyCheck: { ok: true, problem: null, warning: null, suggestion: null },
     store: null,
@@ -222,7 +252,7 @@ function fail(error: ProviderError): never {
 /** Sends one message through a channel exactly as the Rust side does: `{ index, message }`. */
 function makeSender(channel: ChannelLike) {
   let index = 0;
-  return (message: ChatEvent | PullEvent) => {
+  return (message: ChatEvent | PullEvent | PromptEvent) => {
     window.__TAURI_INTERNALS__.runCallback(channel.id, { index, message });
     index++;
   };
@@ -243,6 +273,8 @@ export function installBackend(): SkyMock {
   const calls: RecordedCall[] = [];
   /** Running chats and pulls: request id -> cancel. */
   const running = new Map<string, () => void>();
+
+  let sendPermission: ((event: PromptEvent) => void) | null = null;
 
   const provider = (id: unknown): ProviderEntry => {
     const found = scenario.providers.find((p) => p.id === id);
@@ -362,8 +394,29 @@ export function installBackend(): SkyMock {
       case "voice_toggle":
       case "voice_cancel":
         return null;
+      case "voice_model_status":
+        return scenario.speechModel;
+      case "voice_model_install":
+      case "voice_model_cancel":
+      case "voice_model_remove": {
+        const m = scenario.speechModel;
+        scenario.speechModel =
+          cmd === "voice_model_install"
+            ? { ...m, state: "downloading", problem: null }
+            : cmd === "voice_model_cancel"
+              ? { ...m, state: "missing" }
+              : { ...m, state: "missing", completed: 0, problem: null };
+        void window.__skyMock?.emitSky("voice.model", scenario.speechModel);
+        return cmd === "voice_model_cancel" ? true : null;
+      }
       case "voice_check_hotkey":
         return scenario.hotkeyCheck;
+      case "watch_permission_prompts":
+        if (!isChannel(args.onEvent)) fail(err("invalidRequest", "missing channel"));
+        sendPermission = makeSender(args.onEvent);
+        return null;
+      case "resolve_permission_prompt":
+        return null;
       case "chat":
         return runChat(args);
       case "cancel_chat":
@@ -454,6 +507,10 @@ export function installBackend(): SkyMock {
     calls,
     set: (patch) => Object.assign(scenario, patch),
     callsOf: (cmd) => calls.filter((c) => c.cmd === cmd),
+    permission: (event) => {
+      if (!sendPermission) throw new Error("the window does not watch permission questions");
+      sendPermission(event);
+    },
     activeChats: () => [...running.keys()],
     // Goes through the mocked event plugin, not the webview `emit` API, which the app never uses.
     emitSky: (topic, payload) =>

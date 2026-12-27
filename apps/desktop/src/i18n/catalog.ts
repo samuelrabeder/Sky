@@ -9,6 +9,7 @@ import * as providers from "./messages/providers";
 import * as resources from "./messages/resources";
 import * as settings from "./messages/settings";
 import * as titleBar from "./messages/titleBar";
+import * as tools from "./messages/tools";
 import * as updates from "./messages/updates";
 import * as voice from "./messages/voice";
 
@@ -26,6 +27,7 @@ const en = {
   resources: resources.en,
   settings: settings.en,
   titleBar: titleBar.en,
+  tools: tools.en,
   updates: updates.en,
   voice: voice.en,
 };
@@ -45,6 +47,7 @@ const de: Catalog = {
   resources: resources.de,
   settings: settings.de,
   titleBar: titleBar.de,
+  tools: tools.de,
   updates: updates.de,
   voice: voice.de,
 };

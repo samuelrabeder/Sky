@@ -14,6 +14,7 @@ const base: PendingPrompt = {
   summary: "Type the greeting into the editor",
   choices: ["allowOnce", "allowSession", "allowAlways", "deny", "denyAlways"],
   pinned: false,
+  recipient: null,
   requestedAtMs: Date.now(),
   timeoutSecs: 60,
 };
@@ -73,6 +74,34 @@ describe("PermissionPrompt", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script");
     expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("names a tool, its question and who receives the content", () => {
+    const html = render({
+      ...base,
+      capability: "file.read",
+      scope: "path:/home/u/notes",
+      source: "tool:list_folder",
+      summary: "List the names of the files in this folder.",
+      choices: ["allowOnce", "deny", "denyAlways"],
+      recipient: "OpenAI (api.openai.com)",
+    });
+    expect(html).toContain("Permission request from List a folder");
+    expect(html).toContain("The model wants to see the names of the files in this folder.");
+    expect(html).toContain("is sent to OpenAI (api.openai.com)");
+    expect(html).not.toContain("every file and folder inside");
+  });
+
+  it("says that a remembered folder covers what is inside", () => {
+    const html = render({ ...base, capability: "file.read", scope: "path:/home/u", source: "tool:list_folder" });
+    expect(html).toContain("every file and folder inside");
+    expect(html).not.toContain("is sent to");
+  });
+
+  it("shows the question of an unknown tool as the backend wrote it", () => {
+    const html = render({ ...base, source: "tool:other", summary: "Do something else." });
+    expect(html).toContain("Permission request from other");
+    expect(html).toContain("Do something else.");
   });
 
   it("mentions queued questions", () => {

@@ -19,12 +19,14 @@ import type {
   PermissionOverview,
   PromptEvent,
 } from "./permissions";
+import type { SpeechModelStatus } from "./speechModel";
 import type { HotkeyCheck, VoiceStatus } from "./voice";
 import type {
   AddProviderArgs,
   AppInfo,
   AppSettings,
   ChatEvent,
+  ChatOptions,
   ChatOutcome,
   ChatRequest,
   Conversation,
@@ -92,6 +94,11 @@ export const api = {
   voiceCancel: () => invoke<null>("voice_cancel"),
   /** Checks a push-to-talk key before saving it; suggests another one when it is taken. */
   voiceCheckHotkey: (accelerator: string) => invoke<HotkeyCheck>("voice_check_hotkey", { accelerator }),
+  voiceModelStatus: () => invoke<SpeechModelStatus>("voice_model_status"),
+  /** Starts the download (or checks an installed model); progress arrives as `voice.model`. */
+  voiceModelInstall: () => invoke<null>("voice_model_install"),
+  voiceModelCancel: () => invoke<boolean>("voice_model_cancel"),
+  voiceModelRemove: () => invoke<null>("voice_model_remove"),
   memoryOverview: () => invoke<MemoryOverview>("memory_overview"),
   memoryConfigure: (patch: { enabled?: boolean; allowRemote?: boolean }) =>
     invoke<MemoryOverview>("memory_configure", { ...patch }),
@@ -127,12 +134,11 @@ export const api = {
     providerId: string,
     request: ChatRequest,
     onEvent: (event: ChatEvent) => void,
-    /** Tokens left for saved memories. Absent: this request does not use memory. */
-    memoryTokens?: number,
+    options: ChatOptions = { tools: false, tainted: false },
   ): Promise<ChatOutcome> {
     const channel = new Channel<ChatEvent>();
     channel.onmessage = onEvent;
-    return invoke<ChatOutcome>("chat", { requestId, providerId, request, ...(memoryTokens !== undefined && { memoryTokens }), onEvent: channel });
+    return invoke<ChatOutcome>("chat", { requestId, providerId, request, options, onEvent: channel });
   },
 
   // --- Chapter 07 part 3: stored conversations. Temporary chats never reach these commands. ---

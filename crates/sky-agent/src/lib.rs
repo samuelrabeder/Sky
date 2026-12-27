@@ -1,13 +1,22 @@
 //! Agent building blocks for Sky.
 //!
-//! Today this crate holds the tool interface ([`tool`]): tool specs, the
-//! registry, and the validation that turns a model's tool call into an
-//! [`Action`]. It never executes a tool; execution and permission decisions
-//! belong to executors and the permission broker.
+//! - [`tool`]: tool specs, the registry, and the validation that turns a
+//!   model's tool call into an [`Action`]. Nothing there executes anything.
+//! - [`exec`]: the [`Tool`] trait an executable tool implements and the
+//!   [`ToolSet`] that holds the tools a chat may offer.
+//! - [`run`]: the loop between model and tools. Every call is validated, put
+//!   to the permission broker, checked again right before it runs, and its
+//!   result goes back to the model as untrusted content (ADR 0014).
+//! - [`builtin`]: the read-only tools Sky ships with.
 
+pub mod builtin;
+pub mod exec;
+pub mod run;
 pub mod schema;
 pub mod tool;
 
+pub use exec::{FailureKind, Need, Plan, Tool, ToolFailure, ToolOutput, ToolSet};
+pub use run::{run, Host, Limits, RunEvent, RunOutcome, Session, StepReason, StepStatus, ToolStep};
 pub use schema::{Violation, MAX_PATH_CHARS, MAX_REPORTED_ERRORS};
 pub use tool::{
     Action, Effect, PermissionHint, ToolError, ToolRegistry, ToolSpec, MAX_CAPABILITY_NAME_LEN,

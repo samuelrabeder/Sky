@@ -209,6 +209,7 @@ test("a remote provider is marked on the picker, the composer and each reply", a
       firstRunCompleted: true,
       systemPrompt: "",
       autoCompress: true,
+      tools: { enabled: false },
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
       voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },

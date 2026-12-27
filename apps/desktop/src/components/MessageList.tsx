@@ -3,8 +3,10 @@ import { useT, type Catalog } from "../i18n";
 import { imageDataUrl } from "../lib/attachments";
 import type { Summary } from "../lib/compress";
 import type { Turn, TurnImage } from "../lib/conversation";
+import type { ToolStep } from "../lib/types";
 import { redactionNotice } from "../lib/notices";
 import type { BranchInfo } from "../lib/tree";
+import { openStep, stepNote, toolLabel } from "../lib/tools";
 import { isNearBottom } from "../lib/scroll";
 import { usageLine } from "../lib/usage";
 import { RemoteBadge } from "./Badges";
@@ -74,7 +76,7 @@ export function MessageList({
 
   useEffect(() => {
     if (following.current) scrollToEnd();
-  }, [turns.length, last?.content, last?.reasoning, last?.status, scrollToEnd]);
+  }, [turns.length, last?.content, last?.reasoning, last?.steps, last?.status, scrollToEnd]);
 
   useEffect(
     () => () => {
@@ -261,7 +263,7 @@ const Message = memo(function Message(props: MessageProps) {
     branch,
     onSelectBranch,
   } = props;
-  const { chat } = useT();
+  const { chat, tools } = useT();
   const t = chat.messages;
   if (turn.role === "user") {
     return (
@@ -350,11 +352,13 @@ const Message = memo(function Message(props: MessageProps) {
           </div>
         </details>
       )}
+      {turn.steps && turn.steps.length > 0 && <Steps steps={turn.steps} />}
       <div className="selectable break-words text-[14px] leading-relaxed">
         {waiting ? (
-          <span className="text-muted">
-            {summarising ? t.summarising : t.thinking}
-          </span>
+          // While a tool is busy its step says what is going on.
+          openStep(turn.steps) === null && (
+            <span className="text-muted">{summarising ? t.summarising : t.thinking}</span>
+          )
         ) : (
           <Markdown content={turn.content} streaming={streaming} />
         )}
@@ -365,6 +369,7 @@ const Message = memo(function Message(props: MessageProps) {
           />
         )}
       </div>
+      {turn.toolLimit && <Meta>{tools.limitReached}</Meta>}
       {turn.status === "cancelled" && <Meta>{t.stopped}</Meta>}
       {turn.status === "interrupted" && <Meta>{t.interrupted}</Meta>}
       {turn.status === "error" && (
@@ -401,6 +406,30 @@ const Message = memo(function Message(props: MessageProps) {
     </article>
   );
 });
+
+/** The tool calls of a reply: what was done, with what, and how it ended. */
+function Steps({ steps }: { steps: readonly ToolStep[] }) {
+  const { tools: t } = useT();
+  return (
+    <ul aria-label={t.steps} className="flex flex-col gap-0.5 border-l-2 border-line pl-2.5 text-[12px] text-muted">
+      {steps.map((step) => {
+        const note = stepNote(step, t);
+        const problem = step.status === "denied" || step.status === "failed";
+        return (
+          <li key={step.id} className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="font-medium">{toolLabel(step.tool, t)}</span>
+            {step.target !== "" && <span className="selectable min-w-0 break-all">{step.target}</span>}
+            {note === null ? (
+              <span className="sr-only">{t.done}</span>
+            ) : (
+              <span className={problem || step.status === "waiting" ? "text-warn" : undefined}>{note}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** A muted note under a message; nothing at all when there is no text (no empty element). */
 function Meta({ children }: { children: React.ReactNode }) {

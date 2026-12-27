@@ -50,7 +50,7 @@ Scope
 - Cargo workspace with `sky-providers` and the Tauri shell; React + TypeScript + Tailwind frontend. (exists)
 - Architecture decision records 0001–0007 and 0010–0012. (exists)
 - Target architecture, crate plan, agent pipeline and trust model documented in [ARCHITECTURE.md](ARCHITECTURE.md). (documented, not implemented)
-- Crates created as they are needed. `sky-agent` exists (tool interface only). Planned, with owning chapter: `sky-permissions` (11), `sky-assets` (09), `sky-integrations`/`sky-integration-sdk` (13), `sky-hw` (14), `sky-resources` (14/17), `sky-memory` (08), `sky-voice` (09), `sky-screen` (10), `sky-automation` (12).
+- Crates created as they are needed. `sky-agent` exists. Planned, with owning chapter: `sky-permissions` (11), `sky-assets` (09), `sky-integrations`/`sky-integration-sdk` (13), `sky-hw` (14), `sky-resources` (14/17), `sky-memory` (08), `sky-voice` (09), `sky-screen` (10), `sky-automation` (12).
 - Additional ADRs for: capability model, permission broker, untrusted-content handling, no cloud fallback. (open)
 
 Exit criteria
@@ -307,7 +307,7 @@ Exit criteria
 
 ## 13 Agent engine
 
-**Status: Open**
+**Status: Started.** Read-only tools work in the chat ([ADR 0014](adr/0014-tools-in-the-chat.md)). Open: modes, planning, verification of effects, MCP adapter.
 
 Scope
 
@@ -316,7 +316,7 @@ Scope
   - **Assist**: Sky may read context (selected files, screen with permission) and propose or perform low-risk steps with confirmation.
   - **Agent**: multi-step tasks with tools, within permissions and step limits.
 - Pipeline: input → context → intent → planning → permission check → execution → verification → response.
-- Tool calling and structured output added to the provider capability model. (request and stream types exist since phase 0, ADR 0010; the pipeline does not)
+- Tool calling and structured output added to the provider capability model. (request and stream types: ADR 0010; the tool loop: ADR 0014)
 - Hard step cap, refusal of repeated no-change actions, cancellation at every stage.
 - Planner/decider split: the selected model plans; small bounded decisions may use a small local model or rules; risk decisions stay with the broker.
 - Verification step: confirm the effect of an action before moving on.

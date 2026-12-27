@@ -16,6 +16,7 @@ crates/sky-store/             SQLite settings store, versioned migrations (+ tes
 crates/sky-agent/             Tool interface: ToolSpec, registry, JSON-schema subset, validated Actions (+ tests)
 crates/sky-permissions/       Permission broker, path/network/screen policy, untrusted-content handling (+ tests)
 crates/sky-memory/            Local memory and context engine: memory.db, documents.db (RAG), search, backups (+ tests, load tests)
+crates/sky-assets/            Pinned model files and their verified, resumable download (+ tests)
 crates/sky-voice/             Voice engine: capture, VAD, STT, TTS, barge-in logic (+ tests)
 crates/sky-hw/                Hardware detection and model-size recommendations
 crates/sky-resources/         Resource profiles, budgets, governor, idle unloading (ADR 0021)

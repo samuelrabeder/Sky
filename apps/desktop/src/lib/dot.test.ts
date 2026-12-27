@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DOT_STATES, dotState, isDotState, type DotInputs } from "./dot";
 
-const base: DotInputs = { phase: null, hasText: false, paused: false, failed: false, typing: false, voice: null };
+const base: DotInputs = { phase: null, hasText: false, tool: null, paused: false, failed: false, typing: false, voice: null };
 
 describe("dotState", () => {
   it("is idle with nothing going on", () => {
@@ -15,6 +15,11 @@ describe("dotState", () => {
   it("shows a pause only while a request runs", () => {
     expect(dotState({ ...base, phase: "streaming", hasText: true, paused: true })).toBe("paused");
     expect(dotState({ ...base, paused: true })).toBe("idle");
+  });
+  it("works while a tool runs and pauses while permission is awaited", () => {
+    expect(dotState({ ...base, phase: "streaming", tool: "running" })).toBe("working");
+    expect(dotState({ ...base, phase: "streaming", hasText: true, tool: "waiting" })).toBe("paused");
+    expect(dotState({ ...base, tool: "waiting" })).toBe("idle");
   });
   it("puts errors above work and listening above everything", () => {
     expect(dotState({ ...base, phase: "streaming", failed: true })).toBe("error");
@@ -34,7 +39,7 @@ describe("dotState", () => {
       for (const voice of voices)
         for (const flags of Array.from({ length: 16 }, (_, n) => n))
           reached.add(
-            dotState({ phase, voice, hasText: !!(flags & 1), paused: !!(flags & 2), failed: !!(flags & 4), typing: !!(flags & 8) }),
+            dotState({ phase, voice, tool: null, hasText: !!(flags & 1), paused: !!(flags & 2), failed: !!(flags & 4), typing: !!(flags & 8) }),
           );
     expect([...reached].sort()).toEqual([...DOT_STATES].sort());
   });

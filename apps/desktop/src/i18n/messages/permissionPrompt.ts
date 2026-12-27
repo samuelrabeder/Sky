@@ -14,6 +14,8 @@ export const en = {
   /** The emergency stop banner (PermissionGate). */
   stopped: "Emergency stop is on. Sky refuses every action that needs permission.",
   resume: "Resume",
+  answerFailed: (reason: string) => `Your answer was not fully applied: ${reason}`,
+  close: "Close",
 };
 
 export const de: typeof en = {
@@ -27,4 +29,6 @@ export const de: typeof en = {
   deniedIn: (seconds) => `Automatisch abgelehnt in ${seconds} s`,
   stopped: "Not-Aus ist aktiv. Sky lehnt jede Aktion ab, die eine Berechtigung braucht.",
   resume: "Fortsetzen",
+  answerFailed: (reason) => `Deine Antwort wurde nicht vollständig übernommen: ${reason}`,
+  close: "Schließen",
 };

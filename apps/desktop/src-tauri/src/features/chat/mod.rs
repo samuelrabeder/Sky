@@ -1,8 +1,16 @@
-//! Streaming chat completions.
+//! Streaming chat completions, with or without tools (ADR 0014).
 
+use std::future::Future;
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use futures_util::future::Abortable;
 use futures_util::StreamExt;
-use sky_providers::{ChatEvent, ChatRequest, ProviderError, ProviderKind};
+use serde::{Deserialize, Serialize};
+use sky_agent::{Host, Limits, RunEvent, RunOutcome, Session, ToolStep};
+use sky_providers::{
+    ChatEvent, ChatRequest, ChatStream, Provider, ProviderError, ProviderInfo, ProviderKind,
+};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
@@ -20,13 +28,40 @@ pub const FEATURE: Feature = Feature {
     setup: None,
 };
 
+/// What the window receives while a chat runs.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum StreamEvent {
+    Chat(ChatEvent),
+    Tool(ToolEvent),
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ToolEvent {
+    /// A tool call is new or its status changed.
+    ToolStep(ToolStep),
+}
+
+/// What a chat may do besides answering. Everything is off unless named.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct ChatOptions {
+    /// The model may use the tools Sky offers. Only possible when the user
+    /// turned tools on in the settings.
+    pub tools: bool,
+    /// The conversation already holds content from outside (attached files,
+    /// earlier tool results), which makes permission questions stricter.
+    pub tainted: bool,
+    /// The room left for memories (chapter 08), in tokens. Absent means the
+    /// request must not use memory, as for temporary chats, titles and
+    /// summaries.
+    pub memory_tokens: Option<u32>,
+}
+
 /// Streams a completion to `on_event`. Resolves once the stream finished,
 /// failed, or was cancelled through [`cancel_chat`] (or because the window
 /// that listens to `on_event` is gone).
-///
-/// `memory_tokens` is the room left for memories (chapter 08); absent means
-/// the request must not use memory, as for temporary chats, titles and
-/// summaries.
 #[tauri::command]
 pub async fn chat(
     state: State<'_, AppState>,
@@ -34,52 +69,159 @@ pub async fn chat(
     request_id: String,
     provider_id: String,
     request: ChatRequest,
-    memory_tokens: Option<u32>,
-    on_event: Channel<ChatEvent>,
+    options: ChatOptions,
+    on_event: Channel<StreamEvent>,
 ) -> Result<ChatOutcome, ProviderError> {
     validate_request_id(&request_id)?;
     request.validate()?;
     refuse_agent_fields(&request)?;
+    if options.tools {
+        check_tools_enabled(&state)?;
+    }
     let provider = state.providers.get(&provider_id)?;
-    // Before redaction, so hosted providers get memories redacted as well.
-    let (request, remembered) =
-        recall(&app, provider.info().kind, request, memory_tokens).await?;
-    let (request, _in_use) = plan_local(
-        &app.state::<ResourcesState>(),
-        &provider_id,
-        provider.as_ref(),
-        request,
-    )
-    .await;
-    // Hosted providers never see secrets the redaction rules recognise. The
-    // user is told once, before anything else, how many values were removed.
-    let (request, redacted) = redact_off_thread(provider.info().kind, request).await?;
-    // The guard unregisters the chat on every exit path below.
-    let (_guard, registration) = state.begin_chat(&request_id)?;
-    let tools_offered = !request.tools.is_empty();
+    let info = provider.info();
+    let host = ChatHost {
+        kind: info.kind,
+        provider,
+        send: Box::new(move |event| on_event.send(event).is_ok()),
+    };
 
-    let run = async move {
-        for event in [redacted, remembered].into_iter().flatten() {
-            if on_event.send(event).is_err() {
+    let run = async {
+        // Before redaction, so hosted providers get memories redacted as well.
+        let (request, remembered) = recall(
+            &app,
+            host.kind,
+            request,
+            options.memory_tokens,
+        )
+        .await?;
+        let (request, _in_use) = plan_local(
+            &app.state::<ResourcesState>(),
+            &provider_id,
+            host.provider.as_ref(),
+            request,
+        )
+        .await;
+        let mut tainted = options.tainted;
+        if let Some(event) = remembered {
+            // Memories may have come from documents or imports.
+            tainted = true;
+            if !host.emit(RunEvent::Chat(event)) {
                 return Ok(ChatOutcome::Cancelled);
             }
         }
-        let mut stream = provider.chat(request).await?;
+        if options.tools {
+            let session = Session {
+                tools: &state.tools,
+                broker: &state.permissions,
+                recipient: recipient(&info, &request.model),
+                tainted,
+                limits: Limits::default(),
+            };
+            return Ok(match sky_agent::run(&session, &host, request).await? {
+                RunOutcome::Completed => ChatOutcome::Completed,
+                RunOutcome::Closed => ChatOutcome::Cancelled,
+            });
+        }
+        let mut request = request;
+        let mut stream = host.ask(&mut request).await?;
         while let Some(event) = stream.next().await {
-            let Some(event) = keep_event(event?, tools_offered) else {
+            let Some(event) = keep_event(event?) else {
                 continue;
             };
             // A closed channel means the window went away; stop generating.
-            if on_event.send(event).is_err() {
+            if !host.emit(RunEvent::Chat(event)) {
                 return Ok(ChatOutcome::Cancelled);
             }
         }
         Ok::<_, ProviderError>(ChatOutcome::Completed)
     };
-    match Abortable::new(run, registration).await {
+    run_stoppable(&state, &request_id, run).await
+}
+
+/// Registers the chat and then runs `work`, so that a stop reaches it from
+/// the first step on. Reading memories, asking the server about a model and
+/// redaction take time; a stop during them must keep the request from being
+/// sent.
+async fn run_stoppable(
+    state: &AppState,
+    request_id: &str,
+    work: impl Future<Output = Result<ChatOutcome, ProviderError>>,
+) -> Result<ChatOutcome, ProviderError> {
+    // The guard unregisters the chat on every exit path.
+    let (_guard, registration) = state.begin_chat(request_id)?;
+    match Abortable::new(work, registration).await {
         Ok(outcome) => outcome,
         Err(_aborted) => Ok(ChatOutcome::Cancelled),
     }
+}
+
+/// The app's side of a chat: secrets are removed before a request leaves the
+/// machine, and events go to the window.
+struct ChatHost {
+    provider: Arc<dyn Provider>,
+    kind: ProviderKind,
+    send: Box<dyn Fn(StreamEvent) -> bool + Send + Sync>,
+}
+
+#[async_trait]
+impl Host for ChatHost {
+    /// Hosted providers never see secrets the redaction rules recognise. The
+    /// user is told how many values were removed before the reply starts;
+    /// with tools, again for what later rounds add.
+    async fn ask(&self, request: &mut ChatRequest) -> Result<ChatStream, ProviderError> {
+        let (cleaned, redacted) =
+            redact_off_thread(self.kind, std::mem::take(request)).await?;
+        *request = cleaned;
+        if let Some(event) = redacted {
+            // A window that is gone is noticed with the next event.
+            self.emit(RunEvent::Chat(event));
+        }
+        self.provider.chat(request.clone()).await
+    }
+
+    fn emit(&self, event: RunEvent) -> bool {
+        (self.send)(match event {
+            RunEvent::Chat(event) => StreamEvent::Chat(event),
+            RunEvent::Step(step) => StreamEvent::Tool(ToolEvent::ToolStep(step)),
+        })
+    }
+}
+
+/// The window only offers tools when they are turned on; the setting is
+/// checked here as well because the window is not trusted with it.
+fn check_tools_enabled(state: &AppState) -> Result<(), ProviderError> {
+    let settings = state
+        .store
+        .settings()
+        .map_err(|e| ProviderError::Config(format!("the settings could not be read: {e}")))?;
+    if settings.tools.enabled {
+        Ok(())
+    } else {
+        Err(ProviderError::InvalidRequest(
+            "tools are turned off in the settings".into(),
+        ))
+    }
+}
+
+/// Who receives what a tool reads, for the permission question. `None` when
+/// it stays on this computer.
+fn recipient(info: &ProviderInfo, model: &str) -> Option<String> {
+    if !memory::leaves_this_computer(info.kind, model) {
+        return None;
+    }
+    if info.kind != ProviderKind::Remote {
+        // A local server that passes the request on, such as Ollama's cloud
+        // models: its own address would be misleading.
+        return Some(format!("{} ({model})", info.name));
+    }
+    let host = url::Url::parse(&info.endpoint)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned));
+    Some(match host {
+        Some(host) => format!("{} ({host})", info.name),
+        None => info.name.clone(),
+    })
 }
 
 /// Adds what Sky remembers about the newest message to the request
@@ -145,20 +287,18 @@ async fn redact_off_thread(
     .map_err(|e| ProviderError::Config(format!("background task failed: {e}")))
 }
 
-/// Drops a [`ChatEvent::ToolCall`] when the request offered no tools: the
-/// model invented the call, nothing could answer it, and the WebView must
-/// never see a call it could mistake for a requested one. The rest of the
-/// reply is kept. This is the one place that rule is enforced for chats.
-fn keep_event(event: ChatEvent, tools_offered: bool) -> Option<ChatEvent> {
-    if !tools_offered {
-        if let ChatEvent::ToolCall(call) = &event {
-            // Only the name length: the name is model output.
-            tracing::warn!(
-                name_len = call.name.len(),
-                "dropped a tool call the request did not offer tools for"
-            );
-            return None;
-        }
+/// Drops a [`ChatEvent::ToolCall`] in a chat without tools: the model
+/// invented the call and nothing could answer it. The rest of the reply is
+/// kept. In a chat with tools the run loop handles calls and passes on steps
+/// only, so the WebView never sees a call.
+fn keep_event(event: ChatEvent) -> Option<ChatEvent> {
+    if let ChatEvent::ToolCall(call) = &event {
+        // Only the name length: the name is model output.
+        tracing::warn!(
+            name_len = call.name.len(),
+            "dropped a tool call the request did not offer tools for"
+        );
+        return None;
     }
     Some(event)
 }
@@ -169,10 +309,10 @@ pub fn cancel_chat(state: State<'_, AppState>, request_id: String) -> bool {
     state.cancel_chat(&request_id)
 }
 
-/// Tools, structured output, audio and tool turns are part of the agent
-/// pipeline (ADR 0010): tool definitions must come from the Rust-side
-/// `ToolRegistry`, never from the WebView, and audio needs its own consent
-/// flow. Until those exist the chat command refuses them instead of
+/// Tool definitions come from the Rust-side `ToolSet`, never from the
+/// WebView, and so do tool turns: they only exist while a run is going on
+/// (ADR 0014). Audio needs its own consent flow and structured output has no
+/// use in the chat window yet. The chat command refuses them instead of
 /// forwarding them unchecked.
 fn refuse_agent_fields(request: &ChatRequest) -> Result<(), ProviderError> {
     let unavailable = |what: &str| {
@@ -199,8 +339,73 @@ fn refuse_agent_fields(request: &ChatRequest) -> Result<(), ProviderError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    use sky_permissions::{
+        Broker, Choice, Config, MemoryAudit, MemoryPolicyStore, PendingPrompt,
+    };
+    use sky_providers::{
+        ChatMessage, ModelInfo, ProviderStatus, ResponseFormat, Role, ToolCall, ToolDefinition,
+    };
+
     use super::*;
-    use sky_providers::{ChatMessage, ResponseFormat, Role, ToolCall, ToolDefinition};
+
+    #[test]
+    fn a_recipient_is_named_whenever_the_request_leaves_this_computer() {
+        let info = |kind, endpoint: &str| ProviderInfo {
+            id: "p".into(),
+            name: "Server".into(),
+            kind,
+            endpoint: endpoint.into(),
+        };
+        let local = info(ProviderKind::Local, "http://127.0.0.1:11434");
+        assert_eq!(recipient(&local, "llama3:8b"), None);
+        assert_eq!(
+            recipient(&local, "big:cloud").as_deref(),
+            Some("Server (big:cloud)")
+        );
+        let remote = info(ProviderKind::Remote, "https://api.example.com/v1");
+        assert_eq!(
+            recipient(&remote, "m").as_deref(),
+            Some("Server (api.example.com)")
+        );
+    }
+
+    /// R-56: the request must not go out when the user stops while Sky still
+    /// prepares it (memories, model details, redaction).
+    #[tokio::test]
+    async fn a_stop_during_the_preparation_keeps_the_request_from_being_sent() {
+        type Stop = fn(&AppState);
+        let stops: [Stop; 2] = [
+            |s| assert!(s.cancel_chat("c1")),
+            crate::permissions::trigger_emergency_stop,
+        ];
+        for stop in stops {
+            let state = AppState::new(
+                None,
+                None,
+                None,
+                Arc::new(crate::secrets::MemoryStore::default()),
+            );
+            let prepared = tokio::sync::Notify::new();
+            let sent = std::cell::Cell::new(false);
+            let chat = run_stoppable(&state, "c1", async {
+                prepared.notified().await;
+                sent.set(true);
+                Ok(ChatOutcome::Completed)
+            });
+            let user = async {
+                stop(&state);
+                prepared.notify_one();
+            };
+            let (outcome, ()) = tokio::join!(chat, user);
+            assert_eq!(outcome.unwrap(), ChatOutcome::Cancelled);
+            assert!(!sent.get());
+            // The id is free again.
+            assert!(state.begin_chat("c1").is_ok());
+        }
+    }
 
     fn plain() -> ChatRequest {
         ChatRequest {
@@ -223,18 +428,11 @@ mod tests {
             arguments: serde_json::json!({}),
             signature: None,
         });
-        assert!(keep_event(call.clone(), false).is_none());
-        assert!(matches!(
-            keep_event(call, true),
-            Some(ChatEvent::ToolCall(_))
-        ));
+        assert!(keep_event(call).is_none());
         let text = ChatEvent::Delta {
             content: "hi".into(),
         };
-        assert!(matches!(
-            keep_event(text, false),
-            Some(ChatEvent::Delta { .. })
-        ));
+        assert!(matches!(keep_event(text), Some(ChatEvent::Delta { .. })));
     }
 
     #[test]
@@ -262,5 +460,173 @@ mod tests {
             let err = refuse_agent_fields(&request).unwrap_err();
             assert!(matches!(err, ProviderError::InvalidRequest(_)), "{err:?}");
         }
+    }
+
+    /// A model that follows a script, one reply per request.
+    struct Scripted {
+        kind: ProviderKind,
+        replies: Mutex<VecDeque<Vec<ChatEvent>>>,
+        requests: Arc<Mutex<Vec<ChatRequest>>>,
+    }
+
+    #[async_trait]
+    impl Provider for Scripted {
+        fn info(&self) -> ProviderInfo {
+            ProviderInfo {
+                id: "p".into(),
+                name: "Example AI".into(),
+                kind: self.kind,
+                endpoint: "https://api.example.com/v1".into(),
+            }
+        }
+
+        async fn status(&self) -> ProviderStatus {
+            unreachable!()
+        }
+
+        async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
+            unreachable!()
+        }
+
+        async fn chat(&self, request: ChatRequest) -> Result<ChatStream, ProviderError> {
+            request.validate()?;
+            self.requests.lock().unwrap().push(request);
+            let reply = self.replies.lock().unwrap().pop_front().unwrap();
+            Ok(futures_util::stream::iter(reply.into_iter().map(Ok)).boxed())
+        }
+    }
+
+    fn done() -> ChatEvent {
+        ChatEvent::Done {
+            finish_reason: None,
+            usage: None,
+        }
+    }
+
+    /// One chat in which the model reads `~/notes.txt` with the built-in
+    /// tools. Returns the requests it got, what the window received and the
+    /// question the user was asked.
+    async fn read_notes(
+        kind: ProviderKind,
+    ) -> (Vec<ChatRequest>, Vec<serde_json::Value>, PendingPrompt) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("notes.txt"),
+            "Milk\npassword: hunter2-secret\n",
+        )
+        .unwrap();
+        let tools = sky_agent::builtin::tools(Some(dir.path()), &[]).unwrap();
+        let (broker, _) = Broker::new(
+            Arc::new(MemoryPolicyStore::new()),
+            Arc::new(MemoryAudit::default()),
+            Config::default(),
+        );
+        let asked = Arc::new(Mutex::new(None));
+        let (seen, user) = (asked.clone(), broker.clone());
+        broker.set_notifier(move |prompt| {
+            *seen.lock().unwrap() = Some(prompt.clone());
+            user.resolve(prompt.id, Choice::AllowOnce).unwrap();
+        });
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let provider = Arc::new(Scripted {
+            kind,
+            requests: requests.clone(),
+            replies: Mutex::new(VecDeque::from([
+                vec![
+                    ChatEvent::ToolCall(ToolCall {
+                        id: "c1".into(),
+                        name: "read_file".into(),
+                        arguments: serde_json::json!({"path": "~/notes.txt"}),
+                        signature: None,
+                    }),
+                    done(),
+                ],
+                vec![
+                    ChatEvent::Delta {
+                        content: "Milk.".into(),
+                    },
+                    done(),
+                ],
+            ])),
+        });
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let window = events.clone();
+        let session = Session {
+            tools: &tools,
+            broker: &broker,
+            recipient: recipient(&provider.info(), "m"),
+            tainted: false,
+            limits: Limits::default(),
+        };
+        let host = ChatHost {
+            provider,
+            kind,
+            send: Box::new(move |event| {
+                window
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::to_value(event).unwrap());
+                true
+            }),
+        };
+        sky_agent::run(&session, &host, plain()).await.unwrap();
+        let requests = requests.lock().unwrap().clone();
+        let events = events.lock().unwrap().clone();
+        let prompt = asked.lock().unwrap().clone().unwrap();
+        (requests, events, prompt)
+    }
+
+    #[tokio::test]
+    async fn a_local_model_reads_a_file_after_the_user_agreed() {
+        let (requests, events, prompt) = read_notes(ProviderKind::Local).await;
+        assert!(prompt.scope.ends_with("notes.txt"));
+        assert_eq!(prompt.source, "tool:read_file");
+        assert_eq!(prompt.recipient, None);
+        assert_eq!(requests.len(), 2);
+        assert!(requests[1].messages[2].content.contains("hunter2-secret"));
+        let steps: Vec<_> = events
+            .iter()
+            .filter(|e| e["type"] == "toolStep")
+            .map(|e| e["status"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(steps, ["waiting", "running", "done"]);
+        assert_eq!(events[0]["tool"], "read_file");
+        assert_eq!(events[0]["id"], 1);
+        assert!(
+            events.iter().all(|e| !e.to_string().contains("hunter2")),
+            "file contents are not sent to the window as events"
+        );
+        assert_eq!(events.last().unwrap()["type"], "done");
+    }
+
+    #[tokio::test]
+    async fn a_hosted_model_is_named_and_never_gets_secrets_from_a_file() {
+        let (requests, events, prompt) = read_notes(ProviderKind::Remote).await;
+        assert_eq!(
+            prompt.recipient.as_deref(),
+            Some("Example AI (api.example.com)")
+        );
+        assert!(!prompt.choices.contains(&Choice::AllowAlways));
+        let result = &requests[1].messages[2].content;
+        assert!(result.contains("Milk"));
+        assert!(result.contains("[redacted: password]"), "{result}");
+        assert!(!result.contains("hunter2"));
+        let redacted: Vec<_> = events.iter().filter(|e| e["type"] == "redacted").collect();
+        assert_eq!(redacted.len(), 1);
+        assert_eq!(redacted[0]["count"], 1);
+    }
+
+    #[test]
+    fn tools_must_be_turned_on_in_the_settings() {
+        let state = AppState::new(
+            None,
+            None,
+            None,
+            Arc::new(crate::secrets::MemoryStore::default()),
+        );
+        assert!(check_tools_enabled(&state).is_err());
+        let patch = serde_json::from_value(serde_json::json!({"tools": {"enabled": true}}));
+        state.store.update(patch.unwrap()).unwrap();
+        assert!(check_tools_enabled(&state).is_ok());
     }
 }

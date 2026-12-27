@@ -17,6 +17,33 @@ export const en = {
   modelsMissing: (shown: string, more: number) =>
     `The voice models are not installed (missing: ${shown}${more > 0 ? ` and ${String(more)} more` : ""}). Put them in the voice-models folder of Sky's data folder, or set SKY_VOICE_MODEL_DIR (see docs/VOICE.md, Fetching models).`,
 
+  model: {
+    section: "Speech model",
+    missing: (size: string) =>
+      `Voice input needs a speech model that is not part of Sky. It is downloaded once (${size}) and then works without the internet.`,
+    installed: (size: string) => `Installed (${size}).`,
+    partly: (done: string) => `${done} are already here; the download continues from there.`,
+    credit: (name: string, author: string, licence: string) => `${name} by ${author}. Licence: ${licence}.`,
+    download: (size: string) => `Download (${size})`,
+    resume: "Continue download",
+    stop: "Stop",
+    check: "Check files",
+    remove: "Delete",
+    removeNow: "Delete now",
+    keep: "Keep",
+    downloading: "Downloading",
+    checking: "Checking files",
+    progressLabel: "Download of the speech model",
+    announceProgress: (percent: number) => `Speech model: ${String(percent)} percent`,
+    announceInstalled: "The speech model is installed.",
+    problems: {
+      network: "The download server could not be reached. What has arrived is kept; try again later.",
+      checksum: "A downloaded file was not the expected one and was deleted. Try again.",
+      diskFull: "There is not enough disk space for the speech model.",
+      io: "The files could not be written. Check that Sky may write to its data folder.",
+    },
+  },
+
   keySection: "Push-to-talk key",
   keyHelp:
     "Hold the key and speak; release it to get the text. You can also click the microphone, speak, and click again.",
@@ -60,6 +87,34 @@ export const de: typeof en = {
     "Diese Version von Sky hat keine Spracherkennung. Für die Spracheingabe braucht es eine Version mit der Sprachfunktion.",
   modelsMissing: (shown, more) =>
     `Die Sprachmodelle sind nicht installiert (es fehlen: ${shown}${more > 0 ? ` und ${String(more)} weitere` : ""}). Leg sie in den Ordner voice-models im Datenordner von Sky oder setze SKY_VOICE_MODEL_DIR (siehe docs/VOICE.md, Fetching models).`,
+
+  model: {
+    section: "Sprachmodell",
+    missing: (size) =>
+      `Die Spracheingabe braucht ein Sprachmodell, das nicht in Sky enthalten ist. Es wird einmal heruntergeladen (${size}) und funktioniert danach ohne Internet.`,
+    installed: (size) => `Installiert (${size}).`,
+    partly: (done) => `${done} sind schon da; der Download geht dort weiter.`,
+    credit: (name, author, licence) => `${name} von ${author}. Lizenz: ${licence}.`,
+    download: (size) => `Herunterladen (${size})`,
+    resume: "Download fortsetzen",
+    stop: "Anhalten",
+    check: "Dateien prüfen",
+    remove: "Löschen",
+    removeNow: "Jetzt löschen",
+    keep: "Behalten",
+    downloading: "Wird heruntergeladen",
+    checking: "Dateien werden geprüft",
+    progressLabel: "Download des Sprachmodells",
+    announceProgress: (percent) => `Sprachmodell: ${String(percent)} Prozent`,
+    announceInstalled: "Das Sprachmodell ist installiert.",
+    problems: {
+      network:
+        "Der Download-Server war nicht erreichbar. Was schon da ist, bleibt erhalten; versuch es später noch einmal.",
+      checksum: "Eine heruntergeladene Datei war nicht die erwartete und wurde gelöscht. Versuch es noch einmal.",
+      diskFull: "Für das Sprachmodell ist nicht genug Speicherplatz frei.",
+      io: "Die Dateien konnten nicht geschrieben werden. Prüf, ob Sky in seinen Datenordner schreiben darf.",
+    },
+  },
 
   keySection: "Taste zum Sprechen",
   keyHelp:

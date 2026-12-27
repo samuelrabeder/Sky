@@ -19,6 +19,7 @@ export function PermissionGate() {
     stopped: false,
   });
   const [resumeError, setResumeError] = useState<string | null>(null);
+  const [answerError, setAnswerError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -40,16 +41,13 @@ export function PermissionGate() {
 
   const answer = async (choice: Choice) => {
     if (!current) return;
+    setAnswerError(null);
     try {
       await permissionsApi.resolve(current.id, choice);
     } catch (err) {
-      // A permanent choice that could not be saved still answered the question; show why.
-      const message = errorMessage(err);
-      setState((s) => ({
-        ...s,
-        prompts: s.prompts.filter((p) => p.id !== current.id),
-      }));
-      throw new Error(message, { cause: err });
+      // The question is answered or gone either way, but a permanent choice was not saved. The
+      // dialog closes, so the reason is shown here.
+      setAnswerError(errorMessage(err));
     }
     setState((s) => ({
       ...s,
@@ -79,6 +77,21 @@ export function PermissionGate() {
             {t.resume}
           </button>
           {resumeError && <span role="alert">{resumeError}</span>}
+        </div>
+      )}
+      {answerError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b border-danger/40 bg-danger-soft px-3 py-1.5 text-[12px] text-danger"
+        >
+          <span className="selectable flex-1 break-words">{t.answerFailed(answerError)}</span>
+          <button
+            type="button"
+            onClick={() => setAnswerError(null)}
+            className="rounded-md bg-surface/70 px-2 py-0.5 font-medium hover:bg-surface focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          >
+            {t.close}
+          </button>
         </div>
       )}
       {current && (

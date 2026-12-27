@@ -103,17 +103,57 @@ export type ChatEvent =
   | { type: "redacted"; count: number; kinds: string[] }
   /** Chapter 08: how many saved memories were added to the request; sent once, before other events. */
   | { type: "memoryUsed"; count: number }
+  /** ADR 0014: a tool call of the model is new or its status changed. */
+  | ({ type: "toolStep" } & ToolStep)
+  /** `finishReason` is "toolLimit" when the model still wanted tools after a limit was reached. */
   | { type: "done"; finishReason: string | null; usage: Usage | null };
 
+export type ToolStepStatus = "waiting" | "running" | "done" | "denied" | "failed";
+
+export type ToolStepReason =
+  | "refused"
+  | "blocked"
+  | "unanswered"
+  | "repeated"
+  | "stopped"
+  | "limit"
+  | "invalidCall"
+  | "timeout"
+  | "notFound"
+  | "protected"
+  | "outside"
+  | "unsupported"
+  | "failed";
+
+/** One tool call as the user sees it (mirrors `sky_agent::ToolStep`). */
+export interface ToolStep {
+  /** Counts from 1 within a reply. */
+  id: number;
+  tool: string;
+  /** What the call is about, e.g. a path; may be empty. */
+  target: string;
+  status: ToolStepStatus;
+  /** Why it was denied or failed. */
+  reason?: ToolStepReason;
+}
+
+/** What a chat request may do besides answering (mirrors `ChatOptions` in features/chat). */
+export interface ChatOptions {
+  tools: boolean;
+  /** The conversation already holds content from outside, so permission questions are stricter. */
+  tainted: boolean;
+  /** Tokens left for saved memories (chapter 08). Absent: this request does not use memory. */
+  memoryTokens?: number;
+}
+
 /**
- * ADR 0010: one complete tool call, sent before `done` and only for requests that define `tools`.
- * Kept out of `ChatEvent` until the chat reducer handles it: the UI sends no tools today, so the
- * backend never produces it on the chat channel.
+ * ADR 0010: one complete tool call of a provider. The backend handles these itself (ADR 0014) and
+ * reports them as `toolStep`; the window never gets one.
  */
 export type ToolCallEvent = { type: "toolCall" } & ToolCall;
 
-/** Every event Rust's `ChatEvent` can carry. */
-export type ProviderChatEvent = ChatEvent | ToolCallEvent;
+/** Every event the providers' `ChatEvent` in Rust can carry. */
+export type ProviderChatEvent = Exclude<ChatEvent, { type: "toolStep" }> | ToolCallEvent;
 
 export type ChatOutcome = "completed" | "cancelled";
 
@@ -296,6 +336,12 @@ export interface AppSettings {
   resources: ResourceSettings;
   /** Voice input (dictation and push-to-talk). Off by default. */
   voice: VoiceSettings;
+  /** Tools the model may use in chats (ADR 0014). Off by default. */
+  tools: ToolSettings;
+}
+
+export interface ToolSettings {
+  enabled: boolean;
 }
 
 export type VoiceLanguage = "auto" | "de" | "en";

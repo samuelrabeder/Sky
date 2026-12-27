@@ -9,6 +9,7 @@ import {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorMessage, isTauri } from "./lib/api";
+import { holdsOutsideContent, openStep, toolsOffered } from "./lib/tools";
 import { dotState, ERROR_MS } from "./lib/dot";
 import { lacksImageData, turnsLackingImages } from "./lib/lazyImages";
 import { useWindowFocus } from "./hooks/useWindowFocus";
@@ -100,6 +101,7 @@ import type {
   AppInfo,
   AppSettings,
   ChatEvent,
+  ChatOptions,
   ChatMessage,
   ConversationSummary,
   ExportFormat,
@@ -904,6 +906,11 @@ export default function App() {
       const contextWindow = capabilities?.contextWindow ?? null;
       const maxOutputTokens = capabilities?.maxOutputTokens ?? null;
       const existing = sessionOf(key)?.summary ?? null;
+      const withTools = toolsOffered(
+        settingsRef.current?.tools.enabled ?? false,
+        capabilities?.toolCalling ?? null,
+        sessionOf(key)?.tools ?? null,
+      );
       const compression = planCompression({
         enabled: settingsRef.current?.autoCompress ?? true,
         system,
@@ -1032,6 +1039,13 @@ export default function App() {
           batcher.push(event);
         };
         let failed = false;
+        const branch = sessionOf(key);
+        const options: ChatOptions = {
+          tools: withTools,
+          tainted: branch ? holdsOutsideContent(activePath(branch.tree)) : true,
+          // Temporary chats never use memory; the backend decides whether it is on.
+          ...(branch?.temporary === false && { memoryTokens: memoryRoom(plan) }),
+        };
         api
           .chat(
             requestId,
@@ -1043,8 +1057,7 @@ export default function App() {
               ...(capabilities?.reasoning === true && { think: true }),
             },
             onEvent,
-            // Temporary chats never use memory; the backend decides whether it is on.
-            sessionOf(key)?.temporary === false ? memoryRoom(plan) : undefined,
+            options,
           )
           .then(async (outcome) => {
             await settle.wait();
@@ -1628,10 +1641,16 @@ export default function App() {
       clearTimeout(timer);
     };
   }, [failed]);
+  const toolsOn = toolsOffered(
+    settings?.tools.enabled ?? false,
+    selectedModel?.capabilities.toolCalling ?? null,
+    current.tools,
+  );
   const dot = dotState({
     phase: active?.phase ?? null,
     // Not tied to the turn's status: it is done a moment before the request itself ends.
     hasText: lastTurn?.role === "assistant" && lastTurn.content !== "",
+    tool: openStep(lastTurn?.steps),
     paused,
     failed,
     typing: hasDraft && focused,
@@ -1887,6 +1906,17 @@ export default function App() {
                 imageWarning={imageWarning}
                 baseTokens={baseTokens}
                 contextWindow={selectedModel?.capabilities.contextWindow ?? null}
+                tools={
+                  settings?.tools.enabled
+                    ? {
+                        on: toolsOn,
+                        supported: selectedModel?.capabilities.toolCalling !== false,
+                        onToggle: () => {
+                          patch(current.key, { tools: !toolsOn });
+                        },
+                      }
+                    : null
+                }
                 pause={active?.phase === "streaming" ? { paused, onToggle: togglePause } : null}
                 voice={
                   settings?.voice.enabled

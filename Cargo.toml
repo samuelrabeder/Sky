@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/sky-agent",
+    "crates/sky-assets",
     "crates/sky-automation",
     "crates/sky-bench",
     "crates/sky-engine",
@@ -45,6 +46,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 wiremock = "0.6"
 sky-agent = { path = "crates/sky-agent" }
+sky-assets = { path = "crates/sky-assets" }
 sky-automation = { path = "crates/sky-automation" }
 sky-permissions = { path = "crates/sky-permissions" }
 sky-providers = { path = "crates/sky-providers" }

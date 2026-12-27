@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { usePull } from "../hooks/usePull";
 import { useT } from "../i18n";
+import { api, isTauri } from "../lib/api";
 import { nextTabIndex } from "../lib/tabs";
 import type { AppInfo, AppSettings, ProviderEntry, SettingsPatch } from "../lib/types";
 import { GeneralSection } from "./GeneralSection";
@@ -68,6 +69,7 @@ export function SettingsPanel({
 }: Props) {
   const t = useT();
   const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [canRecognise, setCanRecognise] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const idPrefix = useId();
@@ -78,11 +80,24 @@ export function SettingsPanel({
     heading.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    api
+      .voiceStatus()
+      .then((s) => setCanRecognise(s.available))
+      .catch(() => undefined);
+  }, []);
+  // A build without the recognizer has nothing to set up; someone who had voice input on before
+  // still finds the switch.
+  const sections = SECTIONS.filter(
+    (s) => s.id !== "voice" || canRecognise || section === "voice" || settings?.voice.enabled === true,
+  );
+
   const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const next = nextTabIndex(e.key, index, SECTIONS.length);
+    const next = nextTabIndex(e.key, index, sections.length);
     if (next === null) return;
     e.preventDefault();
-    const target = SECTIONS[next];
+    const target = sections[next];
     if (!target) return;
     setSection(target.id);
     tabs.current[next]?.focus();
@@ -116,7 +131,7 @@ export function SettingsPanel({
         aria-label={t.settings.sectionsLabel}
         className="flex shrink-0 flex-wrap gap-x-1 border-b border-line px-4"
       >
-        {SECTIONS.map((s, index) => {
+        {sections.map((s, index) => {
           const selected = s.id === section;
           return (
             <button

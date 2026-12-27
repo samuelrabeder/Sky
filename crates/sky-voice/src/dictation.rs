@@ -95,7 +95,8 @@ pub struct DictationConfig {
     pub language: Language,
     /// A recording that is still running after this long is stopped.
     pub max_recording_ms: u64,
-    /// Recognizer wait limit after the recording ended.
+    /// Recognizer wait limit after the recording ended. Long, because giving up loses the text;
+    /// the user can stop waiting at any time.
     pub final_timeout_ms: u64,
 }
 
@@ -104,7 +105,7 @@ impl Default for DictationConfig {
         Self {
             language: Language::Auto,
             max_recording_ms: 120_000,
-            final_timeout_ms: 8_000,
+            final_timeout_ms: 30_000,
         }
     }
 }

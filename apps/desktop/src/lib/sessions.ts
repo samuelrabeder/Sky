@@ -40,6 +40,8 @@ export interface Session {
   sendError: string | null;
   /** Why this chat is not being saved (store read-only, failed write); null while saving works. */
   saveError: string | null;
+  /** The user's choice about tools in this chat; null follows the model (see `toolsOffered`). */
+  tools: boolean | null;
   /** The chat is being read from the store. */
   loading: boolean;
   /** Reading it from the store failed. */
@@ -62,6 +64,7 @@ export function newSession(key: string, temporary = false): Session {
     contextNote: null,
     sendError: null,
     saveError: null,
+    tools: null,
     loading: false,
     loadError: null,
   };

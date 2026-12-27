@@ -14,6 +14,7 @@ mod resources;
 mod secrets;
 mod settings;
 mod shell;
+mod speech_model;
 mod state;
 mod updates;
 mod voice;

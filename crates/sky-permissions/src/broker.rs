@@ -14,7 +14,11 @@
 //!    screen is in the model's context) cannot use a remembered allow for a
 //!    [`Risk::High`] or [`Risk::Critical`] capability, and its prompt offers
 //!    only "once" or "deny".
-//! 5. Questions time out and count as refusals; only a limited number may wait.
+//! 5. A request that names a [`Request::recipient`] sends what it reads off
+//!    this machine. A remembered allow never covers that: the user is asked
+//!    every time, and the prompt offers only "once" or a refusal.
+//! 6. Questions time out and count as refusals; only a limited number may wait.
+//!    A requester that goes away withdraws its question.
 //!
 //! An approval is returned as an [`Authorization`], which only this module can
 //! create. The executor verifies it right before acting, so a revoke or the
@@ -37,6 +41,7 @@ use crate::text::sanitize_display;
 /// Long enough for a program's full command line or a tool's arguments.
 pub const MAX_SUMMARY_CHARS: usize = 1000;
 const MAX_SOURCE_CHARS: usize = 48;
+const MAX_RECIPIENT_CHARS: usize = 120;
 
 /// What the user can answer to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,6 +80,9 @@ pub struct Request {
     pub tainted: bool,
     /// Plain-language description for the question. Cleaned before display.
     pub summary: String,
+    /// Who outside this machine receives the data the action reads (for
+    /// example a hosted AI provider). `None` when it stays here.
+    pub recipient: Option<String>,
 }
 
 impl Request {
@@ -85,6 +93,7 @@ impl Request {
             source: "unknown".into(),
             tainted: false,
             summary: String::new(),
+            recipient: None,
         }
     }
 
@@ -103,6 +112,12 @@ impl Request {
     #[must_use]
     pub fn summary(mut self, summary: &str) -> Self {
         self.summary = summary.to_owned();
+        self
+    }
+
+    #[must_use]
+    pub fn recipient(mut self, recipient: Option<&str>) -> Self {
+        self.recipient = recipient.map(str::to_owned);
         self
     }
 
@@ -125,6 +140,8 @@ pub struct PendingPrompt {
     pub source: String,
     pub tainted: bool,
     pub summary: String,
+    /// Who outside this machine receives the data, if anyone.
+    pub recipient: Option<String>,
     /// The answers the broker accepts for this question.
     pub choices: Vec<Choice>,
     /// A stored "always ask" entry applies; remembering is not offered.
@@ -245,6 +262,7 @@ pub struct PolicyView {
 }
 
 type Notifier = Arc<dyn Fn(&PendingPrompt) + Send + Sync>;
+type WithdrawnNotifier = Arc<dyn Fn(u64) + Send + Sync>;
 
 struct Pending {
     prompt: PendingPrompt,
@@ -264,6 +282,7 @@ struct Inner {
     config: Config,
     state: Mutex<State>,
     notifier: Mutex<Option<Notifier>>,
+    withdrawn: Mutex<Option<WithdrawnNotifier>>,
     next_id: AtomicU64,
     stopped: AtomicBool,
     /// Bumped by every revoke and by the emergency stop; approvals issued
@@ -325,6 +344,7 @@ impl Broker {
                 ..State::default()
             }),
             notifier: Mutex::new(None),
+            withdrawn: Mutex::new(None),
             next_id: AtomicU64::new(1),
             stopped: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
@@ -347,6 +367,36 @@ impl Broker {
             .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(notifier));
     }
 
+    /// Sets the function called with the id of a question that no longer waits
+    /// although nobody answered it: it timed out, its requester went away, or
+    /// it was cancelled. Not called for the emergency stop, which withdraws
+    /// everything at once. It must return quickly.
+    pub fn set_withdrawn_notifier(&self, notifier: impl Fn(u64) + Send + Sync + 'static) {
+        *self
+            .inner
+            .withdrawn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(notifier));
+    }
+
+    /// Removes a question nobody answered and reports it. Returns `false` if
+    /// it was not waiting any more.
+    fn withdraw(&self, id: u64) -> bool {
+        if self.state().pending.remove(&id).is_none() {
+            return false;
+        }
+        let notifier = self
+            .inner
+            .withdrawn
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(notify) = notifier {
+            notify(id);
+        }
+        true
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.inner.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -365,9 +415,16 @@ impl Broker {
         decide(&state, request).0
     }
 
-    /// Decides `request`, asking the user when needed.
+    /// Decides `request`, asking the user when needed. Dropping the future
+    /// withdraws the question and is recorded as a refusal.
     pub async fn authorize(&self, request: Request) -> Result<Authorization, Denial> {
+        let mut unfinished = Unfinished {
+            broker: self,
+            request: &request,
+            finished: false,
+        };
         let result = self.authorize_inner(&request).await;
+        unfinished.finished = true;
         let reason = match &result {
             Ok(auth) => auth.reason,
             Err(denial) => denial.reason,
@@ -404,6 +461,10 @@ impl Broker {
                 source: sanitize_display(&request.source, MAX_SOURCE_CHARS),
                 tainted: request.tainted,
                 summary: sanitize_display(&request.summary, MAX_SUMMARY_CHARS),
+                recipient: request
+                    .recipient
+                    .as_deref()
+                    .map(|r| sanitize_display(r, MAX_RECIPIENT_CHARS)),
                 choices: offered_choices(request, pinned),
                 pinned,
                 requested_at_ms: now_ms(),
@@ -418,6 +479,12 @@ impl Broker {
             );
             (rx, prompt)
         };
+        // Whatever happens from here on, the question does not outlive this
+        // future.
+        let question = OpenQuestion {
+            broker: self,
+            id: prompt.id,
+        };
 
         let notifier = self
             .inner
@@ -427,15 +494,11 @@ impl Broker {
             .clone();
         match notifier {
             Some(notify) => notify(&prompt),
-            None => {
-                self.state().pending.remove(&prompt.id);
-                return Err(Reason::NoPrompter.into());
-            }
+            None => return Err(Reason::NoPrompter.into()),
         }
 
         let answer = tokio::time::timeout(self.inner.config.prompt_timeout, rx).await;
-        // Whatever happened, the question is no longer waiting.
-        self.state().pending.remove(&prompt.id);
+        drop(question);
         let choice = match answer {
             Ok(Ok(choice)) => choice,
             Ok(Err(_)) if self.inner.stopped.load(Ordering::SeqCst) => {
@@ -525,7 +588,7 @@ impl Broker {
     /// Withdraws a question as if it had timed out. Used when the window
     /// that showed it closes without an answer.
     pub fn cancel_prompt(&self, id: u64) -> bool {
-        self.state().pending.remove(&id).is_some()
+        self.withdraw(id)
     }
 
     // ---- managing ------------------------------------------------------
@@ -719,6 +782,39 @@ impl Broker {
     }
 }
 
+/// Withdraws a question when the future that asked it ends without an answer.
+struct OpenQuestion<'a> {
+    broker: &'a Broker,
+    id: u64,
+}
+
+impl Drop for OpenQuestion<'_> {
+    fn drop(&mut self) {
+        self.broker.withdraw(self.id);
+    }
+}
+
+/// Records a request whose future was dropped before it was decided, so the
+/// log has an entry for every request.
+struct Unfinished<'a> {
+    broker: &'a Broker,
+    request: &'a Request,
+    finished: bool,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let reason = if self.broker.is_stopped() {
+                Reason::EmergencyStop
+            } else {
+                Reason::Cancelled
+            };
+            self.broker.record(self.request, reason);
+        }
+    }
+}
+
 /// Applies the rules to the stored entries. Returns the evaluation and
 /// whether a pinned "always ask" entry was responsible.
 fn decide(state: &State, request: &Request) -> (Evaluation, bool) {
@@ -733,7 +829,9 @@ fn decide(state: &State, request: &Request) -> (Evaluation, bool) {
         Some(Mode::DenyAlways) => (Evaluation::Deny(Reason::PolicyDeny), false),
         Some(Mode::AskAlways) => (Evaluation::Ask, true),
         Some(mode @ (Mode::AllowSession | Mode::AllowAlways)) => {
-            let remembered_ok = risk < Risk::Critical && !(request.tainted && risk >= Risk::High);
+            let remembered_ok = risk < Risk::Critical
+                && request.recipient.is_none()
+                && !(request.tainted && risk >= Risk::High);
             if remembered_ok {
                 let reason = if mode == Mode::AllowAlways {
                     Reason::GrantAlways
@@ -751,8 +849,10 @@ fn decide(state: &State, request: &Request) -> (Evaluation, bool) {
 
 fn offered_choices(request: &Request, pinned: bool) -> Vec<Choice> {
     let risk = request.capability.risk();
-    let may_remember =
-        risk < Risk::Critical && !pinned && !(request.tainted && risk >= Risk::Medium);
+    let may_remember = risk < Risk::Critical
+        && !pinned
+        && request.recipient.is_none()
+        && !(request.tainted && risk >= Risk::Medium);
     Choice::ALL
         .into_iter()
         .filter(|c| may_remember || !matches!(c, Choice::AllowSession | Choice::AllowAlways))

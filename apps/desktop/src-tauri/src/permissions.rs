@@ -26,6 +26,9 @@ pub const MAX_AUDIT_PAGE: u32 = 500;
 pub enum PromptEvent {
     /// A question needs an answer.
     Prompt { prompt: PendingPrompt },
+    /// A question no longer waits although nobody answered it (it timed
+    /// out, or the chat that asked was stopped).
+    Withdrawn { id: u64 },
     /// The emergency stop was switched on or off.
     Stopped { stopped: bool },
 }
@@ -192,19 +195,24 @@ pub fn parse_scope(scope: &str) -> Result<Scope, AppError> {
 /// is withdrawn at once, which refuses the request.
 pub fn install_notifier(app: &AppHandle) {
     let handle = app.clone();
-    app.state::<AppState>()
-        .permissions
-        .set_notifier(move |prompt: &PendingPrompt| {
-            let state = handle.state::<AppState>();
-            let delivered = state.send_prompt_event(PromptEvent::Prompt {
-                prompt: prompt.clone(),
-            });
-            if delivered {
-                crate::shell::show_main_window(&handle);
-            } else {
-                state.permissions.cancel_prompt(prompt.id);
-            }
+    let broker = &app.state::<AppState>().permissions;
+    broker.set_withdrawn_notifier(move |id| {
+        handle
+            .state::<AppState>()
+            .send_prompt_event(PromptEvent::Withdrawn { id });
+    });
+    let handle = app.clone();
+    broker.set_notifier(move |prompt: &PendingPrompt| {
+        let state = handle.state::<AppState>();
+        let delivered = state.send_prompt_event(PromptEvent::Prompt {
+            prompt: prompt.clone(),
         });
+        if delivered {
+            crate::shell::show_main_window(&handle);
+        } else {
+            state.permissions.cancel_prompt(prompt.id);
+        }
+    });
 }
 
 /// Stops everything at once: running chats, downloads, recordings and
@@ -272,6 +280,10 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"type": "stopped", "stopped": true})
+        );
+        assert_eq!(
+            serde_json::to_value(PromptEvent::Withdrawn { id: 7 }).unwrap(),
+            serde_json::json!({"type": "withdrawn", "id": 7})
         );
     }
 

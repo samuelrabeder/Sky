@@ -7,6 +7,7 @@ import { formatShortcut } from "../lib/shortcut";
 import type { AppSettings, SettingsPatch, VoiceLanguage, VoiceSettings } from "../lib/types";
 import { voiceBlocker, type VoiceBlocker, type VoiceStatus } from "../lib/voice";
 import { Field, inputClass, secondaryButton } from "./AddProviderForm";
+import { SpeechModelCard, useSpeechModel } from "./SpeechModelCard";
 
 interface Props {
   settings: AppSettings | null;
@@ -29,6 +30,7 @@ export function VoiceSection({ settings, settingsError, onSave }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const languageId = useId();
+  const model = useSpeechModel();
 
   const refresh = useCallback(() => {
     if (!isTauri()) return;
@@ -70,7 +72,13 @@ export function VoiceSection({ settings, settingsError, onSave }: Props) {
     save(patch).catch(() => undefined);
   };
 
-  const blocker = voice.enabled && status ? voiceBlocker(status) : null;
+  // Sky's own folder: the card below says what is missing and fetches it.
+  const showModel =
+    model?.managed === true &&
+    status?.available === true &&
+    (voice.enabled || model.state !== "missing" || model.completed > 0);
+  const found = voice.enabled && status ? voiceBlocker(status) : null;
+  const blocker = found?.kind === "modelsMissing" && showModel ? null : found;
   const hotkey = status?.hotkey;
 
   return (
@@ -99,6 +107,8 @@ export function VoiceSection({ settings, settingsError, onSave }: Props) {
           {blockerText(blocker, t)}
         </p>
       )}
+
+      {showModel && <SpeechModelCard model={model} />}
 
       {voice.enabled && (
         <>

@@ -69,6 +69,8 @@ Global shortcut: at startup, after the show/hide shortcut, Sky registers the fir
 
 Every decision is recorded: time, capability, scope, source, tainted, allowed, reason. **Never the request summary** (it may hold user content). Stored in `permission_audit`, at most 5000 rows and 90 days; *Recent decisions* in Settings shows it, *Clear* deletes it.
 
+The first consumer is the chat: `sky_agent::run` asks for every tool call ([ADR 0014](../adr/0014-tools-in-the-chat.md)).
+
 ## API for consumers (automation, voice, screen, memory)
 
 ```rust
@@ -96,13 +98,15 @@ Rules for consumers:
 - Outbound URLs go through `network::check_outbound`.
 - Before capturing, check every window with `screen::ScreenPrivacy::check`; excluded windows are masked or the capture is refused.
 - Mark taint whenever untrusted content enters the task; never clear it within the task.
+- When what is read leaves this computer, name the receiver with `.recipient(Some("Name (host)"))`. Remembered allows are then ignored and none is offered; refusals still apply.
+- Dropping the future of `authorize` withdraws the question and records *Withdrawn*.
 - Write a summary that says exactly what will happen, in plain language.
 
 ## IPC
 
 | Command | Purpose |
 |---|---|
-| `watch_permission_prompts(onEvent)` | Channel for `{type:"prompt", prompt}` and `{type:"stopped", stopped}`; resends waiting questions |
+| `watch_permission_prompts(onEvent)` | Channel for `{type:"prompt", prompt}`, `{type:"withdrawn", id}` (the question is over without an answer) and `{type:"stopped", stopped}`; resends waiting questions |
 | `permission_overview` | Capabilities with risk, entries, waiting questions, stop state |
 | `resolve_permission_prompt(promptId, choice)` | Answer a question; refused if the choice was not offered |
 | `set_permission(capability, scope, mode)` | Settings; `allow*` refused for Critical |

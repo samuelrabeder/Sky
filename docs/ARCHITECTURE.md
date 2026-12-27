@@ -17,7 +17,7 @@ This document describes both what exists today and the target architecture. Ever
 
 | Area | Exists | Planned |
 |---|---|---|
-| Workspace crates | `sky-providers`, `sky-store`, `sky-agent` (tool interface only), `sky-desktop` (Tauri shell) | `sky-permissions`, `sky-assets`, `sky-integrations`, `sky-hw`, `sky-resources`, `sky-memory`, `sky-voice`, `sky-screen`, `sky-automation` |
+| Workspace crates | `sky-providers`, `sky-store`, `sky-agent`, `sky-desktop` (Tauri shell) | `sky-permissions`, `sky-assets`, `sky-integrations`, `sky-hw`, `sky-resources`, `sky-memory`, `sky-voice`, `sky-screen`, `sky-automation` |
 | Providers | Ollama; OpenAI-compatible family (LM Studio, llama.cpp, OpenAI, OpenRouter, DeepSeek, Mistral, custom); Anthropic; Gemini. Request types for image, audio, tool calls and structured output ([ADR 0010](adr/0010-chat-content-parts-tools-structured-output.md)) | Using tools and audio from the app (the chat command refuses them from the WebView until ch. 09/13) |
 | Chat | Streaming chat with attachments and vision, cancel, persistent conversations in `sky-store` (migration 3): history, search, branching, export, temporary chats (ch. 07 part 3); recall from memory (ch. 08) | Tools, structured output |
 | Modes | – | Chat, Assist, Agent |
@@ -31,9 +31,9 @@ Cargo.toml                 Rust workspace                              (exists)
 crates/
   sky-providers/           Provider trait, registry, presets, protocol modules, tests (exists)
   sky-store/               SQLite settings store, versioned migrations (exists)
-  sky-agent/               Tool interface (exists); pipeline, modes (planned, ch. 13)
+  sky-agent/               Tool interface, tool loop, built-in tools (exist); modes (planned, ch. 13)
   sky-permissions/         Permission broker, audit, StopSignal        (planned, ch. 11)
-  sky-assets/              Verified model downloader                   (planned, ch. 09)
+  sky-assets/              Verified model downloader                   (exists)
   sky-integrations/        MCP client, extension host                  (planned, ch. 13)
   sky-automation/          Executors for input/app control             (planned, ch. 12)
   sky-screen/              Capture and accessibility-tree reading      (planned, ch. 10)
@@ -106,7 +106,7 @@ The UI never talks to the network. All provider traffic originates in Rust.
 +----------+            +--------------+
 ```
 
-Dependency direction: the shell depends on the crates; `sky-agent` depends on `sky-providers` today, and later on `sky-permissions`, `sky-automation`, `sky-screen` and `sky-memory`; executors, capture (`sky-screen`), microphone (`sky-voice`), memory writes and tools all depend on `sky-permissions`, which depends on none of them; `sky-memory` reads conversations through `sky-store` and opens no database of its own; no crate depends on the shell. Crates contain no Tauri types, so they can be tested without a window.
+Dependency direction: the shell depends on the crates; `sky-agent` depends on `sky-providers` and `sky-permissions` today, and later on `sky-automation`, `sky-screen` and `sky-memory`; executors, capture (`sky-screen`), microphone (`sky-voice`), memory writes and tools all depend on `sky-permissions`, which depends on none of them; `sky-memory` reads conversations through `sky-store` and opens no database of its own; no crate depends on the shell. Crates contain no Tauri types, so they can be tested without a window.
 
 ## Crates
 
@@ -114,11 +114,11 @@ Dependency direction: the shell depends on the crates; `sky-agent` depends on `s
 |---|---|---|
 | `sky-providers` | `Provider` trait, registry, presets, capability model, error model, Ollama, OpenAI-compatible, Anthropic and Gemini clients | Exists |
 | `sky-store` | SQLite database `sky.db`: versioned migrations, settings with per-key defaults, corrupt-file recovery, reserved permission/consent tables ([ADR 0005](adr/0005-settings-store-and-model-management.md)), conversations ([ADR 0013](adr/0013-conversation-persistence.md)). **Owner of `sky.db`:** settings, permissions and conversations (migration 3, ch. 07 part 3). Memory and documents live in their own files (`memory.db`, `documents.db`), opened through the same `open_database` ([ADR 0030](adr/0030-memory-engine.md)) | Exists (settings, conversations) |
-| `sky-agent` | Tool interface (`ToolSpec`, registry, JSON-schema subset, validated `Action`s; never executes) | Exists ([ADR 0010](adr/0010-chat-content-parts-tools-structured-output.md)) |
-| `sky-agent` (pipeline) | Modes, the agent pipeline, step limits, verification | Planned (ch. 13) |
+| `sky-agent` | Tool interface (`ToolSpec`, registry, JSON-schema subset, validated `Action`s; [ADR 0010](adr/0010-chat-content-parts-tools-structured-output.md)); the loop between a model and its tools with broker decisions and limits, and the read-only built-in tools ([ADR 0014](adr/0014-tools-in-the-chat.md)) | Exists |
+| `sky-agent` (modes) | Assist and Agent mode, planning, verification of effects | Planned (ch. 13) |
 | `sky-permissions` | Permission broker, risk classifier, audit log, `StopSignal` (emergency stop). Standalone crate without Tauri or database dependency | Exists in the security PR; a copy rides along in the memory PR until that one is in |
 | `sky-automation` | Platform executors for input and app control; take approval tokens minted by the broker | Planned (ch. 12) |
-| `sky-assets` | Shared downloader with checksum, licence display, progress, cancel, resume | Planned (ch. 09) |
+| `sky-assets` | Pinned model files (size, SHA-256, licence, source) and their verified download: progress, stop, resume, repair, delete. Contains no UI and starts nothing by itself | Exists (speech model) |
 | `sky-integrations` | MCP client and extension host; tools register through `sky-agent::tool` | Planned (ch. 13) |
 | `sky-resources` | `ResourceReporter` trait and `ResourceGovernor`: profiles, budgets, idle unloading, pressure warnings | Planned (ch. 14/17) |
 | `sky-screen` | Screen capture, accessibility-tree reader, secure-field filtering, frame gating | Planned (ch. 10) |

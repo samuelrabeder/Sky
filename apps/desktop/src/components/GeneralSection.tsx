@@ -202,6 +202,17 @@ export function GeneralSection({
         <p className="text-[11px] text-muted">{t.settings.autoCompressHint}</p>
       </fieldset>
 
+      <fieldset className="flex flex-col gap-1.5" aria-busy={pending}>
+        <legend className="mb-1 text-[12px] font-semibold">{t.tools.settings.legend}</legend>
+        <Toggle
+          label={t.tools.settings.enable}
+          checked={settings.tools.enabled}
+          disabled={pending}
+          onChange={(enabled) => void save({ tools: { enabled } })}
+        />
+        <p className="text-[11px] text-muted">{t.tools.settings.hint}</p>
+      </fieldset>
+
       <SystemPromptField
         value={settings.systemPrompt}
         keptDraft={systemPromptDraft}

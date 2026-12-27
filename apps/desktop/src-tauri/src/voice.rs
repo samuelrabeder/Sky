@@ -11,7 +11,8 @@
 //!   method switcher, a session that forbids global grabs) is reported with a suggestion, never
 //!   silently dropped;
 //! * models are loaded on the first recording and released after [`IDLE_UNLOAD`] without one.
-//!   Without the models folder filled (`docs/VOICE.md`) the status lists what is missing.
+//!   Without the models folder filled the status lists what is missing; the settings offer the
+//!   download ([`crate::speech_model`]).
 //!
 //! Builds without the Cargo feature `voice` have no recognizer: the status says so and recordings
 //! fail with a clear message. Everything else (settings, key handling, events) is the same.
@@ -32,6 +33,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::events::{EmitSkyEvent, Namespace, Topic};
 use crate::features::dot::Microphone;
+use crate::speech_model::{ModelStatus, SpeechModel};
 use crate::state::AppState;
 
 /// Models are released after this long without a recording (they take about 900 MB).
@@ -337,6 +339,12 @@ impl VoiceState {
         }
     }
 
+    /// Lets go of the model files, before they are replaced or deleted. A running recording is
+    /// thrown away. May block briefly.
+    pub fn unload(&self) {
+        self.dictation.unload();
+    }
+
     pub fn is_enabled(&self) -> bool {
         lock(&self.inner).settings.enabled
     }
@@ -550,7 +558,25 @@ pub fn setup(app: &AppHandle) {
         tracing::warn!("voice settings unreadable, using defaults: {e}");
         VoiceSettings::default()
     });
-    let models = models_dir(state.data_dir.as_deref(), std::env::var_os(MODELS_ENV));
+    let env = std::env::var_os(MODELS_ENV).filter(|v| !v.is_empty());
+    // A folder the user named is theirs: Sky reads it, but does not download into it.
+    let managed = env.is_none();
+    let models = models_dir(state.data_dir.as_deref(), env);
+    let listener = {
+        let app = app.clone();
+        Arc::new(move |status: &ModelStatus| {
+            if let Err(e) = app.emit_sky_event(Topic::new(Namespace::Voice, "model"), status) {
+                tracing::warn!("could not send the speech model status: {e}");
+            }
+        })
+    };
+    let model = SpeechModel::new(
+        sky_assets::SPEECH_MODEL,
+        models.clone().filter(|_| managed),
+        listener,
+    );
+    model.end_with(&state.stop);
+    app.manage(model);
     app.manage(VoiceState::new(app, settings.clone(), models));
     let handle = app.clone();
     state

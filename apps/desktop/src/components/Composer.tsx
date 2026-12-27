@@ -19,7 +19,7 @@ import { pasteTakesFiles } from "../lib/clipboard";
 import { useDictation } from "../hooks/useDictation";
 import { canAutoSend, insertDictation } from "../lib/voice";
 import { ContextMeter } from "./ContextMeter";
-import { ArrowUp, Close, Microphone, Paperclip, Pause, Play, Square } from "./icons";
+import { ArrowUp, Close, Microphone, Paperclip, Pause, Play, Square, Wrench } from "./icons";
 
 /** What a sent message carries besides its typed text. */
 export interface Outgoing {
@@ -68,6 +68,8 @@ interface Props {
    * be sent without a click (see `canAutoSend`).
    */
   voice?: { enabled: boolean; autoSend: boolean; localModel: boolean } | null;
+  /** Tools in this chat (ADR 0014). Null hides the switch; `supported` false means the model cannot use them. */
+  tools?: { on: boolean; supported: boolean; onToggle: () => void } | null;
 }
 
 const chip =
@@ -92,8 +94,9 @@ export function Composer({
   contextWindow,
   pause,
   voice = null,
+  tools = null,
 }: Props) {
-  const { chat, voice: v } = useT();
+  const { chat, voice: v, tools: tt } = useT();
   const t = chat.composer;
   const [state, setState] = useState<ComposerText>({ text: "", stash: null });
   const [attached, setAttached] = useState<ComposerAttachments>(NO_ATTACHMENTS);
@@ -472,6 +475,18 @@ export function Composer({
               <Microphone width={17} height={17} />
             </RoundButton>
           )}
+          {tools && (
+            <RoundButton
+              label={tt.toggle}
+              title={!tools.supported ? tt.unsupported : tools.on ? tt.toggleOn : tt.toggleOff}
+              subtle
+              pressed={tools.on}
+              disabled={disabled || busy || !tools.supported}
+              onClick={tools.onToggle}
+            >
+              <Wrench width={17} height={17} />
+            </RoundButton>
+          )}
           <div className="flex-1" />
           {busy ? (
             <>
@@ -567,6 +582,8 @@ const Thumb = memo(function Thumb({ image }: { image: DraftImage }) {
 
 function RoundButton(props: {
   label: string;
+  /** Tooltip when it says more than the label. */
+  title?: string;
   onClick: () => void;
   disabled?: boolean;
   /** A toggle button: its state, announced as pressed or not. */
@@ -576,12 +593,14 @@ function RoundButton(props: {
   children: React.ReactNode;
 }) {
   const look = props.subtle
-    ? "text-muted hover:bg-hover hover:text-fg"
+    ? props.pressed
+      ? "bg-hover text-fg"
+      : "text-muted hover:bg-hover hover:text-fg"
     : "bg-ink text-ink-fg hover:opacity-85";
   return (
     <button
       type="button"
-      title={props.label}
+      title={props.title ?? props.label}
       aria-label={props.label}
       onClick={props.onClick}
       disabled={props.disabled}

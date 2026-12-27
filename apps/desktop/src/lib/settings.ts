@@ -96,6 +96,9 @@ export function changedFields(current: AppSettings, patch: SettingsPatch): Setti
   if (patch.voice !== undefined && !sameVoice(patch.voice, current.voice)) {
     out.voice = patch.voice;
   }
+  if (patch.tools !== undefined && patch.tools.enabled !== current.tools.enabled) {
+    out.tools = patch.tools;
+  }
   if (patch.systemPrompt !== undefined && patch.systemPrompt.trim() !== current.systemPrompt.trim()) {
     out.systemPrompt = patch.systemPrompt;
   }

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { AppSettings } from "../../src/lib/types";
+import { defaultScenario } from "../../src/lab/harness/backend";
 import { callsOf, chatCalls, composer, openReady, replies, setScenario, stream } from "./harness";
 
 const BASE: AppSettings = {
@@ -12,6 +13,7 @@ const BASE: AppSettings = {
   firstRunCompleted: true,
   systemPrompt: "",
   autoCompress: true,
+  tools: { enabled: false },
   resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
   voice: { enabled: true, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
 };
@@ -162,9 +164,11 @@ test.describe("settings", () => {
     expect(patch.patch.voice).toEqual({ enabled: true, pttHotkey: "Control+Space", autoSend: false, language: "auto" });
   });
 
-  test("missing models are explained", async ({ page }) => {
+  test("missing models in a folder of the user are explained", async ({ page }) => {
+    const { speechModel } = defaultScenario();
     await openReady(page, {
       settings: withVoice({}),
+      speechModel: { ...speechModel, state: "missing", completed: 0, managed: false },
       voice: {
         available: true,
         modelsMissing: ["silero_vad.onnx"],
@@ -176,6 +180,64 @@ test.describe("settings", () => {
     await openVoiceTab(page);
     await expect(page.getByText(/voice models are not installed/)).toBeVisible();
     await expect(page.getByText(/silero_vad\.onnx/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Speech model" })).toHaveCount(0);
+  });
+
+  test("the speech model is downloaded only on request, with its licences shown first", async ({ page }) => {
+    const { speechModel } = defaultScenario();
+    await openReady(page, {
+      settings: withVoice({}),
+      speechModel: { ...speechModel, state: "missing", completed: 0 },
+    });
+    await openVoiceTab(page);
+    const card = page.getByRole("region", { name: "Speech model" });
+    await expect(card.getByText(/Licence: CC BY 4\.0/)).toBeVisible();
+    await expect(card.getByText(/Licence: MIT/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    expect(await callsOf(page, "voice_model_install")).toHaveLength(0);
+
+    await card.getByRole("button", { name: "Download (672 MB)" }).click();
+    const stop = card.getByRole("button", { name: "Stop" });
+    await expect(stop).toBeFocused();
+    expect(await callsOf(page, "voice_model_install")).toHaveLength(1);
+    expect(await callsOf(page, "voice_model_cancel")).toHaveLength(0);
+
+    await voiceEvent(page, "model", { ...speechModel, state: "downloading", completed: 336_125_623 });
+    await expect(card.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+    await voiceEvent(page, "model", speechModel);
+    await expect(card.getByText("Installed (672 MB).")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Check files" })).toBeFocused();
+  });
+
+  test("a stopped or failed download can be continued", async ({ page }) => {
+    const { speechModel } = defaultScenario();
+    await openReady(page, {
+      settings: withVoice({}),
+      speechModel: { ...speechModel, state: "downloading", completed: 100_000_000 },
+    });
+    await openVoiceTab(page);
+    const card = page.getByRole("region", { name: "Speech model" });
+    await card.getByRole("button", { name: "Stop" }).click();
+    await expect(card.getByText(/^100 MB are already here/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Continue download" })).toBeVisible();
+    await voiceEvent(page, "model", { ...speechModel, state: "missing", completed: 100_000_000, problem: "network" });
+    await expect(card.getByRole("alert")).toContainText("could not be reached");
+    await card.getByRole("button", { name: "Continue download" }).click();
+    await expect(card.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("the speech model is deleted after a second click", async ({ page }) => {
+    await openReady(page, { settings: withVoice({ enabled: false }) });
+    await openVoiceTab(page);
+    const card = page.getByRole("region", { name: "Speech model" });
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Keep" }).click();
+    expect(await callsOf(page, "voice_model_remove")).toHaveLength(0);
+    await card.getByRole("button", { name: "Delete" }).click();
+    await card.getByRole("button", { name: "Delete now" }).click();
+    // Voice input is off and nothing is left: nothing to offer.
+    await expect(card).toHaveCount(0);
+    expect(await callsOf(page, "voice_model_remove")).toHaveLength(1);
   });
 
   test("a taken key is reported with a suggestion that can be used", async ({ page }) => {
@@ -216,5 +278,14 @@ test.describe("settings", () => {
     });
     await openVoiceTab(page);
     await expect(page.getByText(/no speech recognizer/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Speech model" })).toHaveCount(0);
+  });
+
+  test("a build without the recognizer has no voice tab while voice input is off", async ({ page }) => {
+    const { voice } = defaultScenario();
+    await openReady(page, { settings: withVoice({ enabled: false }), voice: { ...voice, available: false } });
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("tab", { name: "Resources" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Voice" })).toHaveCount(0);
   });
 });

@@ -16,7 +16,7 @@ Sky is designed to keep your data on your machine. This document states what Sky
 - **Reasoning** text that a model produces is shown to you but never sent back to the model.
 - **API keys** are stored in the operating system's credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service), never in Sky's config file, local storage or logs. If no credential store is available, Sky refuses to save the key. A key is never sent over plain `http` to another machine.
 - **The WebView has no network access.** The Content Security Policy allows only Tauri IPC. See [ADR 0003](adr/0003-backend-owns-network.md).
-- **No automatic update checks and no other background network calls.** Sky contacts only the providers you configured: a status check and model list when the window opens, gains focus or you open the picker, and chat requests. "Detect local servers" in Settings probes a fixed set of ports on `127.0.0.1` only when you press it.
+- **No automatic update checks and no other background network calls.** Sky contacts only the providers you configured: a status check and model list when the window opens, gains focus or you open the picker, and chat requests. The one exception is the speech model: Sky downloads it from `huggingface.co` and `github.com` when you click the download button in Settings → Voice (below). "Detect local servers" in Settings probes a fixed set of ports on `127.0.0.1` only when you press it.
 
 ### What is stored locally today
 
@@ -33,6 +33,8 @@ Sky is designed to keep your data on your machine. This document states what Sky
 | Memories (only after you turn memory on in Settings → Memory) | `memory/memory.db` and `memory/backups/` in the app data directory (plain SQLite, not encrypted; owner-only on Linux and macOS) | Only what you add yourself. Used with models on this computer; sent to a cloud provider only after you also turn on **Also send memories to cloud services**. View, search, edit, delete and export there. A memory you forget stays in the backups until they rotate; **Delete everything** removes the backups too. "Temporary" memories are never written |
 
 Ollama itself keeps its models and may keep its own logs; that is outside Sky's control. **Downloading a model** in Settings → Models asks your Ollama server to fetch it from Ollama's model library; that network request is made by Ollama, not by Sky, and only when you start it.
+
+**Downloading the speech model** in Settings → Voice is a request Sky makes itself, to `huggingface.co` and `github.com` (and the storage servers they redirect to), only when you click the download button. The servers see your IP address and the file names, as with any download; Sky sends nothing about you or your chats. After that, speech recognition needs no network.
 
 ## Planned features and their privacy rules
 

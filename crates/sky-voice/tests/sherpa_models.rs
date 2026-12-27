@@ -5,7 +5,7 @@
 
 use sky_voice::metrics::wer;
 use sky_voice::sherpa::*;
-use sky_voice::stt::Recognizer;
+use sky_voice::stt::{Recognizer, StreamingConfig, StreamingTranscriber};
 use sky_voice::tts::{SpeakOptions, Synthesizer};
 use sky_voice::types::Language;
 use sky_voice::vad::Vad;
@@ -66,6 +66,26 @@ fn parakeet_transcribes_german_and_english() {
     assert!(!t.text.is_empty());
 }
 
+/// Longer than one segment: every repetition must be in the text, wherever the cuts fall.
+#[test]
+fn long_dictation_is_transcribed_completely() {
+    let Some(d) = models() else { return };
+    let dir = d.join("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8");
+    let rec = SherpaRecognizer::load(&dir, &RecognizerKind::Parakeet, 4).unwrap();
+    let mut sentence = read_wav(&dir.join("test_wavs/de.wav"));
+    sentence.resize(sentence.len() + 8_000, 0.0);
+    let audio = sentence.repeat(25);
+    let mut t = StreamingTranscriber::new(rec, StreamingConfig::default(), Language::German);
+    t.begin(&[]);
+    for piece in audio.chunks(32_000) {
+        t.push(piece).unwrap();
+    }
+    let f = t.finish().unwrap();
+    eprintln!("{} s: {:?} ({} ms)", f.audio_ms / 1000, f.text, f.decode_ms);
+    assert!(f.audio_ms > 60_000);
+    assert_eq!(f.text.matches("Wurst").count(), 25);
+}
+
 #[test]
 fn silero_vad_flags_speech_but_not_silence() {
     let Some(d) = models() else { return };
@@ -76,7 +96,9 @@ fn silero_vad_flags_speech_but_not_silence() {
     audio.extend(&speech);
     audio.extend(vec![0.0f32; 16_000]);
     let flags: Vec<bool> = audio
-        .chunks_exact(160)
+        .as_chunks::<160>()
+        .0
+        .iter()
         .map(|f| v.process(f).unwrap())
         .collect();
     let silence_start = flags[..90].iter().filter(|b| **b).count();

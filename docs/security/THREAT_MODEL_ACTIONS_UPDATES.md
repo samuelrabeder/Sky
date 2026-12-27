@@ -54,7 +54,7 @@ Who may attack: whoever controls the network, the download host or the repositor
 | U3 | Signing key lost or replaced | None | Installed copies cannot be updated any more. A planned change needs one release signed with the old key that contains the new one. Document this before the first signed release |
 | U4 | An old, vulnerable version is offered as new | Only higher versions are accepted, and the signature must name the version (`requireSignedVersion`) | Going back to the previous version is possible on purpose, only to the version the saved data belongs to, and only by the user |
 | U5 | Updates are withheld | The time of the last successful check is shown | A host that always answers "no update" is not noticed. Feeds carry no expiry date. Accepted, P3 |
-| U6 | The host holds the connection open or sends without end | A check ends after 20 s | R-52: the download has no time limit, no size limit and no cancel button; it is kept in memory until the signature is checked |
+| U6 | The host holds the connection open or sends without end | A check ends after 20 s | A download ends after 60 s without new data or after 1 GiB (R-52). It has no cancel button, and it is kept in memory until the signature is checked |
 | U7 | The update server learns about the user | Checks are off by default; one request for a JSON file, no identifier | The server sees IP address and time. Stated in `docs/PRIVACY.md` |
 | U8 | A manipulated WebView starts an update | The WebView has only Sky's own commands, not the updater's; the version must be the one that was found; everything is signed | It can start an installation of a genuine newer version. Accepted |
 | U9 | An update breaks Sky or its data | Data copy before the update, detection of repeated crashes, going back | Tested on Linux AppImage only |
@@ -65,7 +65,7 @@ Who may attack: whoever controls the network, the download host or the repositor
 
 | ID | Sev. | Finding | Status |
 |---|---|---|---|
-| R-52 | P3 | The update download has no time or size limit and cannot be cancelled (`run_installer`; the updater plugin 2.14.1 sets no timeout for the download that follows a check). A server that stops sending keeps every update action blocked until Sky is restarted | Open; before the first signed release |
+| R-52 | P3 | The update download has no time or size limit and cannot be cancelled (`run_installer`; the updater plugin 2.14.1 sets no timeout for the download that follows a check). A server that stops sending keeps every update action blocked until Sky is restarted | **Fixed** 2026-12-22 (`updates.rs`, `limited`); three tests, and a real signed AppImage against a server that stopped after 5 MB. A cancel button is still missing |
 
 ## Not checked
 

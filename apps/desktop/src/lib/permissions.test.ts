@@ -27,6 +27,7 @@ const prompt = (id: number, extra: Partial<PendingPrompt> = {}): PendingPrompt =
   summary: "Read a file",
   choices: ["allowOnce", "allowSession", "allowAlways", "deny", "denyAlways"],
   pinned: false,
+  recipient: null,
   requestedAtMs: 1_000_000,
   timeoutSecs: 60,
   ...extra,
@@ -38,6 +39,14 @@ const policy = (capability: Capability, scope: string, mode: PolicyView["mode"])
   mode,
   risk: "medium",
   createdAt: 0,
+});
+
+describe("withdrawn questions", () => {
+  it("leave the queue; an unknown id changes nothing", () => {
+    const state = { prompts: [prompt(1), prompt(2)], stopped: false };
+    expect(applyPromptEvent(state, { type: "withdrawn", id: 1 }).prompts.map((p) => p.id)).toEqual([2]);
+    expect(applyPromptEvent(state, { type: "withdrawn", id: 9 })).toBe(state);
+  });
 });
 
 describe("orderedChoices", () => {

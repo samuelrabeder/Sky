@@ -25,6 +25,7 @@ const base: AppSettings = {
   firstRunCompleted: false,
   systemPrompt: "",
   autoCompress: true,
+  tools: { enabled: false },
   resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
   voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
 };

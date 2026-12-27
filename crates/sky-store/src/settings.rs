@@ -121,6 +121,14 @@ pub struct VoiceSettings {
     pub language: VoiceLanguage,
 }
 
+/// Tools the model may use in a chat (ADR 0014). Off until the user turns
+/// them on; every access to files is asked for on top of that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolSettings {
+    pub enabled: bool,
+}
+
 impl Default for VoiceSettings {
     fn default() -> Self {
         Self {
@@ -181,6 +189,8 @@ pub struct AppSettings {
     pub resources: ResourceSettings,
     /// Voice input (dictation and push-to-talk). Off by default.
     pub voice: VoiceSettings,
+    /// Tools in chats. Off by default.
+    pub tools: ToolSettings,
 }
 
 impl Default for AppSettings {
@@ -197,6 +207,7 @@ impl Default for AppSettings {
             auto_compress: true,
             resources: ResourceSettings::default(),
             voice: VoiceSettings::default(),
+            tools: ToolSettings::default(),
         }
     }
 }
@@ -235,6 +246,9 @@ pub struct SettingsPatch {
     /// Replaces the whole voice settings object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceSettings>,
+    /// Replaces the whole tool settings object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<ToolSettings>,
 }
 
 /// Distinguishes an absent field (`None`) from an explicit `null`
@@ -310,6 +324,9 @@ impl SettingsPatch {
         if let Some(v) = &self.voice {
             settings.voice.clone_from(v);
         }
+        if let Some(v) = self.tools {
+            settings.tools = v;
+        }
     }
 }
 
@@ -376,6 +393,7 @@ mod tests {
                     "vramBudgetMib": null, "idleUnloadSecs": null},
                 "voice": {"enabled": false, "pttHotkey": "Control+Space",
                     "autoSend": false, "language": "auto"},
+                "tools": {"enabled": false},
             })
         );
     }

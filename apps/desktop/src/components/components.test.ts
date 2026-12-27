@@ -62,6 +62,7 @@ const settings: AppSettings = {
   firstRunCompleted: true,
   systemPrompt: "Be brief.",
   autoCompress: true,
+  tools: { enabled: false },
   resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
   voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
 };

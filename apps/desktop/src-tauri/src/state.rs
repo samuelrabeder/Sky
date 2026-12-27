@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::path::{Path, PathBuf};
 
 use futures_util::future::{AbortHandle, AbortRegistration};
+use sky_agent::ToolSet;
 use sky_automation::KillSwitch;
 use sky_permissions::{Broker, Config as PermissionConfig};
 use sky_providers::ProviderError;
@@ -52,6 +53,8 @@ pub struct AppState {
     /// Decides every action that needs the user's permission. Decisions and
     /// the audit log are stored in `store`.
     pub permissions: Broker,
+    /// What a chat with tools may offer the model (ADR 0014).
+    pub tools: ToolSet,
     /// Stops what the broker cannot: running desktop automation (which lets
     /// go of held keys) and the microphone. Triggered together with the
     /// broker's emergency stop, by a panic and before Sky exits.
@@ -123,11 +126,22 @@ impl AppState {
             eprintln!("sky: {w}");
         }
         warnings.extend(permission_warnings);
+        let own_data: Vec<PathBuf> = [config_dir, data_dir]
+            .into_iter()
+            .flatten()
+            .map(Path::to_path_buf)
+            .collect();
+        let tools = sky_agent::builtin::tools(dirs::home_dir().as_deref(), &own_data)
+            .unwrap_or_else(|e| {
+                warnings.push(format!("Tools are not available: {e}"));
+                ToolSet::new()
+            });
         Self {
             providers,
             store,
             data_dir: data_dir.map(Path::to_path_buf),
             permissions,
+            tools,
             stop: KillSwitch::new(),
             prompt_channel: Mutex::new(None),
             active_chats: Mutex::new(HashMap::new()),

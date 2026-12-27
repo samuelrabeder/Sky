@@ -689,3 +689,108 @@ async fn session_grant_replaces_a_stored_entry_for_the_same_key() {
     assert_eq!(views.len(), 1);
     assert_eq!(views[0].mode, Mode::AllowSession);
 }
+
+#[tokio::test]
+async fn a_requester_that_goes_away_withdraws_its_question() {
+    let f = fixture();
+    let withdrawn = Arc::new(Mutex::new(Vec::new()));
+    let seen = withdrawn.clone();
+    f.broker
+        .set_withdrawn_notifier(move |id| seen.lock().unwrap().push(id));
+    let broker = f.broker.clone();
+    let task = tokio::spawn(async move { broker.authorize(file_read("/home/u/a.txt")).await });
+    while f.broker.pending().is_empty() {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let id = f.broker.pending()[0].id;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(f.broker.pending().is_empty());
+    assert_eq!(*withdrawn.lock().unwrap(), [id]);
+    assert_eq!(
+        f.broker.resolve(id, Choice::AllowAlways),
+        Err(BrokerError::NoSuchPrompt),
+        "a late answer grants nothing"
+    );
+    assert!(f.broker.policies().is_empty());
+    let log = f.broker.audit(10);
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].reason, Reason::Cancelled);
+    assert!(!log[0].allowed);
+}
+
+#[tokio::test]
+async fn unanswered_and_cancelled_questions_are_reported_answered_ones_are_not() {
+    let f = fixture_with(
+        Arc::new(MemoryPolicyStore::new()),
+        Config {
+            prompt_timeout: Duration::from_millis(30),
+            ..Config::default()
+        },
+    );
+    let withdrawn = Arc::new(Mutex::new(Vec::new()));
+    let seen = withdrawn.clone();
+    f.broker
+        .set_withdrawn_notifier(move |id| seen.lock().unwrap().push(id));
+    let denied = f
+        .broker
+        .authorize(file_read("/home/u/a.txt"))
+        .await
+        .unwrap_err();
+    assert_eq!(denied.reason, Reason::Timeout);
+    let timed_out = f.prompts.lock().unwrap()[0].id;
+    assert_eq!(*withdrawn.lock().unwrap(), [timed_out]);
+
+    let f = fixture();
+    let withdrawn = Arc::new(Mutex::new(Vec::new()));
+    let seen = withdrawn.clone();
+    f.broker
+        .set_withdrawn_notifier(move |id| seen.lock().unwrap().push(id));
+    ask_and_answer(&f, file_read("/home/u/a.txt"), Choice::Deny)
+        .await
+        .unwrap_err();
+    assert!(withdrawn.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn data_for_a_recipient_is_asked_every_time_and_never_remembered() {
+    let f = fixture();
+    f.broker
+        .set_policy(
+            Capability::FileRead,
+            Scope::Path(crate::abs("/home/u")),
+            Mode::AllowAlways,
+        )
+        .unwrap();
+    let local = file_read("/home/u/a.txt");
+    assert_eq!(
+        f.broker.evaluate(&local),
+        Evaluation::Allow(Reason::GrantAlways)
+    );
+    let remote = local.recipient(Some("Example AI\u{202E} (api.example.com)"));
+    assert_eq!(f.broker.evaluate(&remote), Evaluation::Ask);
+    ask_and_answer(&f, remote.clone(), Choice::AllowOnce)
+        .await
+        .unwrap();
+    {
+        let prompts = f.prompts.lock().unwrap();
+        let shown = prompts[0].recipient.as_deref().unwrap();
+        assert!(shown.starts_with("Example AI") && shown.ends_with("(api.example.com)"));
+        assert!(!shown.contains('\u{202E}'), "display text is cleaned");
+        assert_eq!(
+            prompts[0].choices,
+            [Choice::AllowOnce, Choice::Deny, Choice::DenyAlways]
+        );
+    }
+    // A stored refusal still applies.
+    f.broker
+        .set_policy(Capability::FileRead, Scope::Any, Mode::DenyAlways)
+        .unwrap();
+    f.broker
+        .revoke(Capability::FileRead, &Scope::Path(crate::abs("/home/u")))
+        .unwrap();
+    assert_eq!(
+        f.broker.evaluate(&remote),
+        Evaluation::Deny(Reason::PolicyDeny)
+    );
+}

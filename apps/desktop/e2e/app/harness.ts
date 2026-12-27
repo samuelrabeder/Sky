@@ -54,8 +54,8 @@ export async function callsOf(page: Page, cmd: string): Promise<RecordedCall[]> 
 export interface RecordedChat {
   requestId: string;
   providerId: string;
-  memoryTokens?: number;
   request: { model: string; messages: ChatMessage[]; think?: boolean };
+  options: { tools: boolean; tainted: boolean; memoryTokens?: number };
 }
 
 /** The arguments of every `chat` call so far. */

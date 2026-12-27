@@ -151,7 +151,7 @@ test("a chat request says how much room memories have, and the reply how many we
   await send(page, "What is the build server?");
   await expect(replies(page)).toContainText("2 memories were used");
   // The test model's window (32768) leaves more than memories may take.
-  expect((await chatCalls(page))[0]?.memoryTokens).toBe(800);
+  expect((await chatCalls(page))[0]?.options.memoryTokens).toBe(800);
 });
 
 test("temporary chats and title requests never ask for memory", async ({ page }) => {
@@ -159,13 +159,13 @@ test("temporary chats and title requests never ask for memory", async ({ page })
   await send(page, "Hello");
   await expect.poll(async () => (await chatCalls(page)).length).toBe(2);
   const [chat, title] = await chatCalls(page);
-  expect(chat?.memoryTokens).toBe(800);
-  expect(title).not.toHaveProperty("memoryTokens");
+  expect(chat?.options.memoryTokens).toBe(800);
+  expect(title?.options).not.toHaveProperty("memoryTokens");
 
   await page.getByRole("button", { name: "New temporary chat" }).click();
   await send(page, "Hello");
   await expect.poll(async () => (await chatCalls(page)).length).toBe(3);
-  expect((await chatCalls(page))[2]).not.toHaveProperty("memoryTokens");
+  expect((await chatCalls(page))[2]?.options).not.toHaveProperty("memoryTokens");
 });
 
 test("the decision about cloud providers is left to the backend", async ({ page }) => {
@@ -182,6 +182,7 @@ test("the decision about cloud providers is left to the backend", async ({ page 
       firstRunCompleted: true,
       systemPrompt: "",
       autoCompress: true,
+      tools: { enabled: false },
       resources: { profile: "balanced", ramBudgetMib: null, vramBudgetMib: null, idleUnloadSecs: null },
       voice: { enabled: false, pttHotkey: "Control+Space", autoSend: false, language: "auto" },
     },
@@ -189,7 +190,7 @@ test("the decision about cloud providers is left to the backend", async ({ page 
   await send(page, "Hello");
   await expect(replies(page)).toHaveCount(1);
   // Same call as for a local model: `memory_configure` and the provider decide in Rust.
-  expect((await chatCalls(page))[0]?.memoryTokens).toBe(800);
+  expect((await chatCalls(page))[0]?.options.memoryTokens).toBe(800);
 });
 
 for (const [locale, tab] of [["en-GB", "Memory"], ["de-DE", "Gedächtnis"]] as const) {

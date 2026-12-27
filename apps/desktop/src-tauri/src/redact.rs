@@ -1575,4 +1575,13 @@ mod tests {
         unchanged("A basic understanding of webhooks helps: https://hooks.slack.com/services/ is the prefix.");
         unchanged("The SG.Example class is documented.");
     }
+
+    #[test]
+    fn the_frame_around_untrusted_content_stays_intact() {
+        use sky_permissions::untrusted::{frame, Source};
+        for _ in 0..200 {
+            let framed = frame(Source::File, "nothing secret");
+            assert_eq!(super::redact_text(&framed), framed);
+        }
+    }
 }

@@ -594,7 +594,7 @@ fn stt_thread(
                 }
                 if matches!(backlog, Some(SttJob::Finalize { .. }) | Some(SttJob::Abort)) {
                     // No point decoding a partial right before the final.
-                    let _ = t.push_without_decode(&samples);
+                    t.push_without_decode(&samples);
                     continue;
                 }
                 match t.push(&samples) {

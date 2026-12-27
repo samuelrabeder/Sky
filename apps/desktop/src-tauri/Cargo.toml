@@ -22,10 +22,13 @@ default = []
 voice = ["sky-voice/audio-io", "sky-voice/sherpa"]
 
 [dependencies]
+async-trait.workspace = true
 futures-util.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sky-agent.workspace = true
+sky-assets.workspace = true
 sky-automation.workspace = true
 sky-hw.workspace = true
 sky-memory.workspace = true
@@ -56,3 +59,5 @@ rusqlite.workspace = true
 sky-automation = { workspace = true, features = ["mock"] }
 tauri = { version = "2", features = ["tray-icon", "test"] }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+wiremock.workspace = true

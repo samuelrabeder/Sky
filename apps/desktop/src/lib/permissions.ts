@@ -61,6 +61,8 @@ export interface PendingPrompt {
   choices: Choice[];
   /** An "always ask" entry applies; remembering is not offered. */
   pinned: boolean;
+  /** Who receives what is read, when that is not on this computer; the answer is then never remembered. */
+  recipient: string | null;
   requestedAtMs: number;
   timeoutSecs: number;
 }
@@ -98,7 +100,9 @@ export interface AuditEntry {
   reason: Reason;
 }
 
-export type PromptEvent = { type: "prompt"; prompt: PendingPrompt } | { type: "stopped"; stopped: boolean };
+export type PromptEvent = { type: "prompt"; prompt: PendingPrompt } | { type: "stopped"; stopped: boolean }
+  /** The question is over without an answer: withdrawn, or its time ran out. */
+  | { type: "withdrawn"; id: number };
 
 type PermissionsText = Catalog["permissions"];
 const EN = catalogs.en.permissions;
@@ -193,6 +197,10 @@ export function applyPromptEvent(
       prompts: event.stopped ? [] : state.prompts,
       stopped: event.stopped,
     };
+  }
+  if (event.type === "withdrawn") {
+    const prompts = state.prompts.filter((p) => p.id !== event.id);
+    return prompts.length === state.prompts.length ? state : { ...state, prompts };
   }
   if (state.prompts.some((p) => p.id === event.prompt.id)) return state;
   const prompts = [...state.prompts, event.prompt].sort((a, b) => a.id - b.id);

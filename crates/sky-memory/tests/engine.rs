@@ -979,7 +979,7 @@ fn context_block_is_framed_budgeted_and_counts_as_use() {
     assert!(block.tokens <= 200, "{}", block.tokens);
     assert!(block.items.len() >= 2 && block.items.len() <= 8);
     // Hostile memory text cannot close the block early.
-    assert_eq!(block.text.matches("</untrusted token=").count(), 1);
+    assert_eq!(block.text.matches("</untrusted boundary=").count(), 1);
     // Use is recorded.
     let uid = &block.items[0].uid;
     assert_eq!(f.engine.get(uid).unwrap().access_count, 1);
