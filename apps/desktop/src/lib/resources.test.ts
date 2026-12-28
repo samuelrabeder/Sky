@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  componentName,
   describeNotice,
   formatMib,
   parseBudget,
@@ -22,6 +23,13 @@ describe("formatMib", () => {
     expect(formatMib(2048)).toBe("2 GiB");
     expect(formatMib(12288)).toBe("12 GiB");
     expect(formatMib(-1)).toBe("–");
+  });
+});
+
+describe("componentName", () => {
+  it("names speech recognition in the user's language and leaves models alone", () => {
+    expect(componentName("speech", catalogs.de.resources)).toBe("Spracherkennung");
+    expect(componentName("ollama/qwen3:8b", t)).toBe("ollama/qwen3:8b");
   });
 });
 

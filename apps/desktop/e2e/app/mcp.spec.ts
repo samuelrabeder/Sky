@@ -1,7 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import type { McpServer } from "../../src/lib/types";
-import { callsOf, horizontalOverflow, openApp, openReady, providerError, setScenario } from "./harness";
+import { callsOf, horizontalOverflow, openApp, openReady, providerError, setScenario, violations } from "./harness";
 
 // Settings, Tools: servers that bring more tools. The start question itself is a dialog of the system.
 
@@ -139,8 +138,7 @@ test.describe("in German", () => {
     await page.getByRole("button", { name: "Variable hinzufügen" }).click();
     await page.getByRole("listitem", { name: "Files" }).getByText("1 Werkzeug").click();
     expect(await horizontalOverflow(page)).toEqual([]);
-    const axePage = page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"];
-    expect((await new AxeBuilder({ page: axePage }).analyze()).violations).toEqual([]);
+    expect(await violations(page)).toEqual([]);
     if (process.env.SHOT) for (const [i, name] of ["Verbundene Werkzeug-Server", "Variable hinzufügen"].entries()) {
       await page.getByText(name).last().scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${process.env.SHOT}/mcp-420-${i}.png` });

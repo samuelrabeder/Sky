@@ -3,6 +3,7 @@ import { useLang, useT } from "../i18n";
 import { api, errorMessage, isTauri } from "../lib/api";
 import { onSkyEvent } from "../lib/events";
 import {
+  componentName,
   describeFit,
   describeNotice,
   formatBytesBinary,
@@ -301,8 +302,8 @@ export function ResourcesSection({ settings, settingsError, onSave }: Props) {
               {lastUnload === null
                 ? null
                 : lastUnload.kind === "unloaded"
-                  ? t.unloaded(lastUnload.component, lastUnload.reason)
-                  : t.unloadFailed(lastUnload.component, lastUnload.error)}
+                  ? t.unloaded(componentName(lastUnload.component, t), lastUnload.reason)
+                  : t.unloadFailed(componentName(lastUnload.component, t), lastUnload.error)}
             </p>
           </>
         ) : (

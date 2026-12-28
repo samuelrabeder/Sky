@@ -69,11 +69,13 @@
     "linux": {
       "deb": {
         "section": "utils",
-        "priority": "optional"
+        "priority": "optional",
+        "depends": ["libasound2"]
       },
       "rpm": {
         "epoch": 0,
-        "release": "1"
+        "release": "1",
+        "depends": ["libasound.so.2()(64bit)"]
       },
       "appimage": {
         "bundleMediaFramework": false

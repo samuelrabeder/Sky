@@ -29,7 +29,8 @@ use serde_json::{Map, Value};
 use sky_permissions::untrusted::Taint;
 use sky_permissions::{sanitize_display, Broker, Capability, Evaluation, Reason, Request, Scope};
 use sky_providers::{
-    ChatEvent, ChatMessage, ChatRequest, ChatStream, ProviderError, ToolCall, ToolDefinition, Usage,
+    ChatEvent, ChatMessage, ChatRequest, ChatStream, ProviderError, Role, ToolCall, ToolDefinition,
+    Usage,
 };
 
 use crate::exec::{FailureKind, Plan, ToolFailure, ToolOutput, ToolSet};
@@ -77,6 +78,8 @@ pub struct Session<'a> {
     /// Untrusted content is already part of the conversation.
     pub tainted: bool,
     pub limits: Limits,
+    /// The task folder's grant in the broker, if the chat works in one.
+    pub task: Option<String>,
 }
 
 /// The app around a run.
@@ -86,9 +89,24 @@ pub trait Host: Send + Sync {
     /// removed secrets) stay in the conversation for the following rounds.
     async fn ask(&self, request: &mut ChatRequest) -> Result<ChatStream, ProviderError>;
 
+    /// What the user wrote since the last request, to steer the run. Taken
+    /// between two requests, never while a tool runs.
+    fn steering(&self) -> Vec<Steer> {
+        Vec::new()
+    }
+
     /// Passes an event on. `false` means nobody listens any more, which ends
     /// the run.
     fn emit(&self, event: RunEvent) -> bool;
+}
+
+/// A message of the user that joins a running answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Steer {
+    /// Chosen by the window, to recognise the message again.
+    pub id: String,
+    pub text: String,
 }
 
 /// What happens during a run. Tool calls of the model appear only as steps,
@@ -98,6 +116,8 @@ pub enum RunEvent {
     Chat(ChatEvent),
     /// A step is new or its status changed.
     Step(ToolStep),
+    /// The model gets this message of the user with the next request.
+    Steered(Steer),
 }
 
 /// One tool call as the user sees it.
@@ -133,6 +153,8 @@ pub enum StepReason {
     Refused,
     /// A stored "never allow" applies.
     Blocked,
+    /// The task only plans.
+    Planning,
     /// The question was not answered or could not be shown.
     Unanswered,
     /// The same thing was already refused in this run.
@@ -237,6 +259,10 @@ impl Rejection {
                 StepReason::Blocked,
                 "The user's settings do not allow this. Do not try it again. Answer without it, or say what is missing.",
             ),
+            Reason::TaskPlan => Self::denied(
+                StepReason::Planning,
+                "The user wants a plan first, so nothing can be changed now. Do not try it again. Describe exactly what you would change.",
+            ),
             Reason::InvalidRequest => {
                 Self::failed(StepReason::Failed, "The tool cannot be used for this.")
             }
@@ -315,6 +341,13 @@ pub async fn run(
         turn.reasoning = Some(reply.reasoning).filter(|r| !r.is_empty());
         request.messages.push(turn);
         request.messages.extend(results);
+        for steer in host.steering() {
+            let message = ChatMessage::new(Role::User, steer.text.clone());
+            if !host.emit(RunEvent::Steered(steer)) {
+                return Ok(RunOutcome::Closed);
+            }
+            request.messages.push(message);
+        }
     }
 }
 
@@ -485,11 +518,17 @@ async fn carry_out(
     let mut approvals = Vec::with_capacity(plan.needs.len());
     for need in &plan.needs {
         let key = (need.capability, need.scope.clone());
-        let request = Request::new(need.capability, need.scope.clone())
+        let mut request = Request::new(need.capability, need.scope.clone())
             .source(&format!("tool:{}", action.tool))
             .summary(&plan.summary)
             .tainted(progress.taint.is_tainted())
-            .recipient(session.recipient.as_deref());
+            .task(session.task.as_deref());
+        if need.capability == Capability::FileWrite {
+            // Nothing is read for the model, so nobody receives anything.
+            request.change = plan.change.clone();
+        } else {
+            request = request.recipient(session.recipient.as_deref());
+        }
         if session.broker.evaluate(&request) == Evaluation::Ask {
             if progress.refused.contains(&key) {
                 return Ok(Err(Rejection::denied(

@@ -36,6 +36,7 @@ use crate::audit::{now_ms, AuditEntry, AuditSink, Reason};
 use crate::capability::{Capability, Risk, Scope, ScopeError};
 use crate::change::FileChange;
 use crate::policy::{Mode, PolicyEntry, PolicyStore};
+use crate::task::{Level, TaskGrant, MAX_TASKS, MAX_TASK_ID};
 use crate::text::sanitize_display;
 
 /// Longest description shown in a question; more is cut with an ellipsis.
@@ -68,6 +69,10 @@ impl Choice {
         Choice::Deny,
         Choice::DenyAlways,
     ];
+
+    fn allows(self) -> bool {
+        !matches!(self, Choice::Deny | Choice::DenyAlways)
+    }
 }
 
 /// An action that needs permission.
@@ -87,6 +92,8 @@ pub struct Request {
     /// What a write would do to the file in `scope`. Such a request is asked
     /// every time: an earlier answer was about another change.
     pub change: Option<FileChange>,
+    /// The task that makes the request, if any. Its [`TaskGrant`] may answer.
+    pub task: Option<String>,
 }
 
 impl Request {
@@ -99,6 +106,7 @@ impl Request {
             summary: String::new(),
             recipient: None,
             change: None,
+            task: None,
         }
     }
 
@@ -129,6 +137,12 @@ impl Request {
     #[must_use]
     pub fn change(mut self, change: FileChange) -> Self {
         self.change = Some(change);
+        self
+    }
+
+    #[must_use]
+    pub fn task(mut self, task: Option<&str>) -> Self {
+        self.task = task.map(str::to_owned);
         self
     }
 
@@ -238,6 +252,12 @@ pub enum BrokerError {
     NoSuchPrompt,
     #[error("that answer is not offered for this question")]
     ChoiceNotOffered,
+    #[error("a task needs a short, non-empty id")]
+    InvalidTask,
+    #[error("the emergency stop is active")]
+    Stopped,
+    #[error("at most {MAX_TASKS} tasks can run at once")]
+    TooManyTasks,
     #[error("could not save the permission: {0}")]
     Store(String),
 }
@@ -290,6 +310,7 @@ struct State {
     persistent: Vec<PolicyEntry>,
     session: Vec<PolicyEntry>,
     pending: HashMap<u64, Pending>,
+    tasks: HashMap<String, TaskGrant>,
 }
 
 struct Inner {
@@ -533,6 +554,18 @@ impl Broker {
         if self.inner.stopped.load(Ordering::SeqCst) {
             return Err(Reason::EmergencyStop.into());
         }
+        // Held until the approval exists: a task that was set to plan while
+        // the question was open must not act on a late yes, and one that is
+        // set to plan from now on ends the approval.
+        let state = self.state();
+        let refusal = request
+            .task
+            .as_ref()
+            .and_then(|id| state.tasks.get(id))
+            .and_then(|t| t.refusal(request));
+        if let (Some(reason), true) = (refusal, choice.allows()) {
+            return Err(reason.into());
+        }
         match choice {
             Choice::AllowOnce => Ok(self.issue(request, Reason::UserOnce)),
             Choice::AllowSession => Ok(self.issue(request, Reason::UserSession)),
@@ -705,6 +738,7 @@ impl Broker {
         let keep = |e: &PolicyEntry| !(e.capability == capability && &e.scope == scope);
         state.persistent.retain(keep);
         state.session.retain(keep);
+        state.tasks.clear();
         let removed = before != state.persistent.len() + state.session.len();
         drop(state);
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
@@ -721,6 +755,7 @@ impl Broker {
         let before = state.persistent.len() + state.session.len();
         state.persistent.retain(|e| e.capability != capability);
         state.session.retain(|e| e.capability != capability);
+        state.tasks.clear();
         let removed = before - state.persistent.len() - state.session.len();
         drop(state);
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
@@ -750,6 +785,7 @@ impl Broker {
         state.persistent.retain(|e| !e.mode.allows());
         state.session.retain(|e| !e.mode.allows());
         let removed = before - state.persistent.len() - state.session.len();
+        state.tasks.clear();
         drop(state);
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
         Ok(removed)
@@ -765,6 +801,7 @@ impl Broker {
         let removed = state.persistent.len() + state.session.len();
         state.persistent.clear();
         state.session.clear();
+        state.tasks.clear();
         drop(state);
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
         Ok(removed)
@@ -780,6 +817,65 @@ impl Broker {
         self.inner.audit.clear();
     }
 
+    // ---- tasks -----------------------------------------------------------
+
+    /// Starts a task. Only a click of the user may lead here, and `grant`'s
+    /// folder must come from
+    /// [`crate::paths::PathPolicy::resolve_task_folder`]. A grant the task
+    /// already has is replaced.
+    pub fn begin_task(&self, id: &str, grant: TaskGrant) -> Result<(), BrokerError> {
+        if id.trim().is_empty() || id.len() > MAX_TASK_ID {
+            return Err(BrokerError::InvalidTask);
+        }
+        let mut state = self.state();
+        // Checked under the lock the stop takes, so none slips in behind it.
+        if self.is_stopped() {
+            return Err(BrokerError::Stopped);
+        }
+        if state.tasks.len() >= MAX_TASKS && !state.tasks.contains_key(id) {
+            return Err(BrokerError::TooManyTasks);
+        }
+        if state.tasks.insert(id.to_owned(), grant).is_some() {
+            self.inner.epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    /// Changes the level of a running task. `false`: there is none.
+    pub fn set_task_level(&self, id: &str, level: Level) -> bool {
+        self.change_task(id, |grant| grant.level = level)
+    }
+
+    /// Changes who receives what the task reads, after the user agreed.
+    /// `false`: there is no such task.
+    pub fn set_task_recipient(&self, id: &str, recipient: Option<String>) -> bool {
+        self.change_task(id, |grant| grant.recipient = recipient)
+    }
+
+    fn change_task(&self, id: &str, change: impl FnOnce(&mut TaskGrant)) -> bool {
+        let mut state = self.state();
+        let Some(grant) = state.tasks.get_mut(id) else {
+            return false;
+        };
+        change(grant);
+        // An approval given at the old level must not start anything now.
+        self.inner.epoch.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+
+    pub fn task(&self, id: &str) -> Option<TaskGrant> {
+        self.state().tasks.get(id).cloned()
+    }
+
+    /// Ends a task. `false`: there was none.
+    pub fn end_task(&self, id: &str) -> bool {
+        let ended = self.state().tasks.remove(id).is_some();
+        if ended {
+            self.inner.epoch.fetch_add(1, Ordering::SeqCst);
+        }
+        ended
+    }
+
     // ---- emergency stop --------------------------------------------------
 
     /// Refuses everything until [`Broker::resume`]: waiting questions are
@@ -792,6 +888,7 @@ impl Broker {
         state.session.retain(|e| !e.mode.allows());
         // Dropping the senders wakes the waiting requests with a refusal.
         state.pending.clear();
+        state.tasks.clear();
     }
 
     /// Ends the emergency stop. Only the user may call this.
@@ -847,7 +944,19 @@ fn decide(state: &State, request: &Request) -> (Evaluation, bool) {
         .filter(|e| e.capability == request.capability && e.scope.covers(&request.scope))
         .max_by_key(|e| (e.scope.specificity(), e.mode.strictness()));
     let risk = request.capability.risk();
-    match best.map(|e| e.mode) {
+    let mode = best.map(|e| e.mode);
+    let task = request.task.as_ref().and_then(|id| state.tasks.get(id));
+    if mode != Some(Mode::DenyAlways) {
+        if let Some(reason) = task.and_then(|t| t.refusal(request)) {
+            return (Evaluation::Deny(reason), false);
+        }
+    }
+    if !matches!(mode, Some(Mode::DenyAlways | Mode::AskAlways)) {
+        if let Some(evaluation) = task.and_then(|t| t.answer(request)) {
+            return (evaluation, false);
+        }
+    }
+    match mode {
         Some(Mode::DenyAlways) => (Evaluation::Deny(Reason::PolicyDeny), false),
         Some(Mode::AskAlways) => (Evaluation::Ask, true),
         Some(mode @ (Mode::AllowSession | Mode::AllowAlways)) => {
@@ -885,3 +994,6 @@ fn offered_choices(request: &Request, pinned: bool) -> Vec<Choice> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod task_tests;

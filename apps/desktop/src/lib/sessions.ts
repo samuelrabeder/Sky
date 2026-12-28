@@ -15,6 +15,8 @@ export interface ActiveRequest {
   assistantId: string;
   /** "summarising": the request asks the model to summarise earlier messages (ADR 0007). */
   phase: "summarising" | "streaming";
+  /** The model works with tools: a waiting message can join between two steps (`canSteer`). */
+  steerable?: boolean;
 }
 
 /** What the composer hands over when the user sends. */
@@ -28,6 +30,15 @@ export interface Outgoing {
 export interface QueuedMessage {
   id: string;
   message: Outgoing;
+  providerId: string;
+  model: string;
+  /** Handed to the running reply; it leaves the queue once the model has read it. */
+  steering?: boolean;
+}
+
+/** The task folder of a chat, and the provider and model the user agreed to read for. */
+export interface SessionTask {
+  id: string;
   providerId: string;
   model: string;
 }
@@ -66,6 +77,8 @@ export interface Session {
   saveError: string | null;
   /** The user's choice about tools in this chat; null follows the model (see `toolsOffered`). */
   tools: boolean | null;
+  /** ADR 0023: the folder this chat works in. In memory only, like the permission itself. */
+  task: SessionTask | null;
   /** Messages to send once the running reply is complete, oldest first. In memory only. */
   queue: readonly QueuedMessage[];
   queueHeld: QueueHold | null;
@@ -93,6 +106,7 @@ export function newSession(key: string, temporary = false): Session {
     sendError: null,
     saveError: null,
     tools: null,
+    task: null,
     queue: [],
     queueHeld: null,
     loading: false,
@@ -160,7 +174,7 @@ export function sessionFor(state: SessionsState, conversationId: string): Sessio
 }
 
 /**
- * Sessions that can be forgotten: not shown, no running request or waiting message, and safely in the store (they are
+ * Sessions that can be forgotten: not shown, no running request, waiting message or task folder, and safely in the store (they are
  * read again when opened). Temporary and unsaved chats stay: memory is their only copy (a temporary
  * chat is discarded explicitly when the user leaves it, see App).
  */
@@ -172,6 +186,7 @@ export function collectable(state: SessionsState): string[] {
         s.active === null &&
         !s.loading &&
         !s.temporary &&
+        s.task === null &&
         s.queue.length === 0 &&
         s.saveError === null &&
         (s.conversationId !== null || s.tree.turns.length === 0),

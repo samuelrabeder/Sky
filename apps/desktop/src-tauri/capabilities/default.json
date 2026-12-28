@@ -21,6 +21,7 @@
     "feature-voice",
     "feature-memory",
     "feature-usage",
-    "feature-mcp"
+    "feature-mcp",
+    "feature-folders"
   ]
 }

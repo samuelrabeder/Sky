@@ -57,8 +57,9 @@ pub const MAX_FILES_PER_MESSAGE: usize = 16;
 pub const MAX_FILE_NAME_CHARS: usize = 255;
 /// Largest context summary, as serialised JSON, in bytes.
 pub const MAX_SUMMARY_BYTES: usize = 64 * 1024;
-/// Largest usage record, as serialised JSON, in bytes.
-pub const MAX_USAGE_BYTES: usize = 16 * 1024;
+/// Largest usage record, as serialised JSON, in bytes. It also holds the tool
+/// steps of a reply and the messages that joined it.
+pub const MAX_USAGE_BYTES: usize = 96 * 1024;
 /// Longest conversation or message id, in bytes.
 pub const MAX_ID_LEN: usize = 64;
 /// Most conversations one `list_conversations` call returns.

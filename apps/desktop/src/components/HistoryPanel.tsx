@@ -55,7 +55,10 @@ interface Props {
   onPin: (id: string, pinned: boolean) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   /** Deletes every saved chat and Sky's own copies of the database (R-15). */
-  onDeleteAll: () => Promise<DeleteAllReport>;
+  /** `oldVersions`: also what Sky kept to undo file changes of tasks. */
+  onDeleteAll: (oldVersions: boolean) => Promise<DeleteAllReport>;
+  /** Tasks whose file changes can still be undone. */
+  changedTasks: number;
   /** Resolves with the saved path, or null when the save dialog was cancelled. */
   onExport: (id: string, format: ExportFormat) => Promise<string | null>;
   onSearch: (query: string) => Promise<SearchHit[]>;
@@ -420,10 +423,11 @@ export function HistoryPanel(props: Props) {
           <DeleteAll
             count={conversations.length}
             running={props.streaming.size > 0}
-            onConfirm={async () => {
+            changedTasks={props.changedTasks}
+            onConfirm={async (oldVersions) => {
               setNotice(null);
               try {
-                setNotice(deleteAllNotice(await props.onDeleteAll(), t));
+                setNotice(deleteAllNotice(await props.onDeleteAll(oldVersions), t));
                 setRow(null);
                 focusSearch();
               } catch (err) {
@@ -470,8 +474,19 @@ export function HistoryPanel(props: Props) {
 }
 
 /** "Delete all chats…" with an inline confirmation at the foot of the panel. */
-function DeleteAll({ count, running, onConfirm }: { count: number; running: boolean; onConfirm: () => Promise<void> }) {
+function DeleteAll({
+  count,
+  running,
+  changedTasks,
+  onConfirm,
+}: {
+  count: number;
+  running: boolean;
+  changedTasks: number;
+  onConfirm: (oldVersions: boolean) => Promise<void>;
+}) {
   const t = useT().history;
+  const [oldVersions, setOldVersions] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const textId = useId();
@@ -495,6 +510,18 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
       <p id={textId} className="text-[11px] text-muted">
         {t.deleteAllQuestion(count)}
       </p>
+      {changedTasks > 0 && (
+        <label className="flex items-start gap-1.5 text-[11px]">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-accent"
+            checked={oldVersions}
+            disabled={busy}
+            onChange={(e) => setOldVersions(e.target.checked)}
+          />
+          <span>{t.deleteOldVersions(changedTasks)}</span>
+        </label>
+      )}
       <div className="flex gap-1.5">
         <button
           type="button"
@@ -504,7 +531,7 @@ function DeleteAll({ count, running, onConfirm }: { count: number; running: bool
           disabled={busy || running}
           onClick={() => {
             setBusy(true);
-            void onConfirm().finally(() => {
+            void onConfirm(changedTasks > 0 && oldVersions).finally(() => {
               setBusy(false);
               setConfirming(false);
             });

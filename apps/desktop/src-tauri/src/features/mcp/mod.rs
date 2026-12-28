@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use sky_integrations::builtin::mcp::extension_factory;
 use sky_integrations::{KeyringCredentialStore, LaunchRequest};
@@ -53,6 +54,15 @@ static CONFIRM_OPEN: AtomicBool = AtomicBool::new(false);
 /// of the question depends on it.
 static GERMAN: AtomicBool = AtomicBool::new(false);
 
+/// The system gives the start button the keyboard, and the dialog library
+/// cannot change that. A yes this soon after the question opened is the second
+/// key press or click of the one that asked for it, not an answer (R-54).
+const MIN_READING_TIME: Duration = Duration::from_millis(1200);
+
+fn counts_as_yes(answer: bool, after: Duration) -> bool {
+    answer && after >= MIN_READING_TIME
+}
+
 /// Asks in a dialog of the system: starting a program is more than anything
 /// the web view may decide, even if it were taken over.
 fn confirm_natively(app: &AppHandle, launch: &LaunchRequest) -> bool {
@@ -91,9 +101,11 @@ fn confirm_natively(app: &AppHandle, launch: &LaunchRequest) -> bool {
     if let Some(window) = app.get_webview_window(crate::shell::MAIN_WINDOW) {
         dialog = dialog.parent(&window);
     }
-    let agreed = dialog.blocking_show();
+    let opened = Instant::now();
+    let answer = dialog.blocking_show();
+    let agreed = counts_as_yes(answer, opened.elapsed());
     CONFIRM_OPEN.store(false, Ordering::Release);
-    tracing::info!(agreed, "tool server start answered");
+    tracing::info!(agreed, answer, "tool server start answered");
     agreed
 }
 
@@ -131,4 +143,21 @@ pub async fn mcp_start(
 #[tauri::command]
 pub async fn mcp_stop(mcp: State<'_, McpState>, id: String) -> Result<(), AppError> {
     mcp.stop(&id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_yes_before_the_question_could_be_read_is_a_no() {
+        for (answer, millis, agreed) in [
+            (true, 0, false),
+            (true, 1199, false),
+            (true, 1200, true),
+            (false, 5000, false),
+        ] {
+            assert_eq!(counts_as_yes(answer, Duration::from_millis(millis)), agreed);
+        }
+    }
 }

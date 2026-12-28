@@ -107,6 +107,15 @@ describe("PermissionPrompt", () => {
     expect(html).not.toContain("every file and folder inside");
   });
 
+  it("asks to read when a write tool has no change to show", () => {
+    const edit = { ...base, source: "tool:edit_file", scope: "path:/home/u/p/a.txt" };
+    expect(render({ ...edit, capability: "file.read" })).toContain("wants to read the text of this file");
+    const change = { kind: "modify", added: 1, removed: 0, hunks: [], truncated: false, lineEndings: false } as const;
+    expect(render({ ...edit, capability: "file.write", change: { ...change, hunks: [] } })).toContain(
+      "wants to change this file in the task folder",
+    );
+  });
+
   it("says that a remembered folder covers what is inside", () => {
     const html = render({ ...base, capability: "file.read", scope: "path:/home/u", source: "tool:list_folder" });
     expect(html).toContain("every file and folder inside");

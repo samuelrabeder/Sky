@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useT, type Catalog } from "../i18n";
 import { imageDataUrl } from "../lib/attachments";
 import type { Summary } from "../lib/compress";
-import type { Turn, TurnImage } from "../lib/conversation";
+import type { SteeredMessage, Turn, TurnImage } from "../lib/conversation";
 import type { ToolStep } from "../lib/types";
 import { redactionNotice } from "../lib/notices";
 import type { BranchInfo } from "../lib/tree";
@@ -79,7 +79,7 @@ export function MessageList({
 
   useEffect(() => {
     if (following.current) scrollToEnd();
-  }, [turns.length, last?.content, last?.reasoning, last?.steps, last?.status, scrollToEnd]);
+  }, [turns.length, last?.content, last?.reasoning, last?.steps, last?.steered, last?.status, scrollToEnd]);
 
   useEffect(
     () => () => {
@@ -359,7 +359,9 @@ const Message = memo(function Message(props: MessageProps) {
           </div>
         </details>
       )}
-      {turn.steps && turn.steps.length > 0 && <Steps steps={turn.steps} />}
+      {((turn.steps?.length ?? 0) > 0 || (turn.steered?.length ?? 0) > 0) && (
+        <Steps steps={turn.steps ?? []} steered={turn.steered ?? []} />
+      )}
       <div className="selectable break-words text-[14px] leading-relaxed">
         {waiting ? (
           // While a tool is busy its step says what is going on.
@@ -425,15 +427,28 @@ const Message = memo(function Message(props: MessageProps) {
 });
 
 /** The tool calls of a reply: what was done, with what, and how it ended. */
-function Steps({ steps }: { steps: readonly ToolStep[] }) {
-  const { tools: t } = useT();
+function Steps({ steps, steered }: { steps: readonly ToolStep[]; steered: readonly SteeredMessage[] }) {
+  const { tools: t, folders } = useT();
+  // Only the newest steps are stored: what joined before the first of them comes first.
+  const first = steps[0]?.id ?? Infinity;
+  const added = (step: number | null) =>
+    steered
+      .filter((s) => (step === null ? s.afterStep < first : s.afterStep === step))
+      .map((s) => (
+        <li key={s.id} className="flex flex-wrap items-baseline gap-x-1.5">
+          <span className="font-medium">{folders.steered}</span>
+          <span className="selectable min-w-0 break-words whitespace-pre-wrap text-fg">{s.text}</span>
+        </li>
+      ));
   return (
     <ul aria-label={t.steps} className="flex flex-col gap-0.5 border-l-2 border-line pl-2.5 text-[12px] text-muted">
+      {added(null)}
       {steps.map((step) => {
         const note = stepNote(step, t);
         const problem = step.status === "denied" || step.status === "failed";
         return (
-          <li key={step.id} className="flex flex-wrap items-baseline gap-x-1.5">
+          <Fragment key={step.id}>
+          <li className="flex flex-wrap items-baseline gap-x-1.5">
             <span className="font-medium">{toolLabel(step.tool, t)}</span>
             {step.target !== "" && <span className="selectable min-w-0 break-all">{step.target}</span>}
             {note === null ? (
@@ -442,6 +457,8 @@ function Steps({ steps }: { steps: readonly ToolStep[] }) {
               <span className={problem || step.status === "waiting" ? "text-warn" : undefined}>{note}</span>
             )}
           </li>
+          {added(step.id)}
+          </Fragment>
         );
       })}
     </ul>

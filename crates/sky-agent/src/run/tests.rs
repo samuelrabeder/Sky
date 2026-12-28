@@ -5,12 +5,15 @@ use std::sync::{Arc, Mutex};
 use futures_util::stream;
 use serde_json::json;
 use sky_permissions::untrusted::{Source, Untrusted};
-use sky_permissions::{Choice, Config, MemoryAudit, MemoryPolicyStore, Mode, PendingPrompt};
+use sky_permissions::{
+    Choice, Config, Level, MemoryAudit, MemoryPolicyStore, Mode, PendingPrompt, TaskGrant,
+};
 use sky_providers::Role;
 
 use super::*;
 use crate::exec::{Need, Tool};
 use crate::tool::{Effect, PermissionHint, ToolSpec};
+use crate::workspace::Workspace;
 
 /// What the scripted model answers in one round.
 type Script = Vec<Result<ChatEvent, ProviderError>>;
@@ -57,6 +60,7 @@ struct FakeHost {
     events: Mutex<Vec<RunEvent>>,
     /// Events accepted before the listener goes away.
     listens_for: AtomicU32,
+    steering: Mutex<Vec<Steer>>,
 }
 
 #[async_trait]
@@ -68,6 +72,10 @@ impl Host for FakeHost {
         self.requests.lock().unwrap().push(request.clone());
         let script = self.script.lock().unwrap().pop_front();
         Ok(stream::iter(script.expect("no more rounds expected")).boxed())
+    }
+
+    fn steering(&self) -> Vec<Steer> {
+        std::mem::take(&mut self.steering.lock().unwrap())
     }
 
     fn emit(&self, event: RunEvent) -> bool {
@@ -87,6 +95,7 @@ impl FakeHost {
             requests: Mutex::default(),
             events: Mutex::default(),
             listens_for: AtomicU32::new(u32::MAX),
+            steering: Mutex::default(),
         })
     }
 
@@ -110,7 +119,7 @@ impl FakeHost {
             .iter()
             .filter_map(|e| match e {
                 RunEvent::Step(s) => Some((s.id, s.status, s.reason)),
-                RunEvent::Chat(_) => None,
+                RunEvent::Chat(_) | RunEvent::Steered(_) => None,
             })
             .collect()
     }
@@ -243,6 +252,7 @@ struct Rig {
     limits: Limits,
     recipient: Option<String>,
     tainted: bool,
+    task: Option<String>,
 }
 
 impl Rig {
@@ -288,6 +298,7 @@ impl Rig {
             limits: Limits::default(),
             recipient: None,
             tainted: false,
+            task: None,
         }
     }
 
@@ -298,6 +309,7 @@ impl Rig {
             recipient: self.recipient.clone(),
             tainted: self.tainted,
             limits: self.limits.clone(),
+            task: self.task.clone(),
         };
         let request = ChatRequest {
             model: "m".into(),
@@ -739,4 +751,295 @@ fn tools_that_change_things_must_declare_a_known_capability() {
         false,
     ))))
     .unwrap();
+}
+
+/// Tools in a real task folder that holds `a.txt`.
+struct Task {
+    _dir: tempfile::TempDir,
+    folder: std::path::PathBuf,
+    workspace: Arc<Workspace>,
+}
+
+fn task(rig: &mut Rig) -> Task {
+    let dir = tempfile::tempdir().unwrap();
+    let home = sky_permissions::paths::canonicalize(dir.path()).unwrap();
+    let folder = home.join("project");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), "one\r\ntwo\r\ntwo\r\n").unwrap();
+    let workspace =
+        Arc::new(Workspace::open(&home.join("undo"), "1", &folder, Some(&home), &[], 0).unwrap());
+    rig.tools = crate::builtin::tools_in_folder(Some(&home), &[], &workspace).unwrap();
+    Task {
+        _dir: dir,
+        folder,
+        workspace,
+    }
+}
+
+impl Task {
+    fn text(&self) -> String {
+        std::fs::read_to_string(self.folder.join("a.txt")).unwrap()
+    }
+}
+
+fn edit(id: &str, old: &str, new: &str) -> Result<ChatEvent, ProviderError> {
+    call(
+        id,
+        "edit_file",
+        json!({"path": "a.txt", "old_text": old, "new_text": new}),
+    )
+}
+
+#[tokio::test]
+async fn an_edit_is_shown_asked_every_time_and_written_as_shown() {
+    let mut rig = Rig::new(
+        vec![
+            vec![edit("a", "one\ntwo", "1\nzwei"), done()],
+            vec![edit("b", "1", "eins"), done()],
+            vec![say("ok"), done()],
+        ],
+        &[Choice::AllowOnce; 2],
+    );
+    rig.recipient = Some("Online".into());
+    let task = task(&mut rig);
+    rig.run().await.unwrap();
+    assert_eq!(task.text(), "eins\r\nzwei\r\ntwo\r\n");
+    {
+        let prompts = rig.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 2);
+        let change = prompts[0].change.as_ref().unwrap();
+        assert_eq!(
+            (change.added, change.removed, change.line_endings),
+            (2, 2, false)
+        );
+        assert!(!prompts[0].choices.contains(&Choice::AllowAlways));
+        assert_eq!(prompts[0].capability, Capability::FileWrite);
+        assert_eq!(prompts[0].recipient, None);
+    }
+    let results = rig.host.results();
+    assert_eq!(
+        results[0].content,
+        "The file was changed: 2 lines added, 2 removed."
+    );
+    // Nothing was read for the model, so nothing is tainted.
+    assert!(!rig.prompts.lock().unwrap()[1].tainted);
+    task.workspace.undo(None);
+    assert_eq!(task.text(), "one\r\ntwo\r\ntwo\r\n");
+}
+
+#[tokio::test]
+async fn a_refused_change_is_not_written() {
+    let mut rig = Rig::new(
+        vec![vec![edit("a", "one", "1"), done()], vec![say("ok"), done()]],
+        &[Choice::Deny],
+    );
+    let task = task(&mut rig);
+    rig.run().await.unwrap();
+    assert_eq!(task.text(), "one\r\ntwo\r\ntwo\r\n");
+    assert!(task.workspace.changes().is_empty());
+}
+
+#[tokio::test]
+async fn what_a_failed_edit_says_about_the_file_needs_permission_to_read() {
+    // Not in the file; there twice; already the same.
+    let same = call(
+        "a",
+        "write_file",
+        json!({"path": "a.txt", "content": "one\r\ntwo\r\ntwo\r\n"}),
+    )
+    .unwrap();
+    let cases = [
+        (edit("a", "secret", "x").unwrap(), "does not occur"),
+        (edit("a", "two", "x").unwrap(), "occurs 2 times"),
+        (same, "already has"),
+    ];
+    for (event, told) in cases {
+        for (answer, hears) in [(Choice::AllowOnce, true), (Choice::Deny, false)] {
+            let mut rig = Rig::new(
+                vec![vec![Ok(event.clone()), done()], vec![say("ok"), done()]],
+                &[answer],
+            );
+            let task = task(&mut rig);
+            rig.run().await.unwrap();
+            {
+                let prompts = rig.prompts.lock().unwrap();
+                assert_eq!(prompts[0].capability, Capability::FileRead);
+                assert!(prompts[0].change.is_none());
+            }
+            assert_eq!(
+                rig.host.results()[0].content.contains(told),
+                hears,
+                "{told}"
+            );
+            assert_eq!(task.text(), "one\r\ntwo\r\ntwo\r\n");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_new_file_outside_the_folder_is_refused_without_a_question() {
+    let mut rig = Rig::new(
+        vec![
+            vec![
+                call(
+                    "a",
+                    "write_file",
+                    json!({"path": "../x.txt", "content": "x"}),
+                ),
+                call(
+                    "b",
+                    "write_file",
+                    json!({"path": ".git/hooks/x", "content": "x"}),
+                ),
+                call(
+                    "c",
+                    "write_file",
+                    json!({"path": "src/new.rs", "content": "x\n"}),
+                ),
+                call("d", "read_file", json!({"path": "src/new.rs"})),
+                done(),
+            ],
+            vec![say("ok"), done()],
+        ],
+        &[Choice::AllowOnce; 2],
+    );
+    let task = task(&mut rig);
+    rig.run().await.unwrap();
+    let ends: Vec<_> = rig
+        .host
+        .steps()
+        .into_iter()
+        .filter(|(_, status, _)| matches!(status, Failed | Done))
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            (1, Failed, Some(StepReason::Outside)),
+            (2, Failed, Some(StepReason::Protected)),
+            (3, Done, None),
+            (4, Done, None),
+        ]
+    );
+    assert!(!task.folder.join("../x.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(task.folder.join("src/new.rs")).unwrap(),
+        "x\n"
+    );
+}
+
+#[test]
+fn a_write_without_a_change_to_show_is_never_run() {
+    struct Silent;
+    #[async_trait]
+    impl Tool for Silent {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec {
+                name: "silent".into(),
+                description: "Writes.".into(),
+                parameters: json!({"type": "object", "properties": {}}),
+                permission: PermissionHint {
+                    effect: Effect::Modifies,
+                    capabilities: vec!["file.write".into()],
+                    leaves_device: false,
+                },
+            }
+        }
+        async fn plan(&self, _: Map<String, Value>) -> Result<Plan, ToolFailure> {
+            unreachable!()
+        }
+    }
+    let mut set = ToolSet::new();
+    set.add(Arc::new(Silent)).unwrap();
+    let need = || Need {
+        capability: Capability::FileWrite,
+        scope: file("x"),
+    };
+    let plan = |needs| Plan::new("x", needs, || async { Ok(ToolOutput::note("done")) });
+    let change = || sky_permissions::FileChange::between(None, "x");
+    assert!(!set.plan_matches("silent", &plan(vec![need()])));
+    assert!(set.plan_matches("silent", &plan(vec![need()]).change(change())));
+    assert!(!set.plan_matches("silent", &plan(vec![need(), need()]).change(change())));
+}
+
+/// Reads the file, then changes it.
+fn read_and_edit() -> Vec<Script> {
+    vec![
+        vec![call("a", "read_file", json!({"path": "a.txt"})), done()],
+        vec![edit("b", "one", "1"), done()],
+        vec![say("ok"), done()],
+    ]
+}
+
+#[tokio::test]
+async fn each_level_of_a_task_asks_as_much_as_it_says() {
+    for (level, questions, end, text) in [
+        (
+            Level::Plan,
+            0,
+            (2, Denied, Some(StepReason::Planning)),
+            "one\r\ntwo\r\ntwo\r\n",
+        ),
+        (Level::Ask, 1, (2, Done, None), "1\r\ntwo\r\ntwo\r\n"),
+        (
+            Level::AcceptEdits,
+            0,
+            (2, Done, None),
+            "1\r\ntwo\r\ntwo\r\n",
+        ),
+    ] {
+        let mut rig = Rig::new(read_and_edit(), &[Choice::AllowOnce]);
+        let task = task(&mut rig);
+        // The grant names a service; a write sends nothing to it.
+        rig.recipient = Some("OpenAI (api.openai.com)".into());
+        rig.task = Some("t".into());
+        let grant = TaskGrant {
+            folder: task.folder.clone(),
+            level,
+            recipient: rig.recipient.clone(),
+        };
+        rig.broker.begin_task("t", grant).unwrap();
+        rig.run().await.unwrap();
+        assert_eq!(rig.asked(), questions, "{level:?}");
+        assert_eq!(*rig.host.steps().last().unwrap(), end, "{level:?}");
+        assert_eq!(task.text(), text, "{level:?}");
+        // What Sky wrote without a question can be taken back as well.
+        assert_eq!(
+            task.workspace.changes().len(),
+            usize::from(level != Level::Plan)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_message_of_the_user_joins_the_next_request() {
+    let rig = Rig::new(
+        vec![vec![read("a", "x"), done()], vec![say("ok"), done()]],
+        &[Choice::AllowOnce],
+    );
+    let steer = Steer {
+        id: "q1".into(),
+        text: "Only the first line".into(),
+    };
+    rig.host.steering.lock().unwrap().push(steer.clone());
+    rig.run().await.unwrap();
+    let requests = rig.host.requests.lock().unwrap();
+    assert_eq!(requests[0].messages.len(), 1);
+    let last = requests[1].messages.last().unwrap();
+    assert_eq!(
+        (last.role, last.content.as_str()),
+        (Role::User, "Only the first line")
+    );
+    let events = rig.host.events.lock().unwrap();
+    assert!(events.contains(&RunEvent::Steered(steer)));
+}
+
+#[tokio::test]
+async fn a_message_after_the_last_step_is_left_for_the_next_turn() {
+    let rig = Rig::new(vec![vec![say("ok"), done()]], &[]);
+    rig.host.steering.lock().unwrap().push(Steer {
+        id: "q1".into(),
+        text: "late".into(),
+    });
+    rig.run().await.unwrap();
+    assert_eq!(rig.host.steering.lock().unwrap().len(), 1);
 }

@@ -5,8 +5,12 @@ name: Install lifecycle
 # downgrades where the format allows it and uninstalls, on fresh runners.
 # Nothing is signed or uploaded except the test reports. Runs only in the
 # public repository (AGENTS.md rule 13).
+# Starts after the bundles, not together with them: runners for Apple chips
+# are scarce, and a job that waits too long for one is cancelled.
 on:
-  push:
+  workflow_run:
+    workflows: ["Unsigned bundles"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -23,7 +27,10 @@ env:
 jobs:
   lifecycle:
     name: Lifecycle (${{ matrix.name }})
-    if: github.repository == 'samuelrabeder/Sky'
+    if: >-
+      github.repository == 'samuelrabeder/Sky' &&
+      (github.event_name == 'workflow_dispatch' ||
+      contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -63,7 +70,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev xvfb rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev xvfb rpm
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-21
         with:

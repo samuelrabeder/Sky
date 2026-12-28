@@ -7,13 +7,14 @@ use async_trait::async_trait;
 use futures_util::future::Abortable;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use sky_agent::{Host, Limits, RunEvent, RunOutcome, Session, ToolStep};
+use sky_agent::{Host, Limits, RunEvent, RunOutcome, Session, Steer, ToolStep};
 use sky_providers::{
     ChatEvent, ChatRequest, ChatStream, Provider, ProviderError, ProviderInfo, ProviderKind,
 };
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
+use super::folders::FolderState;
 use super::usage::{metered, Meter, StoreMeter};
 use super::{ChatOutcome, Feature};
 use crate::mcp::McpState;
@@ -43,10 +44,12 @@ pub enum StreamEvent {
 pub enum ToolEvent {
     /// A tool call is new or its status changed.
     ToolStep(ToolStep),
+    /// A message of the user joined the reply ([`steer_chat`]).
+    Steered(Steer),
 }
 
 /// What a chat may do besides answering. Everything is off unless named.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ChatOptions {
     /// The model may use the tools Sky offers. Only possible when the user
@@ -59,7 +62,15 @@ pub struct ChatOptions {
     /// request must not use memory, as for temporary chats, titles and
     /// summaries.
     pub memory_tokens: Option<u32>,
+    /// The open task folder (`folder_open`) the model may write in. Needs
+    /// `tools`.
+    pub folder: Option<String>,
 }
+
+/// Longest message that can join a running reply.
+const MAX_STEER_BYTES: usize = 32 * 1024;
+/// A task takes more steps than a question.
+const FOLDER_LIMITS: (u32, u32) = (25, 50);
 
 /// Streams a completion to `on_event`. Resolves once the stream finished,
 /// failed, or was cancelled through [`cancel_chat`] (or because the window
@@ -80,6 +91,15 @@ pub async fn chat(
     if options.tools {
         check_tools_enabled(&state)?;
     }
+    let folder_tools = match &options.folder {
+        Some(_) if !options.tools => {
+            return Err(ProviderError::InvalidRequest(
+                "a task folder needs tools".into(),
+            ))
+        }
+        Some(id) => Some(app.state::<FolderState>().tools(id)?),
+        None => None,
+    };
     let provider = state.providers.get(&provider_id)?;
     let info = provider.info();
     let host = ChatHost {
@@ -90,6 +110,10 @@ pub async fn chat(
             provider_name: info.name.clone(),
         }),
         provider,
+        steering: {
+            let (app, id) = (app.clone(), request_id.clone());
+            Box::new(move || app.state::<AppState>().take_steering(&id))
+        },
         send: Box::new(move |event| on_event.send(event).is_ok()),
     };
 
@@ -118,13 +142,20 @@ pub async fn chat(
             }
         }
         if options.tools {
-            let tools = app.state::<McpState>().with_tools(&state.tools).await;
+            state.accept_steering(&request_id);
+            let mut limits = Limits::default();
+            if folder_tools.is_some() {
+                (limits.rounds, limits.calls) = FOLDER_LIMITS;
+            }
+            let own = folder_tools.as_ref().unwrap_or(&state.tools);
+            let tools = app.state::<McpState>().with_tools(own).await;
             let session = Session {
                 tools: &tools,
                 broker: &state.permissions,
                 recipient: recipient(&info, &request.model),
                 tainted,
-                limits: Limits::default(),
+                limits,
+                task: options.folder.clone(),
             };
             return Ok(match sky_agent::run(&session, &host, request).await? {
                 RunOutcome::Completed => ChatOutcome::Completed,
@@ -170,6 +201,8 @@ struct ChatHost {
     provider: Arc<dyn Provider>,
     kind: ProviderKind,
     meter: Arc<dyn Meter>,
+    /// Messages of the user that join the reply.
+    steering: Box<dyn Fn() -> Vec<Steer> + Send + Sync>,
     send: Box<dyn Fn(StreamEvent) -> bool + Send + Sync>,
 }
 
@@ -192,10 +225,15 @@ impl Host for ChatHost {
         Ok(metered(stream, self.meter.clone(), request.model.clone()))
     }
 
+    fn steering(&self) -> Vec<Steer> {
+        (self.steering)()
+    }
+
     fn emit(&self, event: RunEvent) -> bool {
         (self.send)(match event {
             RunEvent::Chat(event) => StreamEvent::Chat(event),
             RunEvent::Step(step) => StreamEvent::Tool(ToolEvent::ToolStep(step)),
+            RunEvent::Steered(steer) => StreamEvent::Tool(ToolEvent::Steered(steer)),
         })
     }
 }
@@ -218,7 +256,7 @@ fn check_tools_enabled(state: &AppState) -> Result<(), ProviderError> {
 
 /// Who receives what a tool reads, for the permission question. `None` when
 /// it stays on this computer.
-fn recipient(info: &ProviderInfo, model: &str) -> Option<String> {
+pub(super) fn recipient(info: &ProviderInfo, model: &str) -> Option<String> {
     if !memory::leaves_this_computer(info.kind, model) {
         return None;
     }
@@ -313,6 +351,24 @@ fn keep_event(event: ChatEvent) -> Option<ChatEvent> {
         return None;
     }
     Some(event)
+}
+
+/// Hands a message to a running chat with tools, which reads it after the
+/// step it is at. `false`: the chat takes none (any more), so the message has
+/// to wait for the next turn. `id` comes back in [`ToolEvent::Steered`].
+#[tauri::command]
+pub fn steer_chat(
+    state: State<'_, AppState>,
+    request_id: String,
+    id: String,
+    text: String,
+) -> Result<bool, ProviderError> {
+    if text.trim().is_empty() || text.len() > MAX_STEER_BYTES || id.len() > 128 {
+        return Err(ProviderError::InvalidRequest(
+            "the message is empty or too long to join a reply".into(),
+        ));
+    }
+    Ok(state.steer_chat(&request_id, Steer { id, text }))
 }
 
 /// Stops a running chat. Returns `false` if it had already finished.
@@ -570,12 +626,14 @@ mod tests {
             recipient: recipient(&provider.info(), "m"),
             tainted: false,
             limits: Limits::default(),
+            task: None,
         };
         let meter = Arc::new(FakeMeter::default());
         let host = ChatHost {
             provider,
             kind,
             meter: meter.clone(),
+            steering: Box::new(Vec::new),
             send: Box::new(move |event| {
                 window
                     .lock()
@@ -646,6 +704,7 @@ mod tests {
                 full: true,
                 ..FakeMeter::default()
             }),
+            steering: Box::new(Vec::new),
             send: Box::new(|_| true),
         };
         let err = host.ask(&mut plain()).await.err().unwrap();

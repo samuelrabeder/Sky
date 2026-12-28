@@ -64,7 +64,8 @@ features!(
     voice,
     memory,
     usage,
-    mcp
+    mcp,
+    folders
 );
 
 /// Where the generated permission sets go. Inside `permissions/`, so

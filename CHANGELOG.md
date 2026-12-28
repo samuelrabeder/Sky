@@ -8,7 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Permission questions can show what a write would change in a file, line by line, with characters that hide or reorder text spelled out. Each file is accepted or rejected on its own and never remembered as allowed; there are ten minutes to read. No tool writes files yet. Tab stays inside a permission question.
+- Settings › Resources shows the memory of speech recognition on a line of its own, and the resource profile decides when it is released: after two minutes in Eco, at the latest after five.
+- The Linux packages can record: dictation with push to talk, recognised on your computer after you downloaded the speech model (Settings › Voice). Not yet on Windows and macOS.
+- [User guide](docs/USER_GUIDE.md) for projects, the message queue, tools, tool servers and usage limits.
+- Files in a task folder ([ADR 0023](docs/adr/0023-folder-tasks-and-commands.md)): after you pick a folder, the model can create and change text files there. You choose what it may do: **Plan** (only read), **Ask** (every change is shown first) or **Accept edits** (changes without a question, with undo). Changes can be undone per file or for the whole task, also after a restart. The old content is kept in Sky's data folder for 30 days. Files that can start programs always ask.
+- While the model works with tools, a waiting message can be added to the running reply. The model reads it after the current step.
+- Permission questions can show what a write would change in a file, line by line, with characters that hide or reorder text spelled out. Each file is accepted or rejected on its own and never remembered as allowed; there are ten minutes to read. Tab stays inside a permission question.
 - Tool servers ([ADR 0014](docs/adr/0014-tools-in-the-chat.md)): Sky can start local servers that speak the Model Context Protocol and offer their tools to the model. Every start asks in a system dialog that shows the exact command, a call asks before it runs unless you allowed that tool for good, and secrets for a server go to the system's credential store. Settings › Tools adds, starts, stops and removes servers, and can fill the form from the JSON that server projects print in their instructions.
 - Messages can be queued while a reply runs: they wait above the composer and are sent in order when the reply is complete. After a stop, an error or a change of provider or model they wait for a click. They can be edited or removed, and are kept in memory only.
 - Projects: chats can be grouped in the chat list, with instructions that are sent with every message of the group and an optional folder. Chats can be started in a project, moved in and out, and found by the project's name. The folder grants no access: while tools are on, the model is told its path, and Sky still asks before it reads there. Deleting a project keeps its chats. See ADR 0013.
@@ -23,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Tool servers: a double press of Enter on Start no longer confirms the system's question unread. When a server fails, the reason is shown instead of the last line of its output. Package runners such as `npx` now get the proxy and certificate settings of the system.
 - OpenAI: chats use the Responses API with storage at the service turned off; the newest models refuse tools on the old one. DeepSeek: a chat with tools no longer fails when the model reasoned before. Rate-limit and key errors inside a running reply are named as such.
 - Automatic titles and summaries no longer come back empty from hosted models that reason unasked (OpenAI, Gemini, DeepSeek, OpenRouter, Mistral): they get room for that reasoning.
 - Titles and summaries work with thinking models on Ollama: Sky now really turns thinking off for them. Before, the model used up the short limit with its reasoning and returned no text.
@@ -30,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Anthropic: token counts now include cached input.
 - Speech model download on Windows: it failed with "Access is denied" before the first byte was saved, because the unfinished file was opened in a mode in which Windows does not allow it to be emptied.
 - Dictation lost the beginning of recordings longer than 60 seconds. Long recordings are now worked out in segments, so everything is kept. The wait for the final text is 30 instead of 8 seconds before Sky gives up.
+- Dictation lost what was said while the speech model was still loading. The microphone now opens at once and the model loads in the background.
 
 ### Documentation
 

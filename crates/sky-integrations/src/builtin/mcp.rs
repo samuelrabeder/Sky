@@ -49,6 +49,11 @@ const MAX_TOOLS: usize = 256;
 const MAX_TOOL_PAGES: usize = 20;
 const MAX_DESCRIPTION_CHARS: usize = 1000;
 const STDERR_TAIL_BYTES: usize = 4096;
+/// What an error message quotes of the server's error output.
+const QUOTED_LINES: usize = 4;
+const QUOTED_LINE_CHARS: usize = 160;
+/// How long the end of a server waits for the rest of its error output.
+const STDERR_GRACE: Duration = Duration::from_millis(300);
 const MAX_RESTARTS: usize = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(300);
 const STOP_GRACE: Duration = Duration::from_secs(2);
@@ -75,6 +80,21 @@ const PASS_THROUGH_ENV: &[&str] = &[
     "PROGRAMDATA",
     "PROGRAMFILES",
     "XDG_RUNTIME_DIR",
+    // How programs reach the network here: without them a package runner
+    // cannot download a server behind a company proxy.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
 ];
 
 /// Settings for a local MCP server the user adds by hand. Turned into a
@@ -175,6 +195,8 @@ struct Connection {
     next_id: AtomicU64,
     closed: CancellationToken,
     stderr: Arc<Mutex<VecDeque<u8>>>,
+    /// Stored values given to the server; they never appear in a message.
+    secrets: Vec<String>,
     /// Server name/version and protocol revision, set once after
     /// initialisation.
     info: std::sync::OnceLock<(String, String)>,
@@ -279,7 +301,29 @@ async fn read_line(reader: &mut BufReader<ChildStdout>) -> std::io::Result<Line>
     }
 }
 
+/// `text` without user names and passwords in addresses. A package runner
+/// names the proxy it could not reach, and messages are stored.
+fn without_logins(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let (head, tail) = rest.split_at(i + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c.is_whitespace() || "/?#\"'<>`".contains(c))
+            .unwrap_or(tail.len());
+        let host = tail[..end].rfind('@').map_or(0, |at| at + 1);
+        out.push_str(&tail[host..end]);
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Text of the server for a message: no logins, no control characters, then
+/// cut. In this order, because half a password is no longer found.
 fn clean(text: &str, max: usize) -> String {
+    let text = without_logins(text);
     let mut out: String = text
         .chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
@@ -291,6 +335,30 @@ fn clean(text: &str, max: usize) -> String {
     out
 }
 
+/// The lines of an error output that say what went wrong: the first ones that
+/// speak of an error, otherwise the last ones. `npm` ends with the path of a
+/// log file, and stack traces follow the reason.
+fn telling_lines(output: &str) -> String {
+    let lines: Vec<&str> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.contains("A complete log of this run"))
+        .collect();
+    let errors: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| l.to_ascii_lowercase().contains("error"))
+        .take(QUOTED_LINES)
+        .collect();
+    let chosen = if errors.is_empty() {
+        &lines[lines.len().saturating_sub(QUOTED_LINES)..]
+    } else {
+        &errors[..]
+    };
+    let short: Vec<String> = chosen.iter().map(|l| clean(l, QUOTED_LINE_CHARS)).collect();
+    short.join(" · ")
+}
+
 impl Connection {
     fn stderr_tail(&self) -> String {
         let bytes: Vec<u8> = self
@@ -298,12 +366,25 @@ impl Connection {
             .lock()
             .map(|b| b.iter().copied().collect())
             .unwrap_or_default();
-        clean(String::from_utf8_lossy(&bytes).trim(), STDERR_TAIL_BYTES)
+        let text = String::from_utf8_lossy(&bytes);
+        // A full buffer starts in the middle of a line, perhaps of a secret.
+        let text = match text.split_once('\n') {
+            Some((_, whole_lines)) if bytes.len() >= STDERR_TAIL_BYTES => whole_lines,
+            _ => &text,
+        };
+        self.without_secrets(text.trim())
+    }
+
+    /// Before anything is cut: a part of a secret would not be recognised.
+    fn without_secrets(&self, text: &str) -> String {
+        self.secrets
+            .iter()
+            .fold(text.to_owned(), |t, s| t.replace(s, "[redacted]"))
     }
 
     fn gone(&self) -> IntegrationError {
         let tail = self.stderr_tail();
-        let tail = tail.lines().last().unwrap_or_default();
+        let tail = telling_lines(&tail);
         IntegrationError::not_connected(if tail.is_empty() {
             "the MCP server stopped".to_string()
         } else {
@@ -349,7 +430,10 @@ impl Connection {
                 guard.done = true;
                 match r {
                     Ok(Ok(v)) => Ok(v),
-                    Ok(Err(e)) => Err(map_rpc(e)),
+                    Ok(Err(e)) => Err(map_rpc(Rpc {
+                        message: self.without_secrets(&e.message),
+                        ..e
+                    })),
                     Err(_) => Err(self.gone()),
                 }
             }
@@ -416,6 +500,7 @@ async fn reader_loop(
     stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     tools_dirty: Arc<AtomicBool>,
     closed: CancellationToken,
+    stderr_read: CancellationToken,
 ) {
     let mut reader = BufReader::new(stdout);
     loop {
@@ -468,6 +553,9 @@ async fn reader_loop(
             _ => {}
         }
     }
+    // The reason is in the error output, which may arrive a moment later. A
+    // child that is still running can keep it open, so this does not last.
+    let _ = tokio::time::timeout(STDERR_GRACE, stderr_read.cancelled()).await;
     closed.cancel();
     let waiting: Vec<_> = pending.lock().expect("pending lock").drain().collect();
     drop(waiting);
@@ -599,9 +687,14 @@ impl McpIntegration {
             }
         }
         cmd.envs(env);
+        let mut secrets = Vec::new();
         for (var, slot) in credential_env {
             match ctx.secret(slot)? {
                 Some(secret) => {
+                    // Shorter ones would match ordinary words.
+                    if secret.expose().len() >= 4 {
+                        secrets.push(secret.expose().to_owned());
+                    }
                     cmd.env(var, secret.expose());
                 }
                 None if self
@@ -640,12 +733,14 @@ impl McpIntegration {
         let closed = CancellationToken::new();
         let tail = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_TAIL_BYTES)));
 
+        let stderr_read = CancellationToken::new();
         let reader = tokio::spawn(reader_loop(
             stdout,
             pending.clone(),
             stdin.clone(),
             self.tools_dirty.clone(),
             closed.clone(),
+            stderr_read.clone(),
         ));
         let tail_w = tail.clone();
         let stderr_task = tokio::spawn(async move {
@@ -661,6 +756,7 @@ impl McpIntegration {
                     }
                 }
             }
+            stderr_read.cancel();
         });
 
         let conn = Arc::new(Connection {
@@ -672,6 +768,7 @@ impl McpIntegration {
             next_id: AtomicU64::new(1),
             closed,
             stderr: tail,
+            secrets,
             info: std::sync::OnceLock::new(),
             tasks: vec![reader.abort_handle(), stderr_task.abort_handle()],
         });
@@ -990,6 +1087,48 @@ impl Integration for McpIntegration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_lose_their_login_before_a_line_is_cut() {
+        for (text, shown) in [
+            (
+                "via http://me:pw@proxy:3128/x failed",
+                "via http://proxy:3128/x failed",
+            ),
+            (
+                "socks5://me:p@w@h \"https://t@h\"",
+                "socks5://h \"https://h\"",
+            ),
+            ("https://h/a@b and x://", "https://h/a@b and x://"),
+        ] {
+            assert_eq!(without_logins(text), shown);
+        }
+        let password = "s3cret".repeat(20);
+        let line = format!("error {} http://me:{password}@proxy:1", "x".repeat(100));
+        assert!(!telling_lines(&line).contains("s3cret"));
+    }
+
+    #[test]
+    fn the_reason_is_quoted_and_not_the_path_of_a_log_file() {
+        let npm = "npm error code E404\nnpm error 404 Not Found - GET https://r/x\nnpm error 404\n\nnpm error 404 'x' is not in this registry.\nnpm error 404 more\nnpm error A complete log of this run can be found in: /home/u/.npm/_logs/1.log\n";
+        let told = telling_lines(npm);
+        assert!(told.starts_with("npm error code E404 · npm error 404 Not Found"));
+        assert!(told.ends_with("is not in this registry."), "{told}");
+        assert_eq!(
+            telling_lines(
+                "Error: Cannot find module 'x'\n    at a.js:1\n    at b.js:2\n\nNode.js v22"
+            ),
+            "Error: Cannot find module 'x'"
+        );
+        assert_eq!(telling_lines("1\n2\n3\n4\n5\n"), "2 · 3 · 4 · 5");
+        assert_eq!(telling_lines(""), "");
+        assert!(
+            telling_lines(&format!("error {}", "x".repeat(5000)))
+                .chars()
+                .count()
+                < 170
+        );
+    }
 
     #[test]
     fn a_bare_name_finds_the_script_of_a_package_runner() {

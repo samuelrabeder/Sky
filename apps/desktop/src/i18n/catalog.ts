@@ -1,6 +1,7 @@
 import * as chat from "./messages/chat";
 import * as diff from "./messages/diff";
 import * as dot from "./messages/dot";
+import * as folders from "./messages/folders";
 import * as history from "./messages/history";
 import * as mcp from "./messages/mcp";
 import * as memory from "./messages/memory";
@@ -24,6 +25,7 @@ const en = {
   chat: chat.en,
   diff: diff.en,
   dot: dot.en,
+  folders: folders.en,
   history: history.en,
   mcp: mcp.en,
   memory: memory.en,
@@ -49,6 +51,7 @@ const de: Catalog = {
   chat: chat.de,
   diff: diff.de,
   dot: dot.de,
+  folders: folders.de,
   history: history.de,
   mcp: mcp.de,
   memory: memory.de,

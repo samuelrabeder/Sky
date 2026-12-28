@@ -6,6 +6,7 @@
 //!   credential stores and other sensitive locations.
 //! - [`network`]: classifying outbound hosts (loopback, private, link-local,
 //!   cloud metadata) so callers can refuse dangerous targets.
+//! - [`TaskGrant`]: what a task in a folder may do without a question.
 //! - [`untrusted`]: the [`untrusted::Untrusted`] wrapper and taint tracking for
 //!   screen, web and file content, framing before it reaches a model, and
 //!   flagging common prompt-injection markers.
@@ -22,6 +23,7 @@ pub mod network;
 pub mod paths;
 mod policy;
 pub mod screen;
+mod task;
 mod text;
 pub mod untrusted;
 
@@ -33,6 +35,7 @@ pub use broker::{
 pub use capability::{Capability, Risk, Scope, ScopeError, UnknownCapability, MAX_SCOPE_LEN};
 pub use change::{ChangeKind, FileChange, Hunk, Line, LineKind};
 pub use policy::{MemoryPolicyStore, Mode, PolicyEntry, PolicyStore, StoreError};
+pub use task::{Level, TaskGrant, MAX_TASKS};
 pub use text::sanitize_display;
 
 /// Test helper: `/a` is not absolute on Windows, so tests add a drive there.

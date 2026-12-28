@@ -32,6 +32,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::events::{EmitSkyEvent, Namespace, Topic};
 use crate::state::AppState;
+use crate::voice::{LoadedVoice, VoiceState};
 
 /// How often the governor looks at memory. Reading `/proc` and asking the
 /// local model server for its loaded models is cheap; nothing else runs.
@@ -596,6 +597,62 @@ impl ResourceReporter for LocalModelReporter {
     }
 }
 
+// The reporter for Sky itself.
+
+const SPEECH: &str = "speech";
+
+/// Reports Sky's own processes. The voice models live inside the main process, so their share is
+/// taken out of `backend` and reported as a part of its own that can be unloaded.
+struct SkyReporter {
+    app: AppHandle,
+    processes: sky_resources::procmem::SelfProcessReporter,
+}
+
+/// Moves the voice models' share from `backend` to a component of its own. The sum stays the same.
+fn split_speech(reports: &mut Vec<ComponentReport>, voice: LoadedVoice) {
+    let Some(backend) = reports.iter_mut().find(|r| r.id == "backend") else {
+        return;
+    };
+    let ram_bytes = voice.ram_bytes.unwrap_or(0).min(backend.usage.ram_bytes);
+    backend.usage.ram_bytes -= ram_bytes;
+    reports.push(ComponentReport {
+        id: SPEECH.into(),
+        category: sky_resources::Category::SpeechToText,
+        usage: Usage {
+            ram_bytes,
+            vram_bytes: 0,
+        },
+        in_use: voice.in_use,
+        unloadable: true,
+        idle_for: Some(voice.idle_for),
+    });
+}
+
+impl ResourceReporter for SkyReporter {
+    fn name(&self) -> &str {
+        self.processes.name()
+    }
+
+    fn report(&self) -> Vec<ComponentReport> {
+        let mut reports = self.processes.report();
+        let voice = self.app.try_state::<VoiceState>().and_then(|v| v.loaded());
+        if let Some(voice) = voice {
+            split_speech(&mut reports, voice);
+        }
+        reports
+    }
+
+    fn unload(&self, component: &str) -> Result<(), String> {
+        if component != SPEECH {
+            return Err(format!("{component} cannot be unloaded"));
+        }
+        match self.app.try_state::<VoiceState>() {
+            Some(voice) if !voice.unload_if_unused() => Err("a recording is running".into()),
+            _ => Ok(()),
+        }
+    }
+}
+
 // The governor loop.
 
 /// System memory now. macOS reports only the installed amount, so no RAM
@@ -646,9 +703,10 @@ fn run(app: &AppHandle) {
     announce_limits(app);
     {
         let mut governor = lock(&state.governor);
-        governor.register(Arc::new(
-            sky_resources::procmem::SelfProcessReporter::current(),
-        ));
+        governor.register(Arc::new(SkyReporter {
+            app: app.clone(),
+            processes: sky_resources::procmem::SelfProcessReporter::current(),
+        }));
         governor.register(Arc::new(LocalModelReporter {
             app: app.clone(),
             activity: Arc::clone(&state.activity),
@@ -751,6 +809,73 @@ mod tests {
             }
         );
         assert_eq!(profile_of(&settings(ResourceProfile::Eco)), Profile::Eco);
+    }
+
+    fn backend(mib: u64) -> Vec<ComponentReport> {
+        vec![ComponentReport {
+            id: "backend".into(),
+            category: sky_resources::Category::Backend,
+            usage: Usage {
+                ram_bytes: mib * MIB,
+                vram_bytes: 0,
+            },
+            in_use: true,
+            unloadable: false,
+            idle_for: None,
+        }]
+    }
+
+    #[test]
+    fn voice_models_are_counted_once() {
+        for (grown, speech) in [(Some(900), 900), (Some(5000), 1000), (None, 0)] {
+            let mut reports = backend(1000);
+            split_speech(
+                &mut reports,
+                LoadedVoice {
+                    ram_bytes: grown.map(|m: u64| m * MIB),
+                    in_use: false,
+                    idle_for: Duration::from_secs(60),
+                },
+            );
+            assert_eq!(reports[1].usage.ram_bytes, speech * MIB);
+            let total: u64 = reports.iter().map(|r| r.usage.ram_bytes).sum();
+            assert_eq!(total, 1000 * MIB);
+        }
+    }
+
+    #[test]
+    fn idle_voice_models_are_unloaded_but_never_during_a_recording() {
+        let mut governor = ResourceGovernor::new(
+            profile_of(&settings(ResourceProfile::Eco)).resolve(&cpu_machine(16)),
+        );
+        struct Fixed(bool);
+        impl ResourceReporter for Fixed {
+            fn name(&self) -> &str {
+                "sky"
+            }
+            fn report(&self) -> Vec<ComponentReport> {
+                let mut reports = backend(1000);
+                split_speech(
+                    &mut reports,
+                    LoadedVoice {
+                        ram_bytes: Some(900 * MIB),
+                        in_use: self.0,
+                        idle_for: Duration::from_secs(3600),
+                    },
+                );
+                reports
+            }
+        }
+        let system = SystemMemory {
+            ram_total: 16 << 30,
+            ram_available: Some(8 << 30),
+            vram_total: None,
+            vram_free: None,
+        };
+        governor.register(Arc::new(Fixed(true)));
+        assert!(governor.evaluate(&governor.snapshot(system)).is_empty());
+        governor.register(Arc::new(Fixed(false)));
+        assert_eq!(governor.evaluate(&governor.snapshot(system)).len(), 1);
     }
 
     #[test]

@@ -5947,9 +5947,11 @@ dependencies = [
  "futures-util",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sky-permissions",
  "sky-providers",
  "tempfile",
+ "thiserror 2.0.21",
  "time",
  "tokio",
 ]

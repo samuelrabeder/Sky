@@ -5,8 +5,8 @@ use super::*;
 use crate::audit::MemoryAudit;
 use crate::policy::MemoryPolicyStore;
 
-struct Fixture {
-    broker: Broker,
+pub(super) struct Fixture {
+    pub(super) broker: Broker,
     store: Arc<MemoryPolicyStore>,
     prompts: Arc<Mutex<Vec<PendingPrompt>>>,
 }
@@ -24,7 +24,7 @@ fn fixture_with(store: Arc<MemoryPolicyStore>, config: Config) -> Fixture {
     }
 }
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     fixture_with(Arc::new(MemoryPolicyStore::new()), Config::default())
 }
 

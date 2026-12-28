@@ -134,7 +134,7 @@ describe("texts", () => {
     expect(stepNote(step({ status: "done" }), t)).toBeNull();
     expect(stepNote(step({ status: "waiting" }), t)).toBe("Waiting for your permission");
     expect(stepNote(step({ status: "denied" }), t)).toBe("Not allowed");
-    expect(stepNote(step({ status: "failed", reason: "outside" }), t)).toBe("Outside your home folder");
+    expect(stepNote(step({ status: "failed", reason: "outside" }), t)).toBe("Outside the folders Sky may use");
   });
 });
 

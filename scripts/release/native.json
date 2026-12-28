@@ -1,0 +1,49 @@
+{
+  "features": ["voice"],
+  "crate": "sherpa-onnx-sys",
+  "version": "2.0.4",
+  "base_url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4",
+  "archives": {
+    "x86_64-unknown-linux-gnu": {
+      "enabled": true,
+      "file": "sherpa-onnx-v2.0.4-linux-x64-static-lib.tar.bz2",
+      "sha256": "26b2dcc7d07885bf3d0662c656bd6f8bdd24f83dad024fead68b1571aba052ed"
+    },
+    "aarch64-unknown-linux-gnu": {
+      "enabled": true,
+      "file": "sherpa-onnx-v2.0.4-linux-aarch64-static-lib.tar.bz2",
+      "sha256": "c0bf26fb6bee71201992fed8b331d5788041f95c5a38697f10d4926787502916"
+    },
+    "aarch64-apple-darwin": {
+      "enabled": false,
+      "file": "sherpa-onnx-v2.0.4-osx-arm64-static-lib.tar.bz2",
+      "sha256": "9ad41dac6b0dec78a6750a494eb596c9eadce91e0f232bfe1b361b1ced7cd25e"
+    },
+    "x86_64-apple-darwin": {
+      "enabled": false,
+      "file": "sherpa-onnx-v2.0.4-osx-x64-static-lib.tar.bz2",
+      "sha256": "70a47de34c8a1708d80720940b3f197fefef690fd6837e1cbb1772527041a9a2"
+    },
+    "x86_64-pc-windows-msvc": {
+      "enabled": false,
+      "file": "sherpa-onnx-v2.0.4-win-x64-static-MT-Release-lib.tar.bz2",
+      "sha256": "e20324f24f74efd6977b7b17bd21f0304e019c49f57f03fc81b40302c29a2be3"
+    }
+  },
+  "components": [
+    {"name": "sherpa-onnx", "version": "2.0.4", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/sherpa-onnx"},
+    {"name": "onnxruntime", "version": "1.28.2", "license": "MIT", "url": "https://github.com/microsoft/onnxruntime"},
+    {"name": "openfst", "version": "1.8.5-2026-11-21", "license": "Apache-2.0", "url": "https://github.com/csukuangfj/openfst"},
+    {"name": "kaldifst", "version": "1.9.2", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/kaldifst"},
+    {"name": "kaldi-decoder", "version": "0.6.5", "license": "Apache-2.0", "url": "https://github.com/k2-fsa/kaldi-decoder"},
+    {"name": "kaldi-hmm-gmm", "version": "1.4.0", "license": "Apache-2.0", "url": "https://github.com/csukuangfj/kaldi-hmm-gmm"},
+    {"name": "kaldi-native-fbank", "version": "1.23.3", "license": "Apache-2.0", "url": "https://github.com/csukuangfj/kaldi-native-fbank"},
+    {"name": "kaldi-native-io", "version": "1.23.2", "license": "Apache-2.0", "url": "https://github.com/csukuangfj/kaldi_native_io"},
+    {"name": "kissfft", "version": "febd4caeed32e33ad8b2e0bb5ea77542c40f18ec", "license": "BSD-3-Clause", "url": "https://github.com/mborgerding/kissfft"},
+    {"name": "simple-sentencepiece", "version": "0.7", "license": "Apache-2.0", "url": "https://github.com/pkufool/simple-sentencepiece"},
+    {"name": "utf8proc", "version": "2.12.0", "license": "MIT AND Unicode-DFS-2015", "url": "https://github.com/JuliaStrings/utf8proc"},
+    {"name": "eigen", "version": "5.0.1", "license": "MPL-2.0 AND BSD-3-Clause AND Minpack", "url": "https://gitlab.com/libeigen/eigen"},
+    {"name": "nlohmann-json", "version": "3.12.0", "license": "MIT", "url": "https://github.com/nlohmann/json"},
+    {"name": "hclust-cpp", "version": "2026-02-25", "license": "BSD-2-Clause", "url": "https://github.com/csukuangfj/hclust-cpp"}
+  ]
+}

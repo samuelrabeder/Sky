@@ -40,7 +40,7 @@ crates/
   sky-voice/               Audio capture, VAD, STT, optional TTS       (planned, ch. 09)
   sky-memory/              Notes, preferences, local embeddings        (engine implemented, ch. 08; own DB files, ADR 0030)
   sky-hw/                  CPU/RAM/GPU/VRAM detection, recommendations (planned, ch. 14)
-  sky-resources/           Resource profiles, budgets, unloading       (planned, ch. 14/17)
+  sky-resources/           Resource profiles, budgets, unloading
 apps/
   desktop/
     src/                   React + TypeScript + Tailwind UI            (exists)
@@ -120,7 +120,7 @@ Dependency direction: the shell depends on the crates; `sky-agent` depends on `s
 | `sky-automation` | Platform executors for input and app control; take approval tokens minted by the broker | Planned (ch. 12) |
 | `sky-assets` | Pinned model files (size, SHA-256, licence, source) and their verified download: progress, stop, resume, repair, delete. Contains no UI and starts nothing by itself | Exists (speech model) |
 | `sky-integrations` | MCP client and extension host; the tools of servers the user connects join the chat through `sky-agent::exec` | In use for MCP servers (ch. 13) |
-| `sky-resources` | `ResourceReporter` trait and `ResourceGovernor`: profiles, budgets, idle unloading, pressure warnings | Planned (ch. 14/17) |
+| `sky-resources` | `ResourceReporter` trait and `ResourceGovernor`: profiles, budgets, idle unloading, pressure warnings. The app reports its own processes, the local model servers and speech recognition; text recognition and embeddings hold no memory worth reporting yet | In the app |
 | `sky-screen` | Screen capture, accessibility-tree reader, secure-field filtering, frame gating | Planned (ch. 10) |
 | `sky-voice` | Microphone capture, voice activity detection, speech-to-text, optional text-to-speech | Planned (ch. 09) |
 | `sky-memory` | Memory engine and local RAG in its own database files `memory.db` and `documents.db` (own migrations through `sky_store::open_database`; no chat tables, conversations stay in `sky.db`): search, retention, backups, export/import ([ADR 0030](adr/0030-memory-engine.md)) | Engine implemented (ch. 08), no UI yet; see [MEMORY.md](MEMORY.md) |
@@ -170,7 +170,7 @@ Phase 0 additions ([ADR 0010](adr/0010-chat-content-parts-tools-structured-outpu
 
 Chapter 07 part 3 additions ([ADR 0013](adr/0013-conversation-persistence.md)): the `conversations` feature (15 commands above, permission set `feature-conversations`); error codes `notFound` and `storeReadOnly`.
 
-Usage: the `usage` feature (permission set `feature-usage`) has five commands. Shapes: `src/lib/types.ts`.
+Usage: the `usage` feature (permission set `feature-usage`) has six commands. Shapes: `src/lib/types.ts`.
 
 | Command | Arguments | Returns |
 |---|---|---|
@@ -195,6 +195,23 @@ Tool servers: the `mcp` feature (permission set `feature-mcp`) has five commands
 | `mcp_stop` | `id` | – |
 
 A server that does not start fails with the error code `serverFailed`.
+
+Task folders: the `folders` feature (permission set `feature-folders`) has five commands; files are handled in `sky_agent::workspace`, rules in [ADR 0023](adr/0023-folder-tasks-and-commands.md), "Writing and undo".
+
+| Command | Arguments | Returns |
+|---|---|---|
+| `folder_open` | `providerId`, `model` | `FolderTask` or `null`; the user picks the folder in the system dialog and has been told before that what is read goes to this provider. It starts at level `ask`. `invalidRequest` for a folder that is too wide or protected |
+| `folder_grant` | `id`, `level` (`plan`, `ask`, `acceptEdits`), `providerId`, `model` | `FolderTask`; sets the level and who may receive what is read. Only for a click of the user |
+| `folder_tasks` | – | `FolderTask[]`, newest first: open folders and earlier ones with changes to undo |
+| `folder_close` | `id` | –; ends writing, also for a running chat |
+| `folder_undo` | `id`, `path` or `null` | `UndoneFile[]`: `restored`, `changed` (left alone because someone else changed it) or `failed` |
+| `folder_forget` | `id` | –; deletes the kept old content, not the files |
+
+`FolderTask.level` is `null` once the grant is gone although the folder is open, for example after a permission was revoked: everything asks then. The window reads `folder_tasks` again after every reply, every write, an emergency stop and a visit to the settings, and never assumes a level.
+
+`steer_chat(requestId, id, text)` hands a message of the user to a running reply that uses tools. The model gets it between two steps. `true` only means that it waits there: a `steered` event with the same `id` says that the model got it. Without that event the window sends the message as the next one, whatever the end of the reply was.
+
+A chat gets the write tools with `ChatOptions.folder` (the id of an open folder) and `tools: true`.
 
 Voice input (V6-4): the `voice` feature (permission set `feature-voice`) has four commands: `voice_status` (build has the recognizer, missing model files by name, enabled, loaded, state, push-to-talk key status), `voice_toggle` (click: start or finish a recording; refused while the setting is off), `voice_cancel` and `voice_check_hotkey` (valid, not the show/hide key, handed out by the system; suggests a free key). Setting `voice` `{ enabled, pttHotkey, autoSend, language }`, off by default. The push-to-talk key is a global shortcut with press and release, registered only while voice input is on. Events on the bus: `voice.state`, `voice.level`, `voice.partial`, `voice.transcript`, `voice.noSpeech`, `voice.timeout`, `voice.autoStopped`, `voice.error`; payload `{ kind, ... }`. A transcript is only delivered; the UI decides what happens to the draft (see `docs/VOICE.md`, "Dictation in the app").
 

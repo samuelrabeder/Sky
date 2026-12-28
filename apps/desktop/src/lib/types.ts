@@ -111,6 +111,8 @@ export type ChatEvent =
   | { type: "memoryUsed"; count: number }
   /** ADR 0014: a tool call of the model is new or its status changed. */
   | ({ type: "toolStep" } & ToolStep)
+  /** ADR 0023: a message of the user (`steerChat`) joined the running reply. */
+  | { type: "steered"; id: string; text: string }
   /** `finishReason` is "toolLimit" when the model still wanted tools after a limit was reached. */
   | { type: "done"; finishReason: string | null; usage: Usage | null };
 
@@ -128,6 +130,7 @@ export type ToolStepReason =
   | "notFound"
   | "protected"
   | "outside"
+  | "planning"
   | "unsupported"
   | "failed";
 
@@ -150,6 +153,40 @@ export interface ChatOptions {
   tainted: boolean;
   /** Tokens left for saved memories (chapter 08). Absent: this request does not use memory. */
   memoryTokens?: number;
+  /** Id of an open task folder (`folderOpen`) the model may write in. Needs `tools`. */
+  folder?: string;
+}
+
+/** What the model may do in a task folder without a question (mirrors `Level` in sky-permissions). */
+export type TaskLevel = "plan" | "ask" | "acceptEdits";
+
+/** A folder opened for a task, or an earlier one whose changes can still be undone (ADR 0023). */
+export interface FolderTask {
+  id: string;
+  folder: string;
+  /** Can be named in `ChatOptions`. Never after a restart or an emergency stop. */
+  open: boolean;
+  /** Milliseconds since the epoch. */
+  startedAt: number;
+  /** Oldest first. */
+  changes: ChangedFile[];
+  /** Null when the task has no grant any more, for example after permissions were revoked. */
+  level: TaskLevel | null;
+  /** Who outside this computer gets what the task reads, as agreed; null when it stays here. */
+  recipient: string | null;
+}
+
+export interface ChangedFile {
+  /** Relative to the folder, with `/` between the parts. */
+  path: string;
+  /** Sky made the file; undo deletes it. */
+  created: boolean;
+}
+
+export interface UndoneFile {
+  path: string;
+  /** `changed`: someone else changed the file since, so it was left alone. */
+  outcome: "restored" | "changed" | "failed";
 }
 
 /**
@@ -159,7 +196,7 @@ export interface ChatOptions {
 export type ToolCallEvent = { type: "toolCall" } & ToolCall;
 
 /** Every event the providers' `ChatEvent` in Rust can carry. */
-export type ProviderChatEvent = Exclude<ChatEvent, { type: "toolStep" }> | ToolCallEvent;
+export type ProviderChatEvent = Exclude<ChatEvent, { type: "toolStep" | "steered" }> | ToolCallEvent;
 
 export type ChatOutcome = "completed" | "cancelled";
 

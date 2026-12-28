@@ -40,6 +40,8 @@ export type Reason =
   | "userSession"
   | "userAlways"
   | "policyDeny"
+  | "taskGrant"
+  | "taskPlan"
   | "userDenied"
   | "userDeniedAlways"
   | "emergencyStop"

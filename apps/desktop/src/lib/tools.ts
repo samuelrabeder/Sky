@@ -1,5 +1,5 @@
 import type { Catalog } from "../i18n/catalog";
-import type { Turn } from "./conversation";
+import type { SteeredMessage, Turn } from "./conversation";
 import type { ToolStep, ToolStepReason, ToolStepStatus } from "./types";
 
 /**
@@ -21,11 +21,15 @@ const REASONS: readonly ToolStepReason[] = [
   "notFound",
   "protected",
   "outside",
+  "planning",
   "unsupported",
   "failed",
 ];
 /** Tools whose results are made by Sky itself, not read from somewhere. */
-const TRUSTED_TOOLS: readonly string[] = ["current_time"];
+const TRUSTED_TOOLS: readonly string[] = ["current_time", "write_file", "edit_file"];
+
+/** Tools that change files in the task folder. */
+export const isWriteTool = (tool: string) => tool === "write_file" || tool === "edit_file";
 
 /** Adds a step or replaces it when it is already known. Steps stay in the order they started. */
 export function withStep(steps: readonly ToolStep[] | undefined, step: ToolStep): ToolStep[] {
@@ -104,8 +108,8 @@ export function sourceLabel(source: string, t: Catalog["tools"]): string {
 }
 
 /** Most steps kept with a stored reply; more than one run can make. */
-const MAX_STORED_STEPS = 32;
-/** Longest stored target. With the step limit this stays below the store's 16 KiB per message. */
+const MAX_STORED_STEPS = 50;
+/** Longest stored target. With the step limit, and the messages that may join a reply, this stays below the store's 96 KiB. */
 const MAX_STORED_TARGET = 120;
 
 function shortTarget(target: string): string {
@@ -140,4 +144,14 @@ export function parseSteps(raw: unknown): ToolStep[] {
     ];
   });
   return closeSteps(steps);
+}
+
+/** Reads stored messages that joined a reply; malformed ones are dropped. */
+export function parseSteered(raw: unknown): SteeredMessage[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item: unknown): SteeredMessage[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const { id, text, afterStep } = item as Record<string, unknown>;
+    return typeof id === "string" && typeof text === "string" && typeof afterStep === "number" ? [{ id, text, afterStep }] : [];
+  });
 }

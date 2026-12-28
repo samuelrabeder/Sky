@@ -9,7 +9,7 @@ import {
 } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, errorMessage, isTauri } from "./lib/api";
-import { holdsOutsideContent, openStep, toolsOffered } from "./lib/tools";
+import { holdsOutsideContent, isWriteTool, openStep, toolsOffered } from "./lib/tools";
 import { dotState, ERROR_MS } from "./lib/dot";
 import { lacksImageData, turnsLackingImages } from "./lib/lazyImages";
 import { useWindowFocus } from "./hooks/useWindowFocus";
@@ -117,12 +117,16 @@ import type {
   ProviderStatus,
   SettingsPatch,
 } from "./lib/types";
+import { useTaskFolder } from "./hooks/useTaskFolder";
+import { canSteer, recipientOf } from "./lib/folders";
+import { stopState } from "./lib/stopState";
 import { usePull } from "./hooks/usePull";
 import { useMediaQuery, WIDE_WINDOW } from "./hooks/useMediaQuery";
 import { catalogs, I18nProvider, readStoredLanguage, resolveLanguage, storeLanguage, systemLanguages } from "./i18n";
 import { TitleBar } from "./components/TitleBar";
 import { MessageList } from "./components/MessageList";
 import { Composer } from "./components/Composer";
+import { TaskPanel, TaskSetup } from "./components/TaskPanel";
 import { QueuedMessages } from "./components/QueuedMessages";
 import { ComposerNotices, HeldBanner } from "./components/ComposerNotices";
 import { EmptyState } from "./components/EmptyState";
@@ -346,6 +350,18 @@ export default function App() {
     },
     [store],
   );
+  const toolsEnabled = settings?.tools.enabled ?? false;
+  const folders = useTaskFolder({ sessions, patch });
+  /** The chat whose folder choice is open. */
+  const [folderSetup, setFolderSetup] = useState<string | null>(null);
+  const { refresh: refreshTasks, isOpen: taskOpen, forgetAll: forgetTasks } = folders;
+  // The emergency stop closes task folders, and revoking permissions (Settings) takes their level.
+  const stopped = useSyncExternalStore(stopState.subscribe, stopState.get);
+  const settingsShown = view === "settings";
+  const replying = active !== null;
+  useEffect(() => {
+    void refreshTasks();
+  }, [refreshTasks, stopped, settingsShown, replying]);
   const treeAction = useCallback(
     (key: string, action: TreeAction) => {
       store.dispatch({ type: "tree", key, action });
@@ -1034,6 +1050,9 @@ export default function App() {
         pendingRefreshRef.current = false;
         if (failed || pending) void refresh();
         // The next queued message goes out only after a complete reply; the title can wait for it.
+        // What the reply did not take any more is an ordinary waiting message again.
+        const queue = sessionOf(key)?.queue ?? [];
+        if (queue.some((q) => q.steering)) patch(key, { queue: queue.map((q) => ({ ...q, steering: false })) });
         if (waiting && ending === "done" && sendQueuedRef.current(key, false)) return;
         if (waiting && ending !== "done") {
           patch(key, { queueHeld: ending === "cancelled" ? "stopped" : "failed" });
@@ -1054,7 +1073,7 @@ export default function App() {
         patch(key, {
           ...(changed && { summary: changed }),
           contextNote: notes.length > 0 ? notes.join(". ") : null,
-          active: { requestId, assistantId, phase: "streaming" },
+          active: { requestId, assistantId, phase: "streaming", steerable: withTools },
         });
         // Display pause: held batches are delivered, in order, on resume or when the request ends.
         const gate = createPauseGate<ChatEvent>((events) => {
@@ -1076,12 +1095,18 @@ export default function App() {
         const settle = createSettle();
         const onEvent = (event: ChatEvent) => {
           if (event.type === "done") settle.markDone();
+          // The model has read it: it is part of this reply now and must not be sent again.
+          if (event.type === "steered") {
+            patch(key, { queue: (sessionOf(key)?.queue ?? []).filter((q) => q.id !== event.id) });
+          }
+          if (event.type === "toolStep" && event.status === "done" && isWriteTool(event.tool)) void refreshTasks();
           batcher.push(event);
         };
         let failed = false;
         const branch = sessionOf(key);
         const options: ChatOptions = {
           tools: withTools,
+          ...(withTools && branch?.task && taskOpen(branch.task.id) && { folder: branch.task.id }),
           tainted: branch ? holdsOutsideContent(activePath(branch.tree)) : true,
           // Temporary chats never use memory; the backend decides whether it is on.
           ...(branch?.temporary === false && { memoryTokens: memoryRoom(plan) }),
@@ -1198,7 +1223,7 @@ export default function App() {
         );
       return true;
     },
-    [model, refresh, saveSettings, persistence, patch, sessionOf, treeAction, autoTitle, cancelTitle, loadConversations],
+    [model, refresh, saveSettings, persistence, patch, sessionOf, treeAction, autoTitle, cancelTitle, loadConversations, refreshTasks, taskOpen],
   );
 
   /**
@@ -1382,6 +1407,24 @@ export default function App() {
       return queue.find((q) => q.id === id);
     },
     [currentSession, patch],
+  );
+  /** Hands a waiting message to the running reply. It stays in the queue until the model has read it. */
+  const steer = useCallback(
+    async (id: string) => {
+      const session = currentSession();
+      const { key, active: running } = session;
+      const queued = session.queue.find((q) => q.id === id);
+      if (!running || !queued || !canSteer(session, queued)) return;
+      const mark = (steering: boolean) => {
+        const queue = sessionOf(key)?.queue ?? [];
+        if (queue.some((q) => q.id === id)) patch(key, { queue: queue.map((q) => (q.id === id ? { ...q, steering } : q)) });
+      };
+      mark(true);
+      const taken = await api.steerChat(running.requestId, id, queued.message.typed).catch(() => false);
+      // The reply ended meanwhile: the message goes out after it, as it would have anyway.
+      if (!taken) mark(false);
+    },
+    [currentSession, sessionOf, patch],
   );
   const [restored, setRestored] = useState<QueuedMessage | null>(null);
 
@@ -1646,10 +1689,11 @@ export default function App() {
 
   /**
    * Deletes every saved chat (R-15: the backend also cleans Sky's own copies of the database).
+   * `oldVersions` also deletes the old file versions kept for tasks.
    * Refused while any saved chat has a running reply; queued writes end first, then nothing more is
    * written for the deleted chats and their open sessions are closed.
    */
-  const deleteAllConversations = useCallback(async () => {
+  const deleteAllConversations = useCallback(async (oldVersions: boolean) => {
     const saved = Object.values(store.get().sessions).filter((s) => s.conversationId !== null);
     if (saved.some((s) => s.active !== null)) throw new Error(tRef.current.history.stopBeforeDeleteAll);
     for (const s of saved) cancelTitle(persistence.existing(s.key, s.conversationId ?? undefined));
@@ -1663,8 +1707,10 @@ export default function App() {
       const open = store.get().sessions[s.key];
       if (open && open.active === null) dropSession(open.key);
     }
+    // Last, so that a failure here does not leave the chats in place.
+    if (oldVersions) await forgetTasks();
     return report;
-  }, [store, persistence, cancelTitle, dropSession]);
+  }, [store, persistence, cancelTitle, dropSession, forgetTasks]);
 
   /** Discards a chat that exists in memory only (temporary or not saved); never a running one. */
   const discardSession = useCallback(
@@ -1723,6 +1769,8 @@ export default function App() {
     selectedModel?.capabilities.toolCalling ?? null,
     current.tools,
   );
+  const task = folders.tasks.find((x) => x.id === current.task?.id) ?? null;
+  const taskRecipient = provider && model ? recipientOf(provider, model) : null;
   const currentProject = projects?.find((p) => p.id === current.projectId) ?? null;
   const generalPrompt = settings?.systemPrompt ?? "";
   const editingTurnId = editing?.turnId ?? null;
@@ -1878,6 +1926,7 @@ export default function App() {
       onPin={pinConversation}
       onDelete={deleteConversation}
       onDeleteAll={deleteAllConversations}
+      changedTasks={folders.tasks.filter((x) => x.changes.length > 0).length}
       onExport={exportConversation}
       onSearch={searchConversations}
       onRetry={loadConversations}
@@ -2037,11 +2086,71 @@ export default function App() {
                 {t.dot.status(t.dot.state[dot === "typing" ? "idle" : dot])}
               </p>
               <ComposerNotices contextNote={contextNote} sendError={sendError} />
+              {task && current.task ? (
+                <TaskPanel
+                  key={task.id}
+                  task={task}
+                  recipient={taskRecipient}
+                  blocked={toolsOn ? null : selectedModel?.capabilities.toolCalling === false ? "noTools" : "toolsOff"}
+                  busy={busy}
+                  pending={folders.pending}
+                  error={folders.error}
+                  onLevel={(level) => {
+                    // Whoever was agreed to get what is read stays the same: a level is not a consent.
+                    if (current.task) void folders.grant(current.key, task.id, level, current.task.providerId, current.task.model);
+                  }}
+                  onAllowRecipient={() => {
+                    if (task.level && provider) void folders.grant(current.key, task.id, task.level, provider.id, model);
+                  }}
+                  onClose={() => {
+                    void folders.close(task.id);
+                    setFocusNonce((n) => n + 1);
+                  }}
+                  onUndo={(path) => folders.undo(task.id, path)}
+                  onForget={() => void folders.forget(task.id)}
+                  onHide={() => {
+                    patch(current.key, { task: null });
+                    setFocusNonce((n) => n + 1);
+                  }}
+                />
+              ) : (
+                toolsEnabled &&
+                folderSetup === current.key && (
+                  <TaskSetup
+                    recipient={taskRecipient}
+                    earlier={folders.tasks.filter((x) => !x.open)}
+                    pending={folders.pending}
+                    error={folders.error}
+                    onPick={() => {
+                      if (!provider || !model) return;
+                      const key = current.key;
+                      void folders.open(key, provider.id, model).then((opened) => {
+                        if (!opened) return;
+                        // The user wants the model to work there, also when its server does not say
+                        // whether it can use tools.
+                        patch(key, { tools: true });
+                        setFolderSetup(null);
+                        setFocusNonce((n) => n + 1);
+                      });
+                    }}
+                    onCancel={() => {
+                      setFolderSetup(null);
+                      setFocusNonce((n) => n + 1);
+                    }}
+                    onShow={(id) => {
+                      patch(current.key, { task: { id, providerId, model } });
+                      setFolderSetup(null);
+                    }}
+                  />
+                )
+              )}
               <QueuedMessages
                 queue={current.queue}
                 held={current.queueHeld}
                 busy={busy}
                 hasDraft={hasDraft || editing !== null}
+                canSteer={(queued) => canSteer(current, queued)}
+                onSteer={(id) => void steer(id)}
                 onSendNow={() => sendQueued(current.key, true)}
                 onEdit={(id) => {
                   const taken = unqueue(id);
@@ -2093,6 +2202,17 @@ export default function App() {
                         supported: selectedModel?.capabilities.toolCalling !== false,
                         onToggle: () => {
                           patch(current.key, { tools: !toolsOn });
+                        },
+                      }
+                    : null
+                }
+                folder={
+                  toolsEnabled && !task && selectedModel?.capabilities.toolCalling !== false
+                    ? {
+                        open: folderSetup === current.key,
+                        onToggle: () => {
+                          setFolderSetup((k) => (k === current.key ? null : current.key));
+                          void refreshTasks();
                         },
                       }
                     : null

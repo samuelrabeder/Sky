@@ -24,7 +24,13 @@ fn tool(name: &str, desc: &str) -> Value {
 
 fn main() {
     if std::env::var_os("MOCK_EXIT_ON_START").is_some() {
-        eprintln!("mock: configuration missing");
+        eprintln!("mock: error: configuration missing");
+        // What a careless server prints: a stored value right where the
+        // message is cut, and the proxy with its password.
+        let token = std::env::var("MOCK_TOKEN").unwrap_or_default();
+        eprintln!("mock: error: {} {token}", "x".repeat(120));
+        eprintln!("mock: error: proxy http://me:proxypass@proxy:3128");
+        eprintln!("mock: see /tmp/mock.log");
         std::process::exit(2);
     }
     if let Some(file) = std::env::var_os("MOCK_SILENT") {

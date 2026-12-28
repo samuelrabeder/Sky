@@ -83,8 +83,14 @@ Sky is deliberately small: a floating window you summon with a hotkey, ask somet
 | Model manager for Ollama: list, details, download with progress and cancel, delete | Done (download verified against a local mock server, delete and details against a real Ollama) |
 | First-run welcome: shows whether Ollama runs and offers next steps | Done |
 | Memory: things you ask Sky to remember, off by default, with a separate consent for cloud providers | Done (automated tests on Linux) |
+| Projects: chats grouped with their own instructions and an optional folder | Done (verified on Linux/X11) |
+| Message queue while a reply runs | Done (verified on Linux/X11) |
+| Working in a folder: the model reads and changes text files there, at the level you choose, with undo | Done (verified on Linux/X11 with a local model) |
+| Tools in the chat: time, list folders, read text files; off by default, with a question before every folder or file | Done (verified on Linux/X11 with a local model) |
+| Tool servers (Model Context Protocol, local servers only) with a question before every start | Done (verified on Linux/X11 with a public file server) |
+| Token counts per model and own monthly limit per provider | Done (verified on Linux/X11 with a local model; what a service reports is only tested against mocks) |
 | Hosted API providers with keys stored in the OS credential store | Implemented; tested against mock servers only, no real API calls yet |
-| Voice input (local `whisper.cpp`) | Planned |
+| Dictation (push to talk, recognition on your computer) | In the Linux packages. Tried with a virtual microphone, not with real hardware; Windows and macOS follow |
 | Screen understanding (permission-gated capture + vision models) | Planned |
 | Mouse, keyboard and application control | Planned |
 | Permission management and a full emergency stop for automation | Planned |
@@ -165,6 +171,8 @@ cd apps/desktop
 npm run tauri build
 ```
 
+This builds Sky without dictation. [SETUP.md](docs/SETUP.md#dictation) shows how to include it on Linux.
+
 ---
 
 ## Local models (Ollama)
@@ -203,6 +211,8 @@ See [docs/PROVIDERS.md](docs/PROVIDERS.md) and [docs/PRIVACY.md](docs/PRIVACY.md
 ---
 
 ## Usage
+
+Projects, message queue, tools and their questions, tool servers, usage and monthly limits: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**.
 
 ### Keyboard shortcuts
 

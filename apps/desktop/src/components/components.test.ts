@@ -387,6 +387,7 @@ describe("HistoryPanel", () => {
         onRename: () => Promise.resolve(),
         onPin: () => Promise.resolve(),
         onDelete: () => Promise.resolve(),
+        changedTasks: 0,
         onDeleteAll: () => Promise.resolve({ deleted: 0, copiesDeleted: 0, snapshotsCleaned: 0, residue: null }),
         onExport: () => Promise.resolve(null),
         onSearch: () => Promise.resolve([]),

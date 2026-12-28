@@ -64,7 +64,9 @@ npm run tauri dev       # in apps/desktop
 SKY_OLLAMA_LIVE_MODEL=<installed-model> cargo test -p sky-providers --test ollama_live
 ```
 
-Linux build dependencies: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config`.
+Linux build dependencies: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev build-essential pkg-config`.
+
+Dictation is the Cargo feature `voice` of `sky-desktop`. It links a prebuilt library: fetch it with `scripts/release/native.py` first and set `SHERPA_ONNX_ARCHIVE_DIR` for every cargo call with that feature, otherwise its crate downloads it unchecked ([SETUP.md](docs/SETUP.md#dictation)).
 
 ## Rules
 

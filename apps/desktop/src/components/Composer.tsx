@@ -20,7 +20,7 @@ import { pasteTakesFiles } from "../lib/clipboard";
 import { useDictation } from "../hooks/useDictation";
 import { canAutoSend, insertDictation } from "../lib/voice";
 import { ContextMeter } from "./ContextMeter";
-import { ArrowUp, Close, Microphone, Paperclip, Pause, Play, Square, Wrench } from "./icons";
+import { ArrowUp, Close, Folder, Microphone, Paperclip, Pause, Play, Square, Wrench } from "./icons";
 
 /** What a sent message carries besides its typed text. */
 interface Props {
@@ -69,6 +69,8 @@ interface Props {
   voice?: { enabled: boolean; autoSend: boolean; localModel: boolean } | null;
   /** Tools in this chat (ADR 0014). Null hides the switch; `supported` false means the model cannot use them. */
   tools?: { on: boolean; supported: boolean; onToggle: () => void } | null;
+  /** Opens the choice of a task folder (ADR 0023). Null hides the button. */
+  folder?: { open: boolean; onToggle: () => void } | null;
 }
 
 const chip =
@@ -96,8 +98,9 @@ export function Composer({
   pause,
   voice = null,
   tools = null,
+  folder = null,
 }: Props) {
-  const { chat, voice: v, tools: tt, queue: tq } = useT();
+  const { chat, voice: v, tools: tt, queue: tq, folders: tf } = useT();
   const t = chat.composer;
   const [state, setState] = useState<ComposerText>({ text: "", stash: null });
   const [attached, setAttached] = useState<ComposerAttachments>(NO_ATTACHMENTS);
@@ -496,6 +499,11 @@ export function Composer({
               onClick={tools.onToggle}
             >
               <Wrench width={17} height={17} />
+            </RoundButton>
+          )}
+          {folder && (
+            <RoundButton label={tf.start} subtle pressed={folder.open} disabled={disabled || busy} onClick={folder.onToggle}>
+              <Folder width={17} height={17} />
             </RoundButton>
           )}
           <div className="flex-1" />

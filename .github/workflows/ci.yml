@@ -27,7 +27,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev libwayland-dev libxkbcommon-dev
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-21
         with:
@@ -51,11 +51,20 @@ jobs:
         working-directory: apps/desktop
         run: npm run build
 
+      # The prebuilt library of voice input, checked against a pinned SHA-256.
+      - name: Voice library
+        run: |
+          python3 scripts/release/native.py fetch --target x86_64-unknown-linux-gnu --out "$RUNNER_TEMP/voice-library"
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/voice-library" >> "$GITHUB_ENV"
+
       - name: cargo fmt
         run: cargo fmt --all --check
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo clippy (voice input)
+        run: cargo clippy -p sky-desktop -p sky-voice --all-targets --features sky-desktop/voice -- -D warnings
 
       - name: Typecheck frontend
         working-directory: apps/desktop
@@ -179,7 +188,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev libwayland-dev libxkbcommon-dev
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-21
         with:
@@ -208,12 +217,31 @@ jobs:
         if: matrix.run_tests
         run: cargo test --workspace --no-fail-fast
 
+      # native.py needs Python 3.11; ubuntu-22.04 has 3.10.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.name == 'linux-x64'
+        with:
+          python-version: "3.12"
+
+      # The prebuilt library of voice input, checked against a pinned SHA-256.
+      - name: Voice library
+        if: matrix.name == 'linux-x64'
+        run: |
+          python scripts/release/native.py fetch --target x86_64-unknown-linux-gnu --out "$RUNNER_TEMP/voice-library"
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/voice-library" >> "$GITHUB_ENV"
+
+      - name: Voice input tests
+        if: matrix.name == 'linux-x64'
+        run: cargo test -p sky-desktop -p sky-voice --features sky-desktop/voice --no-fail-fast
+
       - name: Build desktop app
         working-directory: apps/desktop
         shell: bash
         run: |
           if [ -n "${{ matrix.target }}" ]; then
             npx tauri build --no-bundle --target "${{ matrix.target }}"
+          elif [ "${{ matrix.name }}" = linux-x64 ]; then
+            npx tauri build --no-bundle --features voice
           else
             npx tauri build --no-bundle
           fi

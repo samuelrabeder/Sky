@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use sky_integration_sdk::{
-    CancellationToken, ConnectionStatus, ErrorKind, Manifest, PermissionKind,
+    CancellationToken, ConnectionStatus, CredentialSlot, Entry, ErrorKind, Manifest,
+    PermissionKind, PermissionRequest, Secret,
 };
 use sky_integrations::builtin::mcp::{extension_factory, LocalServerConfig};
 use sky_integrations::{
@@ -268,6 +269,60 @@ async fn unsupported_protocol_and_startup_failure() {
         e.message.contains("configuration missing"),
         "stderr tail is shown: {}",
         e.message
+    );
+    assert!(!e.message.contains("mock.log"), "{}", e.message);
+}
+
+#[tokio::test]
+async fn a_failed_start_leaves_no_secret_in_the_message_or_on_disk() {
+    const TOKEN: &str = "tok-0123456789-abcdefghij-0123456789-abcdefghij-0123456789";
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest = manifest_with(&[("MOCK_EXIT_ON_START", "1")]);
+    manifest.credentials.push(CredentialSlot {
+        slot: "token".into(),
+        label: "Token".into(),
+        description: String::new(),
+        required: true,
+    });
+    manifest.permissions.push(PermissionRequest {
+        kind: PermissionKind::Credential,
+        scope: Some("token".into()),
+        reason: "Sign in".into(),
+        required: true,
+    });
+    if let Entry::McpStdio { credential_env, .. } = &mut manifest.entry {
+        credential_env.insert("MOCK_TOKEN".into(), "token".into());
+    }
+    let host = IntegrationHost::with_extension_factory(
+        IntegrationStore::open(&dir.path().join("i.db")).unwrap(),
+        Arc::new(MemoryCredentialStore::default()),
+        Arc::new(ApproveAll),
+        HostConfig::default(),
+        extension_factory(),
+    );
+    host.install_extension(manifest).await.unwrap();
+    host.grant(ID, PermissionKind::Process, MOCK, None).unwrap();
+    host.grant(ID, PermissionKind::Credential, "token", None)
+        .unwrap();
+    host.set_credential(ID, "token", Secret::new(TOKEN))
+        .unwrap();
+    let e = host.enable(ID).await.unwrap_err();
+    // The mock prints the token across the place where its line is cut.
+    assert!(e.message.contains("xxx [redacted]"), "{}", e.message);
+    assert!(e.message.contains("http://proxy:3128"), "{}", e.message);
+    drop(host);
+    let mut stored = false;
+    for file in std::fs::read_dir(dir.path()).unwrap() {
+        let bytes = std::fs::read(file.unwrap().path()).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        stored |= text.contains("configuration missing");
+        for secret in ["tok-0123", "proxypass"] {
+            assert!(!text.contains(secret) && !e.message.contains(secret));
+        }
+    }
+    assert!(
+        stored,
+        "the message is on disk, so the check means something"
     );
 }
 

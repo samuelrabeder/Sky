@@ -38,6 +38,11 @@ export function formatBytesBinary(bytes: number, locale?: string): string {
   return formatMib(bytes / MIB, locale);
 }
 
+/** Name of an unloaded component. Models go by their own name, Sky's speech recognition by its label. */
+export function componentName(component: string, t: ResourcesText): string {
+  return component === "speech" ? t.categories.speechToText : component;
+}
+
 /** Usage rows for the panel: categories that hold memory, largest first. */
 export function usageRows(
   snapshot: ResourceSnapshot,

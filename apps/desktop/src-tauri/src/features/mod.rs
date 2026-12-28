@@ -95,7 +95,8 @@ register_features!(
     voice,
     memory,
     usage,
-    mcp
+    mcp,
+    folders
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -273,6 +274,7 @@ mod tests {
             "pick_project_folder",
             "resource_status",
             "model_plan",
+            "steer_chat",
             "unload_model",
             "watch_permission_prompts",
             "permission_overview",
@@ -321,6 +323,12 @@ mod tests {
             "mcp_remove",
             "mcp_start",
             "mcp_stop",
+            "folder_open",
+            "folder_tasks",
+            "folder_close",
+            "folder_undo",
+            "folder_forget",
+            "folder_grant",
         ]);
         assert_eq!(all, expected);
     }

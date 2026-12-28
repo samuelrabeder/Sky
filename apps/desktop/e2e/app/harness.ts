@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { ChatStep, RecordedCall, Scenario } from "../../src/lab/harness/backend";
 import type { ChatMessage, ModelInfo, ProviderEntry, ProviderError } from "../../src/lib/types";
@@ -158,4 +159,17 @@ export async function fullyInViewport(locator: Locator): Promise<boolean> {
     const h = window.innerHeight;
     return r.width > 0 && r.height > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= w + 0.5 && r.bottom <= h + 0.5;
   });
+}
+
+/** What axe finds on the page (WCAG 2.2, levels A and AA). */
+export async function violations(page: Page): Promise<string[]> {
+  // Animations finish first so colours are measured in their final state.
+  await page.waitForTimeout(250);
+  // @axe-core/playwright is typed against its own playwright-core copy, whose Page type lags
+  // behind @playwright/test's; at runtime it is the same object.
+  const axePage = page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"];
+  const results = await new AxeBuilder({ page: axePage }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  // Guard against a vacuous pass: axe must have checked something.
+  if (results.passes.length === 0) throw new Error("axe checked nothing");
+  return results.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")} — ${n.failureSummary?.split("\n")[1]?.trim() ?? ""}`));
 }

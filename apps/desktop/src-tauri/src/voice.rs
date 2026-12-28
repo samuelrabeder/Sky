@@ -18,6 +18,7 @@
 //! fail with a clear message. Everything else (settings, key handling, events) is the same.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -36,7 +37,7 @@ use crate::features::dot::Microphone;
 use crate::speech_model::{ModelStatus, SpeechModel};
 use crate::state::AppState;
 
-/// Models are released after this long without a recording (they take about 900 MB).
+/// Models are released after this long without a recording (they take about 1.2 GiB).
 pub const IDLE_UNLOAD: Duration = Duration::from_secs(300);
 /// How often the idle check runs.
 const IDLE_TICK: Duration = Duration::from_secs(30);
@@ -101,11 +102,28 @@ struct Inner {
     registered: Option<String>,
 }
 
+/// The loaded voice models, for the resource display.
+#[derive(Debug, Clone, Copy)]
+pub struct LoadedVoice {
+    /// They live inside Sky's process, so their size is how much it has grown since they were
+    /// loaded. `None` if the memory from before is unknown.
+    pub ram_bytes: Option<u64>,
+    pub in_use: bool,
+    pub idle_for: Duration,
+}
+
+/// Memory of Sky's own process, without its child processes.
+fn own_memory() -> Option<u64> {
+    sky_resources::procmem::sample(std::process::id()).map(|m| m.pss_kb * 1024)
+}
+
 pub struct VoiceState {
     dictation: Arc<Dictation>,
     key: Arc<PttKey>,
     models_dir: Option<PathBuf>,
     last_activity: Arc<Mutex<Instant>>,
+    /// Memory of Sky's process right before the models were loaded; 0 if it could not be read.
+    before_load: Arc<AtomicU64>,
     inner: Mutex<Inner>,
 }
 
@@ -264,8 +282,18 @@ impl VoiceState {
                 microphone_permit(&app.state::<AppState>(), enabled)
             })
         };
+        let before_load = Arc::new(AtomicU64::new(0));
+        let load = parts_factory(models.clone());
+        let factory = {
+            let (before, activity) = (before_load.clone(), last_activity.clone());
+            Box::new(move || {
+                before.store(own_memory().unwrap_or(0), Ordering::Relaxed);
+                *lock(&activity) = Instant::now();
+                load()
+            })
+        };
         let dictation = Arc::new(Dictation::new(
-            parts_factory(models.clone()),
+            factory,
             permit,
             engine_sink,
             DictationConfig {
@@ -293,6 +321,7 @@ impl VoiceState {
             key,
             models_dir: models,
             last_activity,
+            before_load,
             inner: Mutex::new(Inner {
                 hotkey: HotkeyStatus {
                     accelerator: settings.ptt_hotkey.clone(),
@@ -345,6 +374,24 @@ impl VoiceState {
         self.dictation.unload();
     }
 
+    /// The models in memory, if any.
+    pub fn loaded(&self) -> Option<LoadedVoice> {
+        let status = self.dictation.status();
+        let before = self.before_load.load(Ordering::Relaxed);
+        status.loaded.then(|| LoadedVoice {
+            ram_bytes: own_memory()
+                .filter(|_| before > 0)
+                .map(|now| now.saturating_sub(before)),
+            in_use: status.state != DictationState::Idle,
+            idle_for: lock(&self.last_activity).elapsed(),
+        })
+    }
+
+    /// Lets go of the models unless they are needed right now. Returns whether they are gone.
+    pub fn unload_if_unused(&self) -> bool {
+        self.dictation.unload_if_unused()
+    }
+
     pub fn is_enabled(&self) -> bool {
         lock(&self.inner).settings.enabled
     }
@@ -353,12 +400,11 @@ impl VoiceState {
     fn unload_if_idle(&self, now: Instant) {
         let status = self.dictation.status();
         let idle_for = now.saturating_duration_since(*lock(&self.last_activity));
-        if status.loaded && status.state == DictationState::Idle && idle_for >= IDLE_UNLOAD {
+        if status.loaded && idle_for >= IDLE_UNLOAD && self.dictation.unload_if_unused() {
             tracing::info!(
-                "releasing the voice models after {} s idle",
+                "released the voice models after {} s idle",
                 idle_for.as_secs()
             );
-            self.dictation.unload();
         }
     }
 }

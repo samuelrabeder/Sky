@@ -15,9 +15,11 @@ serde.workspace = true
 serde_json.workspace = true
 sky-permissions.workspace = true
 sky-providers.workspace = true
+sha2 = "0.10"
+tempfile.workspace = true
+thiserror.workspace = true
 time = { version = "0.3", default-features = false, features = ["std", "local-offset"] }
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 time = { version = "0.3", default-features = false, features = ["macros"] }

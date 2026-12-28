@@ -24,6 +24,8 @@ pub enum PathError {
     OutsideRoots,
     #[error("the path points at protected data ({0})")]
     Sensitive(&'static str),
+    #[error("the folder is too wide or not a folder")]
+    TooWide,
     #[error("the file name is not allowed")]
     BadFileName,
     #[error("the path could not be resolved: {0}")]
@@ -174,6 +176,56 @@ const AUTORUN_FOLDERS: &[&str] = &[".git", ".vscode", ".idea"];
 
 const AUTORUN_REASON: &str = "files that start programs";
 
+/// Files without a leading dot that a program picks up by itself in a
+/// project: on entering the folder, or on a build server after the next push.
+const RUNS_LATER: &[&str] = &[
+    "azure-pipelines.yml",
+    "bitbucket-pipelines.yml",
+    "Jenkinsfile",
+    "mise.toml",
+    "lefthook.yml",
+    "lefthook.yaml",
+];
+
+/// Names with a leading dot that only hold plain settings.
+const HARMLESS_DOT_FILES: &[&str] = &[".gitignore", ".editorconfig"];
+
+/// Whether writing the file `below` a task `folder` could start a program
+/// later without the user running it. Asked at every level (ADR 0023).
+///
+/// Names with a leading dot count as a whole: build servers, hooks, shells,
+/// editors and other assistants keep their settings there, and any list of
+/// them would miss the next one.
+pub(crate) fn runs_later(folder: &Path, below: &Path) -> bool {
+    let is =
+        |name: &std::ffi::OsStr, list: &[&str]| list.iter().any(|f| name.eq_ignore_ascii_case(f));
+    let last = below.file_name();
+    let named = below.components().any(|c| {
+        let name = c.as_os_str();
+        let hidden = name.as_encoded_bytes().starts_with(b".");
+        // The exceptions are files: a folder of that name is not one.
+        hidden && !(Some(name) == last && is(name, HARMLESS_DOT_FILES)) || is(name, RUNS_LATER)
+    });
+    named || is_executable(&folder.join(below))
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    // Not `js`: it is mostly source text, and asking for each would teach
+    // people to click the question away.
+    const PROGRAMS: &[&str] = &[
+        "exe", "com", "bat", "cmd", "ps1", "vbs", "wsf", "msi", "lnk",
+    ];
+    path.extension()
+        .is_some_and(|e| PROGRAMS.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
+
 /// File name suffixes that usually hold private keys.
 const SENSITIVE_SUFFIXES: &[(&str, &str)] = &[
     (".pem", "a key or certificate"),
@@ -230,6 +282,62 @@ impl PathPolicy {
     /// write. Places whose files are run automatically are refused.
     pub fn resolve_for_write(&self, path: &Path) -> Result<PathBuf, PathError> {
         let resolved = self.resolve_target(path)?;
+        if self.autorun(&resolved) {
+            return Err(PathError::Sensitive(AUTORUN_REASON));
+        }
+        Ok(resolved)
+    }
+
+    /// Like [`PathPolicy::resolve_for_write`], but folders above the file may
+    /// be missing too. Every missing part must be a plain name, so nothing
+    /// but folders can appear on the way. The caller creates them.
+    pub fn resolve_for_create(&self, path: &Path) -> Result<PathBuf, PathError> {
+        check_shape(path)?;
+        let mut missing = Vec::new();
+        let mut existing = path;
+        // A dangling link counts as existing and then fails to resolve.
+        while matches!(std::fs::symlink_metadata(existing),
+            Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            let name = existing.file_name().ok_or(PathError::BadFileName)?;
+            check_file_name(name)?;
+            missing.push(name);
+            existing = existing.parent().ok_or(PathError::BadFileName)?;
+        }
+        if missing.len() < 2 {
+            return self.resolve_for_write(path);
+        }
+        let folder = canonicalize(existing)?;
+        if !folder.is_dir() {
+            return Err(PathError::BadFileName);
+        }
+        let resolved = missing.iter().rev().fold(folder, |p, name| p.join(name));
+        check_shape(&resolved)?;
+        self.check_resolved(&resolved)?;
+        if self.autorun(&resolved) {
+            return Err(PathError::Sensitive(AUTORUN_REASON));
+        }
+        Ok(resolved)
+    }
+
+    /// Resolves a folder the user picked for a task (ADR 0023). A drive
+    /// root, the home folder and everything above it, folders around Sky's
+    /// own data and protected places are too much to hand over. The roots
+    /// of the policy do not matter.
+    pub fn resolve_task_folder(&self, folder: &Path) -> Result<PathBuf, PathError> {
+        check_shape(folder)?;
+        let resolved = canonicalize(folder)?;
+        let contains = |p: &PathBuf| p.starts_with(&resolved);
+        if !resolved.is_dir()
+            || resolved.parent().is_none()
+            || self.home.as_ref().is_some_and(contains)
+            || self.protected.iter().any(contains)
+        {
+            return Err(PathError::TooWide);
+        }
+        if let Some(reason) = self.sensitive(&resolved) {
+            return Err(PathError::Sensitive(reason));
+        }
         if self.autorun(&resolved) {
             return Err(PathError::Sensitive(AUTORUN_REASON));
         }
@@ -513,6 +621,72 @@ mod tests {
             narrow.resolve_for_write(&dir_link.join("x.txt")),
             Err(PathError::OutsideRoots)
         ));
+    }
+
+    #[test]
+    fn missing_folders_must_be_plain_names_inside_a_root() {
+        let e = env();
+        let narrow = PathPolicy::new(std::slice::from_ref(&e.work), Some(&e.home), &[]);
+        let create = |p: &str| narrow.resolve_for_create(&e.work.join(p));
+        assert_eq!(create("a/b/c.txt").unwrap(), e.work.join("a/b/c.txt"));
+        assert_eq!(create("new.txt").unwrap(), e.work.join("new.txt"));
+        assert_eq!(create("notes.txt").unwrap(), e.work.join("notes.txt"));
+        for bad in [
+            "a/../../b/c.txt",
+            "a/../c.txt",
+            "a/con/c.txt",
+            "a/b./c.txt",
+            "../x/y/z.txt",
+            ".git/hooks/x",
+            "a/.git/hooks/x",
+            "a/b/.env",
+            "notes.txt/a/b",
+        ] {
+            assert!(create(bad).is_err(), "{bad}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&e.home, e.work.join("up")).unwrap();
+            std::os::unix::fs::symlink(e.home.join("none"), e.work.join("dangling")).unwrap();
+            for bad in ["up/a/b.txt", "dangling/a/b.txt", "dangling"] {
+                assert!(create(bad).is_err(), "{bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_task_folder_is_never_wide_or_protected() {
+        let e = env();
+        assert_eq!(e.policy.resolve_task_folder(&e.work).unwrap(), e.work);
+        std::fs::create_dir_all(e.home.join(".config/autostart")).unwrap();
+        for wide in [
+            PathBuf::from("/"),
+            e.home.clone(),
+            e.home.parent().unwrap().to_path_buf(),
+            e.home.join(".local/share"),
+            e.work.join("notes.txt"),
+        ] {
+            assert!(
+                matches!(e.policy.resolve_task_folder(&wide), Err(PathError::TooWide)),
+                "{wide:?}"
+            );
+        }
+        for protected in [
+            e.home.join(".ssh"),
+            e.data.clone(),
+            e.home.join(".config/autostart"),
+        ] {
+            assert!(
+                e.policy.resolve_task_folder(&protected).is_err(),
+                "{protected:?}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            let link = e.work.join("up");
+            std::os::unix::fs::symlink(&e.home, &link).unwrap();
+            assert!(e.policy.resolve_task_folder(&link).is_err());
+        }
     }
 
     #[test]

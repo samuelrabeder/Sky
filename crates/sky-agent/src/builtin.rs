@@ -1,7 +1,8 @@
-//! The read-only tools Sky ships with: the current time, the entries of a
-//! folder and the text of a file.
+//! The tools Sky ships with: the current time, the entries of a folder, the
+//! text of a file and, in a folder the user opened for a task, writing files
+//! ([`write`]).
 //!
-//! Files are limited to the user's home folder. Paths are resolved through
+//! Files are limited to the user's home folder and that folder. Paths are resolved through
 //! [`PathPolicy`], so symbolic links cannot lead out of it and credential
 //! stores and Sky's own data are refused before the user is even asked. The
 //! permission question names the resolved path.
@@ -24,7 +25,12 @@ use time::OffsetDateTime;
 
 use crate::exec::{FailureKind, Need, Plan, Tool, ToolFailure, ToolOutput, ToolSet};
 use crate::schema::MAX_PATH_CHARS;
-use crate::tool::{PermissionHint, ToolError, ToolSpec};
+use crate::tool::{Effect, PermissionHint, ToolError, ToolSpec};
+use crate::workspace::Workspace;
+
+pub mod write;
+
+use write::{EditFile, WriteFile};
 
 /// Most lines [`ReadFile`] returns per call.
 pub const MAX_LINES: usize = 200;
@@ -49,6 +55,23 @@ pub fn tools(home: Option<&Path>, protected: &[PathBuf]) -> Result<ToolSet, Tool
         set.add(Arc::new(ListFolder(files.clone())))?;
         set.add(Arc::new(ReadFile(files)))?;
     }
+    Ok(set)
+}
+
+/// The tools of a task in a folder (ADR 0023): the ones above, which may also
+/// read in that folder, and the ones that write there.
+pub fn tools_in_folder(
+    home: Option<&Path>,
+    protected: &[PathBuf],
+    workspace: &Arc<Workspace>,
+) -> Result<ToolSet, ToolError> {
+    let mut set = ToolSet::new();
+    set.add(Arc::new(CurrentTime))?;
+    let files = Arc::new(Files::with_folder(home, protected, workspace.root()));
+    set.add(Arc::new(ListFolder(files.clone())))?;
+    set.add(Arc::new(ReadFile(files)))?;
+    set.add(Arc::new(WriteFile(workspace.clone())))?;
+    set.add(Arc::new(EditFile(workspace.clone())))?;
     Ok(set)
 }
 
@@ -94,30 +117,44 @@ fn format_time(t: OffsetDateTime) -> String {
 /// Which files the tools may touch.
 pub struct Files {
     policy: PathPolicy,
-    home: PathBuf,
+    home: Option<PathBuf>,
+    /// The folder of the task; relative paths start here.
+    folder: Option<PathBuf>,
 }
 
 impl Files {
     pub fn new(home: &Path, protected: &[PathBuf]) -> Self {
         Self {
             policy: PathPolicy::new(&[home.to_path_buf()], Some(home), protected),
-            home: home.to_path_buf(),
+            home: Some(home.to_path_buf()),
+            folder: None,
         }
     }
 
-    /// Resolves a path the model wrote (`~`, `~/…` or absolute).
+    fn with_folder(home: Option<&Path>, protected: &[PathBuf], folder: &Path) -> Self {
+        let roots: Vec<PathBuf> = home.into_iter().chain([folder]).map(Into::into).collect();
+        Self {
+            policy: PathPolicy::new(&roots, home, protected),
+            home: home.map(Path::to_path_buf),
+            folder: Some(folder.to_path_buf()),
+        }
+    }
+
+    /// Resolves a path the model wrote.
     fn resolve(&self, path: &str) -> Result<PathBuf, ToolFailure> {
-        let path = path.trim();
-        let expanded = match path.strip_prefix('~') {
-            Some("") => self.home.clone(),
-            Some(rest) if rest.starts_with(['/', '\\']) => {
-                self.home.join(rest.trim_start_matches(['/', '\\']))
-            }
-            _ => PathBuf::from(path),
-        };
         self.policy
-            .resolve_existing(&expanded)
-            .map_err(|e| path_failure(&e))
+            .resolve_existing(&expand(path, self.home.as_deref(), self.folder.as_deref()))
+            .map_err(|e| self.path_failure(&e))
+    }
+
+    fn path_failure(&self, e: &PathError) -> ToolFailure {
+        match e {
+            PathError::OutsideRoots if self.folder.is_some() => ToolFailure::new(
+                FailureKind::Outside,
+                "Sky can only read inside the task folder and the user's home folder (~).",
+            ),
+            _ => path_failure(e),
+        }
     }
 
     /// Checks right before opening that `path`, resolved when the user was
@@ -126,8 +163,26 @@ impl Files {
         match self.policy.resolve_existing(path) {
             Ok(now) if now == path => Ok(()),
             Ok(_) => Err(changed()),
-            Err(e) => Err(path_failure(&e)),
+            Err(e) => Err(self.path_failure(&e)),
         }
+    }
+}
+
+/// A path the model wrote: `~`, `~/…`, absolute, or relative to the folder
+/// of the task. What is left relative is refused when it is resolved.
+fn expand(path: &str, home: Option<&Path>, folder: Option<&Path>) -> PathBuf {
+    let path = path.trim();
+    if let (Some(rest), Some(home)) = (path.strip_prefix('~'), home) {
+        if rest.is_empty() {
+            return home.to_path_buf();
+        }
+        if rest.starts_with(['/', '\\']) {
+            return home.join(rest.trim_start_matches(['/', '\\']));
+        }
+    }
+    match folder {
+        Some(folder) => folder.join(path),
+        None => PathBuf::from(path),
     }
 }
 
@@ -144,7 +199,7 @@ fn path_failure(e: &PathError) -> ToolFailure {
         ),
         PathError::Sensitive(_) => ToolFailure::new(FailureKind::Protected, NOTHING),
         PathError::Io(_) => ToolFailure::new(FailureKind::NotFound, NOTHING),
-        PathError::Malformed | PathError::BadFileName => {
+        PathError::Malformed | PathError::BadFileName | PathError::TooWide => {
             ToolFailure::new(FailureKind::Failed, "The path is not valid.")
         }
     }

@@ -7,8 +7,12 @@ name: Unsigned bundles
 # GitHub release, no updater manifest (the job checks that none can be
 # written without signatures). Releases and signing keys need a separate go
 # from the owner (docs/DISTRIBUTION.md).
+# Starts when CI has passed on main, not together with it: runners for Apple
+# chips are scarce, and a job that waits too long for one is cancelled.
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -26,7 +30,10 @@ jobs:
   bundle:
     name: Bundle (${{ matrix.name }})
     # Runs only in the public repository (AGENTS.md rule 13): Actions cannot run in the dev repository.
-    if: github.repository == 'samuelrabeder/Sky'
+    if: >-
+      github.repository == 'samuelrabeder/Sky' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -84,7 +91,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-21
         with:
@@ -117,6 +124,19 @@ jobs:
           echo "version=$(python scripts/release/version.py get)" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
+      # Voice input links a prebuilt library. It is checked against a pinned
+      # SHA-256 here; without SHERPA_ONNX_ARCHIVE_DIR its crate would download it
+      # unchecked. Targets where voice input is not enabled yet get no feature.
+      - name: Voice library
+        shell: bash
+        run: |
+          features="$(python scripts/release/native.py features --target "${{ matrix.target }}")"
+          if [ -n "$features" ]; then
+            python scripts/release/native.py fetch --target "${{ matrix.target }}" --out "$RUNNER_TEMP/voice-library"
+            echo "SHERPA_ONNX_ARCHIVE_DIR=$RUNNER_TEMP/voice-library" >> "$GITHUB_ENV"
+            echo "SKY_FEATURES=--features $features" >> "$GITHUB_ENV"
+          fi
+
       # Licence texts of everything linked in. They go into every package and
       # next to the downloads.
       - name: Third-party notices
@@ -136,7 +156,8 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           IFS=, read -ra formats <<< "${{ matrix.bundles }}"
-          npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" \
+          # SKY_FEATURES is empty or two words.
+          npx tauri build --ci --target "${{ matrix.target }}" --bundles "${formats[@]}" ${SKY_FEATURES:-} \
             --config src-tauri/tauri.notices.conf.json -- --locked
 
       - name: Stage under canonical names

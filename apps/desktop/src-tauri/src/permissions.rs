@@ -177,9 +177,11 @@ pub fn broker_error(e: BrokerError) -> AppError {
         BrokerError::Scope(_) | BrokerError::NotRememberable(_) => {
             AppError::InvalidSetting(e.to_string())
         }
-        BrokerError::NoSuchPrompt | BrokerError::ChoiceNotOffered => {
-            AppError::InvalidRequest(e.to_string())
-        }
+        BrokerError::NoSuchPrompt
+        | BrokerError::ChoiceNotOffered
+        | BrokerError::InvalidTask
+        | BrokerError::Stopped
+        | BrokerError::TooManyTasks => AppError::InvalidRequest(e.to_string()),
         BrokerError::Store(_) => AppError::SettingFailed(e.to_string()),
     }
 }

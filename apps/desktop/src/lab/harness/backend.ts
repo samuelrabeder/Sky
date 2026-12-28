@@ -7,6 +7,7 @@ import type {
   ChatEvent,
   ChatOutcome,
   DiscoveredProvider,
+  FolderTask,
   McpServer,
   ModelDetails,
   ModelInfo,
@@ -18,12 +19,15 @@ import type {
   PullEvent,
   RateLimits,
   SettingsPatch,
+  TaskLevel,
+  UndoneFile,
   UsageReport,
 } from "../../lib/types";
 import type { PromptEvent } from "../../lib/permissions";
 import type { UpdateChannel, UpdateStatus } from "../../lib/updates";
 import type { SpeechModelStatus } from "../../lib/speechModel";
 import type { HotkeyCheck, VoiceStatus } from "../../lib/voice";
+import { recipientOf } from "../../lib/folders";
 import { FakeMemory, type MemorySeed } from "./memory";
 import { FakeStore, type StoreSeed } from "./store";
 
@@ -82,6 +86,10 @@ export interface Scenario {
   mcp: McpServer[];
   mcpStart: boolean | "hang";
   mcpTools: McpServer["tools"];
+  /** Task folders; `pickedTaskFolder` is what the folder dialog answers, `steer` whether a running reply takes a message. */
+  folders: FolderTask[];
+  pickedTaskFolder: string | null;
+  steer: boolean;
   /** Saved memories, read when the page loads. The default is off and empty, as in a new install. */
   memory: MemorySeed;
 }
@@ -101,6 +109,8 @@ export interface SkyMock {
   callsOf: (cmd: string) => RecordedCall[];
   /** Request ids of chats that are still running. */
   activeChats: () => string[];
+  /** Sends an event into the newest running reply. */
+  chatEvent: (event: ChatEvent) => void;
   /** Sends a permission question, its withdrawal or the emergency stop to the window. */
   permission: (event: PromptEvent) => void;
   /** Sends an event on the app event bus, as the backend would. */
@@ -235,6 +245,9 @@ export function defaultScenario(): Scenario {
     mcp: [],
     mcpStart: true,
     mcpTools: [],
+    folders: [],
+    pickedTaskFolder: null,
+    steer: true,
     memory: {},
   };
 }
@@ -298,6 +311,7 @@ export function installBackend(): SkyMock {
   /** Running chats and pulls: request id -> cancel. */
   const running = new Map<string, () => void>();
 
+  let sendChat: ((event: ChatEvent) => void) | null = null;
   let sendPermission: ((event: PromptEvent) => void) | null = null;
 
   const provider = (id: unknown): ProviderEntry => {
@@ -312,6 +326,7 @@ export function installBackend(): SkyMock {
     const channel = args.onEvent;
     if (!isChannel(channel)) fail(err("invalidRequest", "missing channel"));
     const send = makeSender(channel);
+    sendChat = send;
     const script = scenario.chatQueue.shift() ?? scenario.chat;
     let cancel: () => void = () => undefined;
     const cancelled = new Promise<"cancelled">((resolve) => {
@@ -456,6 +471,49 @@ export function installBackend(): SkyMock {
       case "mcp_remove":
         scenario.mcp = scenario.mcp.filter((s) => s.id !== args.id);
         return null;
+      case "folder_tasks":
+        return structuredClone(scenario.folders.filter((t) => t.open || t.changes.length > 0));
+      case "folder_open": {
+        if (scenario.pickedTaskFolder === null) return null;
+        const p = provider(args.providerId);
+        const task: FolderTask = {
+          id: `t${String(scenario.folders.length + 1)}`,
+          folder: scenario.pickedTaskFolder,
+          open: true,
+          startedAt: 1_700_000_000_000,
+          changes: [],
+          level: "ask",
+          recipient: recipientOf(p, String(args.model)),
+        };
+        scenario.folders.unshift(task);
+        return structuredClone(task);
+      }
+      case "folder_grant": {
+        const task = scenario.folders.find((t) => t.id === args.id && t.open);
+        if (!task) fail(err("invalidRequest", "the task folder is not open any more"));
+        task.level = args.level as TaskLevel;
+        task.recipient = recipientOf(provider(args.providerId), String(args.model));
+        return structuredClone(task);
+      }
+      case "folder_close": {
+        const task = scenario.folders.find((t) => t.id === args.id);
+        if (task) Object.assign(task, { open: false, level: null, recipient: null });
+        return null;
+      }
+      case "folder_undo": {
+        const task = scenario.folders.find((t) => t.id === args.id);
+        if (!task) fail(err("invalidRequest", "no such task"));
+        const chosen = task.changes.filter((c) => args.path === null || c.path === args.path);
+        // A file named like this was changed by someone else since.
+        const done = chosen.map((c): UndoneFile => ({ path: c.path, outcome: c.path.includes("touched") ? "changed" : "restored" }));
+        task.changes = task.changes.filter((c) => !done.some((d) => d.path === c.path && d.outcome === "restored"));
+        return done;
+      }
+      case "folder_forget":
+        scenario.folders = scenario.folders.filter((t) => t.id !== args.id);
+        return null;
+      case "steer_chat":
+        return scenario.steer && running.has(String(args.requestId));
       case "pick_project_folder":
         return scenario.store?.pickedFolder ?? null;
       case "usage_report":
@@ -586,6 +644,7 @@ export function installBackend(): SkyMock {
       if (!sendPermission) throw new Error("the window does not watch permission questions");
       sendPermission(event);
     },
+    chatEvent: (event) => sendChat?.(event),
     activeChats: () => [...running.keys()],
     // Goes through the mocked event plugin, not the webview `emit` API, which the app never uses.
     emitSky: (topic, payload) =>

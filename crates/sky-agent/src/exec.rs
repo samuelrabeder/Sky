@@ -16,7 +16,7 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sky_permissions::untrusted::Untrusted;
-use sky_permissions::{Capability, Scope};
+use sky_permissions::{Capability, FileChange, Scope};
 
 use crate::tool::{Effect, ToolError, ToolRegistry, ToolSpec};
 
@@ -94,6 +94,9 @@ pub struct Plan {
     pub summary: String,
     /// Asked in this order. Empty only for tools that declare no capability.
     pub needs: Vec<Need>,
+    /// What the call would write. Required for `file.write`, and shown with
+    /// that question.
+    pub change: Option<FileChange>,
     work: Work,
 }
 
@@ -107,6 +110,7 @@ impl Plan {
             target: target.into(),
             summary: String::new(),
             needs,
+            change: None,
             work: Box::new(move || Box::pin(work())),
         }
     }
@@ -114,6 +118,12 @@ impl Plan {
     #[must_use]
     pub fn summary(mut self, summary: impl Into<String>) -> Self {
         self.summary = summary.into();
+        self
+    }
+
+    #[must_use]
+    pub fn change(mut self, change: FileChange) -> Self {
+        self.change = Some(change);
         self
     }
 
@@ -141,7 +151,9 @@ pub trait Tool: Send + Sync {
 
     /// Works out what a call with these arguments (already validated against
     /// the schema) would do. It may look at metadata to name the target, but
-    /// must not read content, change anything or contact anyone.
+    /// must not change anything or contact anyone. Content it reads to show a
+    /// change stays between the tool and the user: the result of `plan` must
+    /// not tell the model anything about it.
     async fn plan(&self, arguments: Map<String, Value>) -> Result<Plan, ToolFailure>;
 }
 
@@ -206,14 +218,22 @@ impl ToolSet {
     }
 
     /// Whether a plan asks for what the tool declared: at least one need if
-    /// it declared any capability, and nothing it did not declare. A plan
-    /// that breaks this is a bug in the tool and is not run.
+    /// it declared any capability, and nothing it did not declare. Writing
+    /// is one file per call, with the change to show. A plan that breaks this is a bug in the tool and is not run.
     pub(crate) fn plan_matches(&self, name: &str, plan: &Plan) -> bool {
         let Some(spec) = self.registry.get(name) else {
             return false;
         };
         let declared = &spec.permission.capabilities;
         if declared.is_empty() != plan.needs.is_empty() {
+            return false;
+        }
+        let writes = plan
+            .needs
+            .iter()
+            .filter(|n| n.capability == Capability::FileWrite)
+            .count();
+        if writes != usize::from(plan.change.is_some()) {
             return false;
         }
         plan.needs

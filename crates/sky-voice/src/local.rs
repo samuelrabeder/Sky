@@ -41,6 +41,7 @@ pub fn parts(models: &Path, threads: i32) -> crate::Result<crate::engine::Engine
     use crate::devices::CpalCapture;
     use crate::io::RingPlayback;
     use crate::sherpa::{RecognizerKind, SherpaRecognizer, SileroVad};
+    use crate::stt::Deferred;
 
     let missing = missing_files(models);
     if !missing.is_empty() {
@@ -50,11 +51,12 @@ pub fn parts(models: &Path, threads: i32) -> crate::Result<crate::engine::Engine
         )));
     }
     let vad = SileroVad::load(&models.join(VAD_FILE), 0.5, 100)?;
-    let recognizer = SherpaRecognizer::load(
-        &models.join(RECOGNIZER_DIR),
-        &RecognizerKind::Parakeet,
-        threads,
-    )?;
+    // Seconds of work: what is said meanwhile is recorded and recognised afterwards.
+    let dir = models.join(RECOGNIZER_DIR);
+    let recognizer = Deferred::new("parakeet", move || {
+        let r = SherpaRecognizer::load(&dir, &RecognizerKind::Parakeet, threads)?;
+        Ok(Box::new(r))
+    });
     Ok(crate::engine::EngineParts {
         capture: Box::new(CpalCapture::new(None)),
         playback: std::sync::Arc::new(RingPlayback::new(22_050)?),

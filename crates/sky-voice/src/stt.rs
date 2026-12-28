@@ -8,7 +8,9 @@
 //! end without losing anything. Models that are streaming by design can implement
 //! [`Recognizer`] and are used the same way.
 
-use crate::error::Result;
+use std::thread::JoinHandle;
+
+use crate::error::{Result, VoiceError};
 use crate::types::{Language, Transcript, PIPELINE_RATE};
 
 /// A speech recognizer for 16 kHz mono `f32` audio in `[-1, 1]`.
@@ -25,6 +27,53 @@ impl Recognizer for Box<dyn Recognizer> {
     }
     fn transcribe(&mut self, audio: &[f32], language: &Language) -> Result<Transcript> {
         (**self).transcribe(audio, language)
+    }
+}
+
+type Load = std::sync::Arc<dyn Fn() -> Result<Box<dyn Recognizer>> + Send + Sync>;
+
+/// A recognizer that loads in the background, so that recording can start before the model is
+/// ready. The first call waits for it; the engine queues the audio meanwhile. When loading fails
+/// that call reports it, and the next one tries again.
+pub struct Deferred {
+    name: String,
+    load: Load,
+    loading: Option<JoinHandle<Result<Box<dyn Recognizer>>>>,
+    ready: Option<Box<dyn Recognizer>>,
+}
+
+impl Deferred {
+    /// Starts loading.
+    pub fn new(
+        name: &str,
+        load: impl Fn() -> Result<Box<dyn Recognizer>> + Send + Sync + 'static,
+    ) -> Self {
+        let load: Load = std::sync::Arc::new(load);
+        let job = load.clone();
+        Self {
+            name: name.to_owned(),
+            load,
+            loading: Some(std::thread::spawn(move || job())),
+            ready: None,
+        }
+    }
+}
+
+impl Recognizer for Deferred {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn transcribe(&mut self, audio: &[f32], language: &Language) -> Result<Transcript> {
+        let rec = match self.ready.take() {
+            Some(rec) => rec,
+            None => match self.loading.take() {
+                Some(job) => job
+                    .join()
+                    .map_err(|_| VoiceError::Model("loading the model failed".into()))??,
+                None => (self.load)()?,
+            },
+        };
+        self.ready.insert(rec).transcribe(audio, language)
     }
 }
 
@@ -427,5 +476,31 @@ mod tests {
         t.push(&vec![0.0; 1_600]).unwrap();
         t.abort();
         assert_eq!(t.buffered_ms(), 0);
+    }
+
+    #[test]
+    fn a_deferred_recognizer_waits_reports_a_failed_load_and_tries_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let loads = std::sync::Arc::new(AtomicUsize::new(0));
+        let count = loads.clone();
+        let mut r = Deferred::new("counting", move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(VoiceError::Model("broken file".into()));
+            }
+            Ok(Box::new(Counting { calls: vec![] }))
+        });
+        let audio = vec![0.0; 1600];
+        let e = r.transcribe(&audio, &Language::Auto).unwrap_err();
+        assert!(e.to_string().contains("broken file"));
+        for _ in 0..2 {
+            let t = r.transcribe(&audio, &Language::Auto).unwrap();
+            assert_eq!(t.text, "wort");
+        }
+        assert_eq!(
+            loads.load(Ordering::SeqCst),
+            2,
+            "loaded once after the failure"
+        );
     }
 }

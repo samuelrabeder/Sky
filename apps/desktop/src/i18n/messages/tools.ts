@@ -8,6 +8,8 @@ export const en = {
     current_time: "Check the time",
     list_folder: "List a folder",
     read_file: "Read a file",
+    write_file: "Write a file",
+    edit_file: "Edit a file",
   },
   /** A tool of a server the user connected: in the list of steps, and in its permission question. */
   connected: {
@@ -22,6 +24,8 @@ export const en = {
   questions: {
     list_folder: "The model wants to see the names of the files in this folder.",
     read_file: "The model wants to read the text of this file.",
+    write_file: "The model wants to write this file in the task folder.",
+    edit_file: "The model wants to change this file in the task folder.",
   },
   /** Shown when the answer for a folder can be remembered. */
   folderScope: "If you allow this for longer than once, it also covers every file and folder inside.",
@@ -47,8 +51,9 @@ export const en = {
     invalidCall: "The model asked for it incorrectly",
     timeout: "Took too long",
     notFound: "Not found",
-    protected: "Nothing Sky can read there",
-    outside: "Outside your home folder",
+    protected: "Sky does not access this place",
+    outside: "Outside the folders Sky may use",
+    planning: "Not done: the task folder is set to Plan",
     unsupported: "This kind of file cannot be read",
     failed: "Failed",
   },
@@ -65,6 +70,8 @@ export const de: typeof en = {
     current_time: "Uhrzeit abrufen",
     list_folder: "Ordner auflisten",
     read_file: "Datei lesen",
+    write_file: "Datei schreiben",
+    edit_file: "Datei bearbeiten",
   },
   connected: {
     name: "Verbundenes Werkzeug",
@@ -77,6 +84,8 @@ export const de: typeof en = {
   questions: {
     list_folder: "Das Modell möchte die Namen der Dateien in diesem Ordner sehen.",
     read_file: "Das Modell möchte den Text dieser Datei lesen.",
+    write_file: "Das Modell möchte diese Datei im Aufgabenordner schreiben.",
+    edit_file: "Das Modell möchte diese Datei im Aufgabenordner ändern.",
   },
   folderScope: "Wenn du das länger als einmal erlaubst, gilt es auch für alle Dateien und Ordner darin.",
   recipient: (name) => `Was Sky hier liest, wird an ${name} gesendet. Du wirst jedes Mal gefragt.`,
@@ -98,8 +107,9 @@ export const de: typeof en = {
     invalidCall: "Das Modell hat es fehlerhaft angefordert",
     timeout: "Hat zu lange gedauert",
     notFound: "Nicht gefunden",
-    protected: "Dort kann Sky nichts lesen",
-    outside: "Außerhalb deines Benutzerordners",
+    protected: "Auf diesen Ort greift Sky nicht zu",
+    outside: "Außerhalb der Ordner, die Sky nutzen darf",
+    planning: "Nicht gemacht: Der Aufgabenordner steht auf Planen",
     unsupported: "Diese Art von Datei kann nicht gelesen werden",
     failed: "Fehlgeschlagen",
   },

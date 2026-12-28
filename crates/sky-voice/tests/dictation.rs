@@ -7,7 +7,7 @@ use sky_voice::dictation::{
 use sky_voice::engine::EngineParts;
 use sky_voice::error::{Result, VoiceError};
 use sky_voice::io::{CaptureEvent, CaptureSource, VirtualSpeaker};
-use sky_voice::stt::Recognizer;
+use sky_voice::stt::{Deferred, Recognizer};
 use sky_voice::types::{Language, Transcript};
 use sky_voice::vad::EnergyVad;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -77,8 +77,11 @@ struct Rig {
     stops: Arc<AtomicUsize>,
     text: Arc<Mutex<String>>,
     allowed: Arc<AtomicBool>,
-    /// Loading the models waits while a test holds this.
+    /// Building the parts waits while a test holds this.
     loading: Arc<Mutex<()>>,
+    /// The recognizer keeps loading in the background while a test holds this.
+    model: Arc<Mutex<()>>,
+    broken: Arc<AtomicBool>,
 }
 
 fn rig(config: DictationConfig) -> Rig {
@@ -91,9 +94,11 @@ fn rig(config: DictationConfig) -> Rig {
     let speaker = Arc::new(VirtualSpeaker::start(16_000).unwrap());
     let allowed = Arc::new(AtomicBool::new(true));
     let loading = Arc::new(Mutex::new(()));
+    let model = Arc::new(Mutex::new(()));
+    let broken = Arc::new(AtomicBool::new(false));
 
     let factory: PartsFactory = {
-        let loading = loading.clone();
+        let (loading, model, broken) = (loading.clone(), model.clone(), broken.clone());
         let (mic_tx, loads, starts, stops, text) = (
             mic_tx.clone(),
             loads.clone(),
@@ -115,7 +120,16 @@ fn rig(config: DictationConfig) -> Rig {
                 }),
                 playback: speaker.sink(),
                 vad: Box::new(EnergyVad::new()),
-                recognizer: Box::new(Scripted(text.clone())),
+                recognizer: {
+                    let (model, broken, text) = (model.clone(), broken.clone(), text.clone());
+                    Box::new(Deferred::new("scripted", move || {
+                        drop(model.lock().unwrap());
+                        if broken.load(Ordering::SeqCst) {
+                            return Err(VoiceError::Model("broken file".into()));
+                        }
+                        Ok(Box::new(Scripted(text.clone())))
+                    }))
+                },
                 synthesizer: None,
             })
         })
@@ -144,6 +158,8 @@ fn rig(config: DictationConfig) -> Rig {
         text,
         allowed,
         loading,
+        model,
+        broken,
     }
 }
 
@@ -414,6 +430,55 @@ fn a_cancel_while_models_load_prevents_the_recording() {
 }
 
 #[test]
+fn what_is_said_while_the_recognizer_loads_is_kept() {
+    let r = rig(DictationConfig::default());
+    let model = r.model.lock().unwrap();
+    r.dict.key_down().unwrap();
+    assert_eq!(r.dict.status().state, DictationState::Listening);
+    r.feed(900, 0.3);
+    r.dict.key_up();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(r.transcripts().is_empty());
+    drop(model);
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+    assert_eq!(r.transcripts(), ["Wie spät ist es?"]);
+}
+
+#[test]
+fn a_cancel_while_the_recognizer_loads_closes_the_microphone_and_gives_no_text() {
+    let r = rig(DictationConfig::default());
+    let model = r.model.lock().unwrap();
+    r.dict.toggle().unwrap();
+    r.feed(900, 0.3);
+    r.dict.cancel();
+    r.wait_microphone_closed();
+    drop(model);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(r.transcripts().is_empty());
+}
+
+#[test]
+fn a_recognizer_that_does_not_load_ends_the_recording_and_is_tried_again() {
+    let r = rig(DictationConfig::default());
+    r.broken.store(true, Ordering::SeqCst);
+    r.dict.toggle().unwrap();
+    r.feed(1500, 0.3);
+    r.wait_idle();
+    r.wait_microphone_closed();
+    let errors = |e: &[VoiceEvent]| {
+        let error = |x: &&VoiceEvent| matches!(x, VoiceEvent::Error { .. });
+        e.iter().filter(error).count()
+    };
+    assert_eq!(errors(&r.events.lock().unwrap()), 1);
+
+    r.broken.store(false, Ordering::SeqCst);
+    r.dict.toggle().unwrap();
+    r.feed(900, 0.3);
+    r.dict.toggle().unwrap();
+    assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+}
+
+#[test]
 fn losing_the_permission_while_models_load_prevents_the_recording() {
     let (_, result) = stopped_while_loading(|r| r.allowed.store(false, Ordering::SeqCst));
     assert!(matches!(result, Err(VoiceError::NotAllowed(_))));
@@ -472,6 +537,26 @@ fn unloading_releases_the_engine_and_the_next_recording_loads_again() {
     r.feed(900, 0.3);
     r.dict.toggle().unwrap();
     assert!(r.wait_for(|e| e.iter().any(|x| matches!(x, VoiceEvent::Transcript { .. }))));
+}
+
+#[test]
+fn unused_models_are_released_but_never_from_under_a_recording() {
+    let r = rig(DictationConfig::default());
+    std::thread::scope(|s| {
+        let models = r.loading.lock().unwrap();
+        let start = s.spawn(|| r.dict.toggle());
+        while r.loads.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!r.dict.unload_if_unused(), "a recording is about to start");
+        drop(models);
+        start.join().unwrap().unwrap();
+    });
+    assert!(!r.dict.unload_if_unused(), "a recording runs");
+    assert_eq!(r.dict.status().state, DictationState::Listening);
+    r.dict.cancel();
+    assert!(r.dict.unload_if_unused());
+    assert!(!r.dict.status().loaded);
 }
 
 #[test]

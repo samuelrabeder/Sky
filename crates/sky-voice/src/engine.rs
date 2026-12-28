@@ -603,6 +603,9 @@ fn stt_thread(
                     }
                     Ok(None) => {}
                     Err(e) => {
+                        // Once per recording: the audio still queued would only fail again.
+                        active = false;
+                        t.abort();
                         let _ = tx.send(Msg::SttError {
                             seq,
                             message: e.to_string(),
@@ -780,9 +783,8 @@ impl ControlThread {
                 let _ = self.ev.send(EngineEvent::Error(format!(
                     "speech recognition failed: {message}"
                 )));
-                self.feed(Input::SttFinal {
-                    text: String::new(),
-                });
+                // Ends the recording, also while the user still speaks: nothing would come of it.
+                self.feed(Input::Stop);
             }
             Msg::SttPartial { .. } | Msg::SttFinal { .. } | Msg::SttError { .. } => {}
             Msg::TtsError(m) => {

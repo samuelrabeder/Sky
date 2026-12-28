@@ -44,7 +44,7 @@ You need [Rust](https://www.rust-lang.org/tools/install) (stable) and [Node.js](
 
 | System | Also needed |
 |---|---|
-| Debian, Ubuntu | `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config` |
+| Debian, Ubuntu | `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev build-essential pkg-config` |
 | macOS | `xcode-select --install` |
 | Windows | Microsoft C++ Build Tools and the WebView2 runtime |
 
@@ -55,6 +55,19 @@ npm run tauri build
 ```
 
 The program and the installers for your system are in `target/release` and `target/release/bundle`. To build the program only, use `npm run tauri build -- --no-bundle`. Plain `cargo build` gives a window without content.
+
+### Dictation
+
+The Linux packages contain dictation; a build from source leaves it out unless you ask for it. It uses a prebuilt library of about 30 MB, which the script checks against a fixed SHA-256 (needs Python 3.11 or newer):
+
+```sh
+python3 scripts/release/native.py fetch --target x86_64-unknown-linux-gnu --out ~/sky-voice-library
+export SHERPA_ONNX_ARCHIVE_DIR=~/sky-voice-library
+cd apps/desktop
+npm run tauri build -- --features voice
+```
+
+Use `aarch64-unknown-linux-gnu` on ARM. Without `SHERPA_ONNX_ARCHIVE_DIR` the build downloads the library itself and does not check it. The speech model is a separate download in **Settings, Voice**.
 
 ## First start
 

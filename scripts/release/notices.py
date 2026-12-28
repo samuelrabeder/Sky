@@ -4,7 +4,8 @@
     notices.py --target x86_64-unknown-linux-gnu --out dist/THIRD_PARTY_NOTICES.txt
 
 Covers the same packages as ``sbom.py``: the crates linked into
-``sky-desktop`` for ``--target`` (without dev-only ones) and the npm packages
+``sky-desktop`` for ``--target`` (without dev-only ones), the parts of the
+prebuilt library behind voice input (``native.py``) and the npm packages
 bundled into the web view. The texts are the licence, copyright and notice
 files in each package's own source; equal texts are printed once with all
 packages they belong to.
@@ -36,7 +37,7 @@ assert _spec and _spec.loader
 sbom = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sbom)
 
-NOTICE_FILE = re.compile(r"^(licen[sc]es?|copying|copyright|notice|unlicense)([-_. ].*)?$", re.IGNORECASE)
+NOTICE_FILE = re.compile(r"^(licen[sc]es?|copying|copyright|notice|thirdpartynotices|unlicense)([-_. ].*)?$", re.IGNORECASE)
 # `LICENSE.rs` or `license.js` would be code, not a text.
 CODE_SUFFIXES = {".rs", ".js", ".ts", ".json", ".toml", ".html", ".yml", ".yaml", ".spdx"}
 RULE = "=" * 78
@@ -87,6 +88,17 @@ def cargo_packages(target: str, root: Path) -> list[Package]:
                 authors=p.get("authors") or [],
             )
         )
+    return result
+
+
+def native_packages(target: str, texts: Path) -> list[Package]:
+    result = []
+    for c in sbom.native.components(sbom.native.load(), target):
+        folder = texts / c["name"]
+        package = Package(c["name"], c["version"], c["license"], c["url"], folder)
+        if not folder.is_dir() or not notice_texts(package):
+            raise NoticesError(f"no licence text for {package.label} in {folder}")
+        result.append(package)
     return result
 
 
@@ -198,7 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
     try:
-        packages = cargo_packages(args.target, ROOT) + npm_packages(ROOT / "apps/desktop")
+        packages = cargo_packages(args.target, ROOT) + native_packages(args.target, sbom.native.TEXTS)
+        packages += npm_packages(ROOT / "apps/desktop")
         text, without = render(packages)
     except (NoticesError, sbom.SbomError, OSError, KeyError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)

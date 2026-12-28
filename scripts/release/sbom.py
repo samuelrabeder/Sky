@@ -10,6 +10,8 @@ Components:
   from ``sky-desktop`` (dev-only crates are left out). Crates from crates.io get
   a ``pkg:cargo`` purl and the SHA-256 recorded in ``Cargo.lock``; workspace
   crates are listed without a purl because they are not published.
+* What the prebuilt library of voice input contains, for targets that use it
+  (``native.py``). Cargo does not know these.
 * npm packages bundled into the web view: entries of
   ``apps/desktop/package-lock.json`` that are not development-only, with a
   ``pkg:npm`` purl and the lockfile's SHA-512 integrity.
@@ -26,6 +28,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -36,7 +39,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+
+_spec = importlib.util.spec_from_file_location("sky_release_native_base", HERE / "native.py")
+assert _spec and _spec.loader
+native = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(native)
+
 ROOT_CRATE = "sky-desktop"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
@@ -47,6 +57,8 @@ class SbomError(Exception):
 
 def cargo_metadata(target: str, manifest_dir: Path) -> dict:
     cmd = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]
+    if enabled := native.features(native.load(), target):
+        cmd += ["--features", ",".join(f"{ROOT_CRATE}/{f}" for f in enabled)]
     try:
         done = subprocess.run(cmd, cwd=manifest_dir, check=True, capture_output=True, encoding="utf-8")
     except FileNotFoundError as e:
@@ -145,6 +157,20 @@ def npm_components(package_lock: Path) -> list[dict]:
     return result
 
 
+def native_components(data: dict, target: str) -> list[dict]:
+    return [
+        {
+            "type": "library",
+            "bom-ref": f"native:{c['name']}@{c['version']}",
+            "name": c["name"],
+            "version": c["version"],
+            "licenses": [{"license": {"name": c["license"]}}],
+            "externalReferences": [{"type": "website", "url": c["url"]}],
+        }
+        for c in native.components(data, target)
+    ]
+
+
 def build(target: str, version: str, root: Path = ROOT) -> dict:
     meta = cargo_metadata(target, root)
     crates, edges = shipped_crates(meta)
@@ -154,6 +180,7 @@ def build(target: str, version: str, root: Path = ROOT) -> dict:
     refs = {p["id"]: crate_ref(p) for p in crates}
     if len(set(refs.values())) != len(refs):
         raise SbomError("two shipped crates share a name and version")
+    components += native_components(native.load(), target)
     components += npm_components(root / "apps/desktop/package-lock.json")
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH", "")

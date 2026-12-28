@@ -25,6 +25,7 @@ import type {
   AccountBalance,
   AddProviderArgs,
   AppInfo,
+  FolderTask,
   AppSettings,
   ChatEvent,
   ChatOptions,
@@ -57,6 +58,8 @@ import type {
   UsageReport,
   StoredMessage,
   UpdateProviderArgs,
+  TaskLevel,
+  UndoneFile,
 } from "./types";
 
 export const api = {
@@ -103,6 +106,24 @@ export const api = {
   /** Asks in a system dialog, then starts the server. `false`: the user said no. May take a minute. */
   mcpStart: (id: string, german: boolean) => invoke<boolean>("mcp_start", { id, german }),
   mcpStop: (id: string) => invoke<null>("mcp_stop", { id }),
+  /**
+   * Hands a message to a running reply that uses tools; the model reads it after the current step.
+   * True means it waits there, a `steered` event says that it was read. If the reply ends first, it was not.
+   */
+  steerChat: (requestId: string, id: string, text: string) => invoke<boolean>("steer_chat", { requestId, id, text }),
+  /** Lets the user pick a task folder in the system dialog; null when they cancelled. Starts at "ask". */
+  folderOpen: (providerId: string, model: string) => invoke<FolderTask | null>("folder_open", { providerId, model }),
+  /** Sets the level of an open task, and that what it reads may go to this provider. */
+  folderGrant: (id: string, level: TaskLevel, providerId: string, model: string) =>
+    invoke<FolderTask>("folder_grant", { id, level, providerId, model }),
+  /** Open task folders and earlier ones with changes to undo, newest first. */
+  folderTasks: () => invoke<FolderTask[]>("folder_tasks"),
+  /** Ends writing there. Its changes can still be undone. */
+  folderClose: (id: string) => invoke<null>("folder_close", { id }),
+  /** Undoes one file (`path` as in `changes`) or, without it, the whole task. */
+  folderUndo: (id: string, path?: string) => invoke<UndoneFile[]>("folder_undo", { id, path: path ?? null }),
+  /** Deletes the old content kept for undo. The files stay as they are. */
+  folderForget: (id: string) => invoke<null>("folder_forget", { id }),
   /** Token counts for today, this week, this month and the last 30 days, and the monthly limits. */
   usageReport: () => invoke<UsageReport>("usage_report"),
   /** `null` removes the limit. A chat past the limit fails with `monthlyLimit`. */

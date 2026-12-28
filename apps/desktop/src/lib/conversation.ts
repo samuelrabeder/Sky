@@ -41,6 +41,13 @@ export interface TurnOrigin {
   host: string | null;
 }
 
+/** A message that joined a running reply, and the id of the tool step before it (0: none). */
+export interface SteeredMessage {
+  id: string;
+  text: string;
+  afterStep: number;
+}
+
 export interface Turn {
   id: string;
   role: "user" | "assistant";
@@ -57,6 +64,8 @@ export interface Turn {
   reasoning?: string;
   /** Tool calls of this reply (ADR 0014). Their results are not kept and never sent again. */
   steps?: ToolStep[];
+  /** Messages of the user that joined this reply while it ran (ADR 0023). */
+  steered?: SteeredMessage[];
   /** The model still wanted tools when the limit for one reply was reached. */
   toolLimit?: boolean;
   /** Values removed before sending this turn's request to a hosted provider. */
@@ -140,6 +149,10 @@ export function reducer(turns: Turn[], action: Action): Turn[] {
         if (ev.type === "toolStep") {
           const { id, tool, target, status, reason } = ev;
           return { ...t, steps: withStep(t.steps, { id, tool, target, status, ...(reason && { reason }) }) };
+        }
+        if (ev.type === "steered") {
+          const { id, text } = ev;
+          return { ...t, steered: [...(t.steered ?? []), { id, text, afterStep: t.steps?.at(-1)?.id ?? 0 }] };
         }
         if (ev.type === "memoryUsed") return { ...t, memoryUsed: ev.count };
         const tokensPerSecond = throughput(ev.usage);
@@ -230,6 +243,7 @@ export interface HistoryEntry {
  * - A reply that failed or is empty is dropped together with the user message it answered.
  * - A cancelled or interrupted reply is dropped too, partial text included (a half sentence is not
  *   a reliable answer to build on), but the user message before it stays: the question was asked.
+ * - What the user added while a reply ran counts as part of the question.
  * - A user message that is left without a reply is merged with the next one (joined by a blank
  *   line), so the history never contains two consecutive user turns.
  */
@@ -249,6 +263,11 @@ export function historyEntries(turns: Turn[]): HistoryEntry[] {
     if (t.role === "user") {
       pending.push(t);
       continue;
+    }
+    const question = pending.pop();
+    if (question) {
+      const added = (t.steered ?? []).map((s) => s.text);
+      pending.push(added.length === 0 ? question : { ...question, content: [question.content, ...added].join("\n\n") });
     }
     // The question stays pending; a partial answer (stopped, or cut off by a crash) is not used.
     if (t.status === "cancelled" || t.status === "interrupted") continue;

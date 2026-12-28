@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::path::{Path, PathBuf};
 
 use futures_util::future::{AbortHandle, AbortRegistration};
+use sky_agent::Steer;
 use sky_agent::ToolSet;
 use sky_automation::KillSwitch;
 use sky_permissions::{Broker, Config as PermissionConfig};
@@ -21,6 +22,8 @@ use crate::secrets::{KeyringStore, SecretStore};
 /// Environment variable overriding the built-in Ollama endpoint.
 pub const OLLAMA_URL_ENV: &str = "SKY_OLLAMA_URL";
 
+/// Messages that may wait to join one running chat.
+const MAX_STEERING: usize = 8;
 /// Upper bound on simultaneously running chats.
 pub const MAX_CONCURRENT_CHATS: usize = 16;
 /// Upper bound on simultaneously running model downloads.
@@ -34,6 +37,8 @@ const MAX_REQUEST_ID_LEN: usize = 64;
 struct ActiveChat {
     token: u64,
     handle: AbortHandle,
+    /// Messages that join it with the next request; `None` while it takes none.
+    steering: Option<Vec<Steer>>,
 }
 
 /// A running model download. At most one runs per provider and model.
@@ -264,7 +269,11 @@ impl AppState {
                 )))
             }
             Entry::Vacant(slot) => {
-                slot.insert(ActiveChat { token, handle });
+                slot.insert(ActiveChat {
+                    token,
+                    handle,
+                    steering: None,
+                });
                 Ok((
                     ChatGuard {
                         state: self,
@@ -281,6 +290,35 @@ impl AppState {
     pub fn cancel_chat(&self, request_id: &str) -> bool {
         let chat = self.chats().remove(request_id);
         chat.map(|c| c.handle.abort()).is_some()
+    }
+
+    /// Lets messages join the running chat from now on. Only a chat with
+    /// tools has a place where they fit in.
+    pub fn accept_steering(&self, request_id: &str) {
+        if let Some(chat) = self.chats().get_mut(request_id) {
+            chat.steering.get_or_insert_default();
+        }
+    }
+
+    /// Adds a message to a running chat. `false`: it takes none, so it must
+    /// wait for the next turn.
+    pub fn steer_chat(&self, request_id: &str, steer: Steer) -> bool {
+        let mut chats = self.chats();
+        let waiting = chats.get_mut(request_id).and_then(|c| c.steering.as_mut());
+        match waiting {
+            Some(waiting) if waiting.len() < MAX_STEERING => {
+                waiting.push(steer);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The messages that wait to join the chat.
+    pub fn take_steering(&self, request_id: &str) -> Vec<Steer> {
+        let mut chats = self.chats();
+        let waiting = chats.get_mut(request_id).and_then(|c| c.steering.as_mut());
+        waiting.map(std::mem::take).unwrap_or_default()
     }
 
     fn pulls(&self) -> MutexGuard<'_, HashMap<String, ActivePull>> {
@@ -518,6 +556,28 @@ mod tests {
         let err = s.begin_chat("same").err().unwrap();
         assert_eq!(err.code(), "invalidRequest");
         assert_eq!(s.running_chats(), 1);
+    }
+
+    #[test]
+    fn a_chat_takes_messages_only_while_it_has_tools_and_runs() {
+        let s = state();
+        let steer = |id: &str| Steer {
+            id: id.into(),
+            text: "x".into(),
+        };
+        assert!(!s.steer_chat("a", steer("1")));
+        let (guard, _reg) = s.begin_chat("a").unwrap();
+        assert!(!s.steer_chat("a", steer("1")));
+        s.accept_steering("a");
+        for i in 0..MAX_STEERING {
+            assert!(s.steer_chat("a", steer(&i.to_string())));
+        }
+        assert!(!s.steer_chat("a", steer("one too many")));
+        assert_eq!(s.take_steering("a").len(), MAX_STEERING);
+        assert!(s.take_steering("a").is_empty());
+        assert!(s.steer_chat("a", steer("again")));
+        drop(guard);
+        assert!(!s.steer_chat("a", steer("late")));
     }
 
     #[test]

@@ -23,6 +23,10 @@ pub enum Reason {
     UserSession,
     #[error("allowed permanently by the user")]
     UserAlways,
+    #[error("allowed for the task in this folder")]
+    TaskGrant,
+    #[error("the task only plans and changes nothing")]
+    TaskPlan,
     #[error("blocked by a \"never allow\" permission")]
     PolicyDeny,
     #[error("refused by the user")]
@@ -50,6 +54,7 @@ impl Reason {
             self,
             Reason::GrantAlways
                 | Reason::GrantSession
+                | Reason::TaskGrant
                 | Reason::UserOnce
                 | Reason::UserSession
                 | Reason::UserAlways

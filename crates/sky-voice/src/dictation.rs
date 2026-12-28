@@ -129,6 +129,16 @@ struct Running {
     pump: Option<JoinHandle<()>>,
 }
 
+impl Running {
+    /// Waits for the pump thread, which owns the engine: it shuts it down and closes the devices.
+    fn shut_down(mut self) {
+        self.stop_pump.store(true, Ordering::SeqCst);
+        if let Some(p) = self.pump.take() {
+            let _ = p.join();
+        }
+    }
+}
+
 struct Inner {
     running: Option<Running>,
     state: DictationState,
@@ -136,6 +146,8 @@ struct Inner {
     started: Option<Instant>,
     /// Bumped by every cancel, so that a start that is still loading models notices it.
     cancels: u64,
+    /// Starts that are on their way: their models may be loaded, but the state still says idle.
+    starting: u32,
     /// Number of the current recording; bumped by every start and cancel. The engine reports with
     /// a delay, and what it says about an earlier recording must not touch this one.
     recording: u64,
@@ -193,6 +205,7 @@ impl Dictation {
                 source: None,
                 started: None,
                 cancels: 0,
+                starting: 0,
                 recording: 0,
                 config,
             })),
@@ -291,17 +304,35 @@ impl Dictation {
     pub fn unload(&self) {
         self.cancel();
         let running = lock(&self.inner).running.take();
-        if let Some(mut r) = running {
-            r.stop_pump.store(true, Ordering::SeqCst);
-            if let Some(p) = r.pump.take() {
-                let _ = p.join();
-            }
-            // The pump thread owned the engine; it shut it down and closed the devices on exit.
-            drop(r);
+        if let Some(r) = running {
+            r.shut_down();
         }
     }
 
+    /// Releases the models and devices unless a recording runs or is about to start. Returns
+    /// whether they are released now. Unlike [`Self::unload`] this never costs the user a recording.
+    pub fn unload_if_unused(&self) -> bool {
+        let running = {
+            let mut g = lock(&self.inner);
+            if g.state != DictationState::Idle || g.starting > 0 {
+                return false;
+            }
+            g.running.take()
+        };
+        if let Some(r) = running {
+            r.shut_down();
+        }
+        true
+    }
+
     fn start(&self, source: Source) -> Result<()> {
+        lock(&self.inner).starting += 1;
+        let result = self.start_counted(source);
+        lock(&self.inner).starting -= 1;
+        result
+    }
+
+    fn start_counted(&self, source: Source) -> Result<()> {
         let (needs_engine, cancels) = {
             let g = lock(&self.inner);
             (self.permit)()?;

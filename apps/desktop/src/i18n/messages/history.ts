@@ -29,6 +29,8 @@ export const en = {
   deleteAllChats: "Delete all chats…",
   deleteAllQuestion: (n: number) =>
     `Delete all ${n === 1 ? "1 saved chat" : `${n} saved chats`}? This cannot be undone. Sky also cleans its own backup copies of the database, so restoring an earlier version after an update does not bring them back.`,
+  deleteOldVersions: (tasks: number) =>
+    `Also delete the old file versions of ${tasks === 1 ? "1 task" : `${tasks} tasks`}. They stay otherwise. Without them, what the model changed can no longer be undone.`,
   deleting: "Deleting…",
   deleteAll: "Delete all",
   cancel: "Cancel",
@@ -91,6 +93,8 @@ export const de: typeof en = {
   deleteAllChats: "Alle Chats löschen …",
   deleteAllQuestion: (n) =>
     `${n === 1 ? "1 gespeicherten Chat" : `Alle ${n} gespeicherten Chats`} löschen? Das kann nicht rückgängig gemacht werden. Sky bereinigt auch seine eigenen Sicherungskopien der Datenbank, damit eine frühere Version sie nach einem Update nicht wiederherstellt.`,
+  deleteOldVersions: (tasks) =>
+    `Auch die alten Dateifassungen von ${tasks === 1 ? "1 Aufgabe" : `${tasks} Aufgaben`} löschen. Sonst bleiben sie. Ohne sie lassen sich die Änderungen des Modells nicht mehr rückgängig machen.`,
   deleting: "Wird gelöscht …",
   deleteAll: "Alle löschen",
   cancel: "Abbrechen",

@@ -45,10 +45,12 @@ export function PermissionPrompt({ prompt, queued, onAnswer }: Props) {
   const critical = prompt.risk === "critical";
 
   const tool = prompt.source.startsWith("tool:") ? prompt.source.slice("tool:".length) : "";
+  // A write tool without a change asks to read: only then may the model hear why its edit does not fit.
+  const asks = tool === "write_file" || tool === "edit_file" ? (change ? tool : "read_file") : tool;
   const connected = isConnectedTool(tool);
   const question = connected
     ? connectedQuestion(prompt.summary, tools)
-    : ((tools.questions as Partial<Record<string, string>>)[tool] ?? prompt.summary);
+    : ((tools.questions as Partial<Record<string, string>>)[asks] ?? prompt.summary);
   const rememberable = prompt.choices.some((c) => c === "allowSession" || c === "allowAlways");
 
   // The parent keys this component by question, so state starts fresh for each one. The keyboard

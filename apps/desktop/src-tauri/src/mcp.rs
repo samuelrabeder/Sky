@@ -39,6 +39,7 @@ use sky_permissions::untrusted::{Source, Untrusted};
 use sky_permissions::{sanitize_display, Broker, Capability, Evaluation, Request, Scope};
 
 use crate::error::AppError;
+use crate::redact::redact_text;
 
 pub const DATABASE_FILE: &str = "integrations.db";
 /// Prefix of every server's id in the integration host.
@@ -375,6 +376,8 @@ fn slug(name: &str) -> String {
     }
 }
 
+const MAX_ERROR_CHARS: usize = 750;
+
 fn describe(info: &IntegrationInfo, tools: &[sky_integration_sdk::ToolSpec]) -> Option<Server> {
     let launch = LaunchRequest::from_manifest(&info.manifest)?;
     Some(Server {
@@ -390,7 +393,7 @@ fn describe(info: &IntegrationInfo, tools: &[sky_integration_sdk::ToolSpec]) -> 
             .as_deref()
             .filter(|_| !info.enabled)
             .filter(|e| *e != DECLINED)
-            .map(|e| sanitize_display(e, 500)),
+            .map(shown_error),
         tools: tools
             .iter()
             .map(|t| ServerTool {
@@ -401,8 +404,14 @@ fn describe(info: &IntegrationInfo, tools: &[sky_integration_sdk::ToolSpec]) -> 
     })
 }
 
+/// An error for the window. It can quote the server, and a package runner may
+/// name the proxy with its password.
+fn shown_error(message: &str) -> String {
+    sanitize_display(&redact_text(message), MAX_ERROR_CHARS)
+}
+
 fn app_error(e: IntegrationError) -> AppError {
-    let message = sanitize_display(&e.message, 500);
+    let message = shown_error(&e.message);
     match e.kind {
         ErrorKind::NotFound => AppError::NotFound(message),
         ErrorKind::InvalidInput | ErrorKind::PermissionDenied => AppError::InvalidRequest(message),
@@ -775,6 +784,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_password_in_a_quoted_proxy_is_not_shown() {
+        let e =
+            IntegrationError::not_connected("npm error via http://me:hunter22@proxy:3128 failed");
+        let AppError::ServerFailed(text) = app_error(e) else {
+            panic!("a server error");
+        };
+        assert!(
+            text.contains("proxy:3128") && !text.contains("hunter22"),
+            "{text}"
+        );
+    }
+
     #[tokio::test]
     async fn values_are_stored_as_credentials_and_never_shown() {
         let s = setup();
@@ -945,6 +967,7 @@ mod tests {
             recipient: None,
             tainted: false,
             limits: Limits::default(),
+            task: None,
         };
         let request = ChatRequest {
             model: "m".into(),

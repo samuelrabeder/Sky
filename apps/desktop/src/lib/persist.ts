@@ -1,7 +1,8 @@
 import { composeMessage, displayName, utf8Length, type TextFile } from "./attachments";
 import type { Summary } from "./compress";
 import { throughput, type Turn, type TurnAttachments, type TurnOrigin, type TurnProvider } from "./conversation";
-import { parseSteps, storableSteps } from "./tools";
+import type { SteeredMessage } from "./conversation";
+import { parseSteered, parseSteps, storableSteps } from "./tools";
 import { initialLeaf, type Tree } from "./tree";
 import type {
   MessagePatch,
@@ -36,6 +37,8 @@ export interface StoredUsage {
   errorCode?: ProviderErrorCode;
   /** Tool calls of the reply, without their results. */
   steps?: ToolStep[];
+  /** Messages of the user that joined the reply. */
+  steered?: SteeredMessage[];
   toolLimit?: boolean;
   /**
    * Where the request for this reply went: the provider's kind and host at that time (no schema
@@ -61,6 +64,7 @@ function storedUsage(turn: Turn): StoredUsage | undefined {
     ...(turn.memoryUsed !== undefined && { memoryUsed: turn.memoryUsed }),
     ...(turn.errorCode && { errorCode: turn.errorCode }),
     ...(turn.steps && turn.steps.length > 0 && { steps: storableSteps(turn.steps) }),
+    ...(turn.steered && turn.steered.length > 0 && { steered: turn.steered }),
     ...(turn.toolLimit && { toolLimit: true }),
     ...(turn.origin?.kind && { provider: { kind: turn.origin.kind, host: turn.origin.host } }),
   };
@@ -98,6 +102,8 @@ export function parseStoredUsage(raw: unknown): StoredUsage {
   if (typeof r.errorCode === "string" && r.errorCode !== "") out.errorCode = r.errorCode as ProviderErrorCode;
   const steps = parseSteps(r.steps);
   if (steps.length > 0) out.steps = steps;
+  const steered = parseSteered(r.steered);
+  if (steered.length > 0) out.steered = steered;
   if (r.toolLimit === true) out.toolLimit = true;
   const provider: unknown = r.provider;
   if (typeof provider === "object" && provider !== null) {
@@ -250,6 +256,7 @@ export function treeFromStored(
       ...(usage.errorCode && { errorCode: usage.errorCode }),
       ...(usage.redacted && { redacted: usage.redacted }),
       ...(usage.steps && { steps: usage.steps }),
+      ...(usage.steered && { steered: usage.steered }),
       ...(usage.toolLimit && { toolLimit: true }),
       ...(usage.memoryUsed !== undefined && { memoryUsed: usage.memoryUsed }),
       ...(usage.promptTokens !== undefined && { promptTokens: usage.promptTokens }),
