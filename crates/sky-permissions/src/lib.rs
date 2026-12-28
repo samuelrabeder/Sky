@@ -17,6 +17,7 @@
 mod audit;
 pub mod broker;
 mod capability;
+mod change;
 pub mod network;
 pub mod paths;
 mod policy;
@@ -30,6 +31,7 @@ pub use broker::{
     PolicyView, Request, MAX_SUMMARY_CHARS,
 };
 pub use capability::{Capability, Risk, Scope, ScopeError, UnknownCapability, MAX_SCOPE_LEN};
+pub use change::{ChangeKind, FileChange, Hunk, Line, LineKind};
 pub use policy::{MemoryPolicyStore, Mode, PolicyEntry, PolicyStore, StoreError};
 pub use text::sanitize_display;
 

@@ -5,6 +5,7 @@
  */
 
 import { catalogs, type Catalog } from "../i18n/catalog";
+import type { FileChange } from "./diff";
 
 export type Capability =
   | "screen.capture"
@@ -63,6 +64,8 @@ export interface PendingPrompt {
   pinned: boolean;
   /** Who receives what is read, when that is not on this computer; the answer is then never remembered. */
   recipient: string | null;
+  /** What a write would do to the file in `scope`; such a question is never remembered as allowed. */
+  change: FileChange | null;
   requestedAtMs: number;
   timeoutSecs: number;
 }
@@ -140,8 +143,11 @@ export function describeScope(scope: string, t: PermissionsText = EN): string {
   const kind = scope.slice(0, colon);
   const value = scope.slice(colon + 1);
   switch (kind) {
-    case "app":
+    case "app": {
+      const [, server, tool] = /^integration:(?:mcp\.)?([^/]+)\/(.+)$/.exec(value) ?? [];
+      if (server && tool) return t.scope.connectedTool(tool, server);
       return t.scope.app(value);
+    }
     case "host":
       return t.scope.server(value);
     case "path":

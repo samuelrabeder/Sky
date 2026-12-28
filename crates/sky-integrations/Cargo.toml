@@ -28,6 +28,9 @@ tokio-util.workspace = true
 url.workspace = true
 keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 wiremock.workspace = true

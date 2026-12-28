@@ -47,6 +47,8 @@ import type {
   ProviderStatus,
   PullEvent,
   PullOutcome,
+  McpServer,
+  NewMcpServer,
   RateLimits,
   SearchHit,
   ResourceStatus,
@@ -92,6 +94,15 @@ export const api = {
   cancelPull: (requestId: string) => invoke<boolean>("cancel_pull", { requestId }),
   /** ADR 0021: hardware, active budgets and the latest memory measurement. */
   resourceStatus: () => invoke<ResourceStatus>("resource_status"),
+  /** Connected tool servers with their state and, while they run, their tools. */
+  mcpServers: () => invoke<McpServer[]>("mcp_servers"),
+  /** Saves a server without starting it. Resolves to its id. */
+  mcpAdd: (server: NewMcpServer) => invoke<string>("mcp_add", { server }),
+  /** Stops and deletes a server, its stored values and the permissions remembered for its tools. */
+  mcpRemove: (id: string) => invoke<null>("mcp_remove", { id }),
+  /** Asks in a system dialog, then starts the server. `false`: the user said no. May take a minute. */
+  mcpStart: (id: string, german: boolean) => invoke<boolean>("mcp_start", { id, german }),
+  mcpStop: (id: string) => invoke<null>("mcp_stop", { id }),
   /** Token counts for today, this week, this month and the last 30 days, and the monthly limits. */
   usageReport: () => invoke<UsageReport>("usage_report"),
   /** `null` removes the limit. A chat past the limit fails with `monthlyLimit`. */

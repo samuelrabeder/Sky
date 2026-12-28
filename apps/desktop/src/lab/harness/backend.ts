@@ -1,19 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
+  AccountBalance,
   AppInfo,
   AppSettings,
   ChatEvent,
   ChatOutcome,
   DiscoveredProvider,
+  McpServer,
   ModelDetails,
   ModelInfo,
+  NewMcpServer,
   ProviderEntry,
   ProviderError,
   ProviderPreset,
   ProviderStatus,
   PullEvent,
+  RateLimits,
   SettingsPatch,
+  UsageReport,
 } from "../../lib/types";
 import type { PromptEvent } from "../../lib/permissions";
 import type { UpdateChannel, UpdateStatus } from "../../lib/updates";
@@ -67,6 +72,16 @@ export interface Scenario {
   store: StoreSeed | null;
   /** What the update commands report. Null (the default): they are unknown and fail. */
   updates: UpdateStatus | null;
+  /** What `usage_report` answers; limits set or counts deleted later change it. */
+  usage: UsageReport;
+  /** What a provider named as its rate limits; missing means nothing yet. */
+  rateLimits: Record<string, RateLimits>;
+  /** Credit per provider; missing means the service cannot tell. */
+  accounts: Record<string, AccountBalance[]>;
+  /** Connected tool servers; `mcpStart` is what the system dialog answers ("hang": the start lasts until it is stopped), `mcpTools` what a server offers. */
+  mcp: McpServer[];
+  mcpStart: boolean | "hang";
+  mcpTools: McpServer["tools"];
   /** Saved memories, read when the page loads. The default is off and empty, as in a new install. */
   memory: MemorySeed;
 }
@@ -214,6 +229,12 @@ export function defaultScenario(): Scenario {
     hotkeyCheck: { ok: true, problem: null, warning: null, suggestion: null },
     store: null,
     updates: null,
+    usage: { today: [], week: [], month: [], days: [], limits: [] },
+    rateLimits: {},
+    accounts: {},
+    mcp: [],
+    mcpStart: true,
+    mcpTools: [],
     memory: {},
   };
 }
@@ -233,6 +254,9 @@ interface ChannelLike {
 function isChannel(value: unknown): value is ChannelLike {
   return typeof value === "object" && value !== null && "id" in value && typeof value.id === "number";
 }
+
+/** Ends a tool server's start that hangs. */
+let stopStart: (() => void) | undefined;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -411,6 +435,57 @@ export function installBackend(): SkyMock {
       }
       case "voice_check_hotkey":
         return scenario.hotkeyCheck;
+      case "mcp_servers":
+        return structuredClone(scenario.mcp);
+      case "mcp_add": {
+        const { env, ...server } = args.server as NewMcpServer;
+        const id = `mcp.${server.name.toLowerCase()}`;
+        scenario.mcp.push({ ...server, id, envNames: Object.keys(env), running: false, error: null, tools: [] });
+        return id;
+      }
+      case "mcp_start":
+      case "mcp_stop": {
+        const server = scenario.mcp.find((s) => s.id === args.id);
+        if (!server) fail(err("invalidRequest", "no such server"));
+        if (cmd === "mcp_stop") stopStart?.();
+        else if (scenario.mcpStart === "hang") await new Promise<void>((resolve) => (stopStart = resolve));
+        server.running = cmd === "mcp_start" && scenario.mcpStart === true;
+        server.tools = server.running ? scenario.mcpTools : [];
+        return cmd === "mcp_start" ? server.running : null;
+      }
+      case "mcp_remove":
+        scenario.mcp = scenario.mcp.filter((s) => s.id !== args.id);
+        return null;
+      case "pick_project_folder":
+        return scenario.store?.pickedFolder ?? null;
+      case "usage_report":
+        return structuredClone(scenario.usage);
+      case "set_usage_limit": {
+        const { usage } = scenario;
+        const { providerId, monthlyTokens } = args as { providerId: string; monthlyTokens: number | null };
+        const old = usage.limits.find((l) => l.providerId === providerId);
+        usage.limits = usage.limits.filter((l) => l !== old);
+        if (monthlyTokens !== null) {
+          const usedTokens = usage.month
+            .filter((u) => u.providerId === providerId)
+            .reduce((n, u) => n + u.promptTokens + u.completionTokens, 0);
+          usage.limits.push({ providerId, monthlyTokens, usedTokens, resetsAt: old?.resetsAt ?? 1_800_000_000_000 });
+        }
+        return null;
+      }
+      case "clear_usage":
+        scenario.usage = {
+          today: [],
+          week: [],
+          month: [],
+          days: [],
+          limits: scenario.usage.limits.map((l) => ({ ...l, usedTokens: 0 })),
+        };
+        return null;
+      case "provider_limits":
+        return scenario.rateLimits[provider(args.providerId).id] ?? null;
+      case "provider_account":
+        return scenario.accounts[provider(args.providerId).id] ?? null;
       case "watch_permission_prompts":
         if (!isChannel(args.onEvent)) fail(err("invalidRequest", "missing channel"));
         sendPermission = makeSender(args.onEvent);

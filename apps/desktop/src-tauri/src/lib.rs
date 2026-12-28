@@ -4,6 +4,7 @@ mod events;
 mod features;
 mod files;
 mod logging;
+mod mcp;
 mod memory;
 mod permissions;
 mod providers;
@@ -110,5 +111,16 @@ pub fn run() {
     } else {
         builder
     };
-    builder.run(context).expect("failed to start Sky");
+    builder
+        .build(context)
+        .expect("failed to start Sky")
+        .run(|app, event| {
+            // Quitting ends the process at once, before the stop action that
+            // runs on its own thread is through.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(mcp) = app.try_state::<mcp::McpState>() {
+                    mcp.stop_all();
+                }
+            }
+        });
 }

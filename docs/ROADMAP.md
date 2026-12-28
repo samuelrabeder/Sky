@@ -307,7 +307,7 @@ Exit criteria
 
 ## 13 Agent engine
 
-**Status: Started.** Read-only tools work in the chat ([ADR 0014](adr/0014-tools-in-the-chat.md)). Open: modes, planning, verification of effects, MCP adapter.
+**Status: Started.** Read-only tools work in the chat ([ADR 0014](adr/0014-tools-in-the-chat.md)). Tools of connected MCP servers work the same way. Open: modes, planning, verification of effects.
 
 Scope
 

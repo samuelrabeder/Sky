@@ -18,6 +18,7 @@ use crate::http::{
     STATUS_TIMEOUT,
 };
 use crate::limits::LimitStore;
+use crate::responses;
 use crate::retry::{retry_initial, RetryPolicy};
 use crate::sse::SseEvent;
 use crate::sse_stream::{sse_chat_stream, SseHandler};
@@ -39,7 +40,8 @@ const AUDIO_FORMATS: [(&str, &str); 2] = [("audio/wav", "wav"), ("audio/mpeg", "
 pub enum Dialect {
     #[default]
     Generic,
-    /// Takes the output limit as `max_completion_tokens`.
+    /// Chats over the Responses API ([`crate::responses`]): the newest
+    /// models refuse tools together with reasoning on `chat/completions`.
     OpenAi,
     /// Reports spending under `key`.
     OpenRouter,
@@ -242,10 +244,6 @@ impl OpenAiCompatProvider {
                 m.reasoning_content = None;
             }
         }
-        let (max_tokens, max_completion_tokens) = match self.dialect {
-            Dialect::OpenAi => (None, request.max_tokens),
-            _ => (request.max_tokens, None),
-        };
         let body = ChatBody {
             model: &request.model,
             messages,
@@ -256,20 +254,34 @@ impl OpenAiCompatProvider {
                 include_usage: true,
             }),
             temperature: request.temperature,
-            max_tokens,
-            max_completion_tokens,
+            max_tokens: match self.dialect {
+                Dialect::OpenRouter | Dialect::DeepSeek | Dialect::Mistral => {
+                    request.output_limit()
+                }
+                // A local model would use the extra room to ramble.
+                _ => request.max_tokens,
+            },
             tools: request.tools.iter().map(ApiTool::from).collect(),
             response_format: request
                 .response_format
                 .as_ref()
                 .map(ApiResponseFormat::from),
         };
-        let url = join(&self.base_url, "chat/completions");
-        let body = json_body(&body)?;
+        self.post("chat/completions", &body, &request.model).await
+    }
+
+    async fn post(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+        model: &str,
+    ) -> Result<reqwest::Response, ProviderError> {
+        let url = join(&self.base_url, path);
+        let body = json_body(body)?;
         retry_initial(&self.retry, || {
             let builder = self.authorize(with_json(self.client.post(url.clone()), &body));
             send_checked(
-                self.ctx(Some(&request.model)),
+                self.ctx(Some(model)),
                 &self.base_url,
                 builder,
                 self.first_chunk_timeout,
@@ -359,6 +371,17 @@ impl Provider for OpenAiCompatProvider {
         if self.kind == ProviderKind::Local {
             refuse_cloud_name(&request.model)?;
         }
+        if self.dialect == Dialect::OpenAi {
+            let body = responses::body(&request);
+            let resp = self.post("responses", &body, &request.model).await?;
+            return Ok(sse_chat_stream(
+                &self.name,
+                resp.bytes_stream().boxed(),
+                self.first_chunk_timeout,
+                self.idle_timeout,
+                responses::EventHandler::new(&self.name),
+            ));
+        }
         let resp = match self.open_chat(&request, true).await {
             // Some servers reject `stream_options`; ask again without it
             // (usage is then simply not reported).
@@ -392,8 +415,6 @@ struct ChatBody<'a> {
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_completion_tokens: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     thinking: Option<Thinking>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager, State};
 
 use super::usage::{metered, Meter, StoreMeter};
 use super::{ChatOutcome, Feature};
+use crate::mcp::McpState;
 use crate::memory::{self, MemoryState};
 use crate::redact;
 use crate::resources::{self, ResourcesState};
@@ -117,8 +118,9 @@ pub async fn chat(
             }
         }
         if options.tools {
+            let tools = app.state::<McpState>().with_tools(&state.tools).await;
             let session = Session {
-                tools: &state.tools,
+                tools: &tools,
                 broker: &state.permissions,
                 recipient: recipient(&info, &request.model),
                 tainted,

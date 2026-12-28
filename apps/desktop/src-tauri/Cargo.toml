@@ -31,6 +31,8 @@ sky-agent.workspace = true
 sky-assets.workspace = true
 sky-automation.workspace = true
 sky-hw.workspace = true
+sky-integration-sdk.workspace = true
+sky-integrations = { workspace = true, features = ["os-keyring"] }
 sky-memory.workspace = true
 sky-permissions.workspace = true
 sky-providers.workspace = true

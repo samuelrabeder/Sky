@@ -618,6 +618,10 @@ fn check_tool_definition(tool: &ToolDefinition) -> Result<usize, ProviderError> 
     Ok(len + tool.name.len() + tool.description.len())
 }
 
+/// See [`ChatRequest::output_limit`]. An upper bound for reasoning nobody
+/// asked for, not an amount any service states.
+const HIDDEN_REASONING_TOKENS: u32 = 2048;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRequest {
@@ -632,9 +636,11 @@ pub struct ChatRequest {
     /// Asks the server to return reasoning ("thinking") separately from the
     /// answer. The app sets it to `true` only when the model's
     /// `capabilities.reasoning` is `Some(true)`, and to `false` for titles
-    /// and summaries; `None` leaves the server default. Ollama (`"think"`)
-    /// acts on both, Anthropic and Gemini on `true`; the OpenAI-compatible
-    /// providers report whatever reasoning the server sends.
+    /// and summaries; `None` leaves the server default. Ollama acts on both
+    /// values, Anthropic, Gemini and the Responses API on `true`. Hosted
+    /// services that count reasoning towards the output limit get a higher
+    /// limit with `false` ([`ChatRequest::output_limit`]). The other
+    /// OpenAI-compatible providers report whatever reasoning the server sends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub think: Option<bool>,
     /// Tools the model may call (ADR 0010). Calls come back as
@@ -674,6 +680,19 @@ pub struct RuntimeOptions {
 }
 
 impl ChatRequest {
+    /// [`ChatRequest::max_tokens`] for services whose limit also counts
+    /// hidden reasoning. A model that reasons unasked would spend a short
+    /// limit (a title gets 24 tokens) before its first word, and there is no
+    /// "do not reason" that every model accepts. So a request that wants no
+    /// reasoning gets room for it on top.
+    pub(crate) fn output_limit(&self) -> Option<u32> {
+        let room = match self.think {
+            Some(false) => HIDDEN_REASONING_TOKENS,
+            _ => 0,
+        };
+        self.max_tokens.map(|max| max.saturating_add(room))
+    }
+
     /// Checks the request against provider-independent limits, including a
     /// full base64 decode of every image and audio clip and a check of its
     /// leading bytes against the declared type. The app shell calls this

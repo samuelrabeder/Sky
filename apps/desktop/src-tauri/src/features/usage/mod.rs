@@ -28,7 +28,11 @@ pub const FEATURE: Feature = Feature {
 #[tauri::command]
 pub async fn usage_report(app: AppHandle) -> Result<UsageReport, AppError> {
     blocking(&app, |s| {
-        s.store.usage_report(now_secs()).map_err(store_error)
+        let mut report = s.store.usage_report(now_secs()).map_err(store_error)?;
+        for limit in &mut report.limits {
+            add_unsaved(limit, s);
+        }
+        Ok(report)
     })
     .await
 }
@@ -56,7 +60,9 @@ pub async fn set_usage_limit(
 #[tauri::command]
 pub async fn clear_usage(app: AppHandle) -> Result<(), AppError> {
     blocking(&app, |s| {
-        s.store.clear_usage().map(|_| ()).map_err(store_error)
+        s.store.clear_usage().map_err(store_error)?;
+        s.clear_unsaved_usage();
+        Ok(())
     })
     .await
 }
@@ -108,9 +114,12 @@ impl Meter for StoreMeter {
         let (id, name) = (self.provider_id.clone(), self.provider_name.clone());
         blocking(&self.app, move |s| {
             // A limit that cannot be read must not let requests through.
-            let limit = s.store.usage_limit(&id, now_secs()).map_err(|e| {
+            let mut limit = s.store.usage_limit(&id, now_secs()).map_err(|e| {
                 ProviderError::Config(format!("the monthly limit could not be read: {e}"))
             })?;
+            if let Some(limit) = &mut limit {
+                add_unsaved(limit, s);
+            }
             refuse_when_reached(limit.as_ref(), name)
         })
         .await
@@ -122,15 +131,34 @@ impl Meter for StoreMeter {
         let model = model.to_owned();
         let record = usage.map(to_record).unwrap_or_default();
         tauri::async_runtime::spawn_blocking(move || {
-            let store = &app.state::<AppState>().store;
-            if store.read_only_reason().is_some() {
-                return;
-            }
-            if let Err(e) = store.record_usage(&provider_id, &model, &record, now_secs()) {
-                tracing::warn!("token counts could not be saved: {e}");
-            }
+            count(&app.state::<AppState>(), &provider_id, &model, &record);
         });
     }
+}
+
+/// Saves the counts, or keeps them for this session when that fails: a
+/// limit must hold without the database, too.
+fn count(state: &AppState, provider_id: &str, model: &str, record: &UsageRecord) {
+    if state.store.read_only_reason().is_none() {
+        match state
+            .store
+            .record_usage(provider_id, model, record, now_secs())
+        {
+            Ok(_) => return,
+            Err(e) => tracing::warn!("token counts could not be saved: {e}"),
+        }
+    }
+    let tokens = [record.prompt_tokens, record.completion_tokens]
+        .into_iter()
+        .flatten()
+        .fold(0, u64::saturating_add);
+    state.add_unsaved_usage(provider_id, tokens);
+}
+
+fn add_unsaved(limit: &mut UsageLimit, state: &AppState) {
+    limit.used_tokens = limit
+        .used_tokens
+        .saturating_add(state.unsaved_usage(&limit.provider_id));
 }
 
 fn refuse_when_reached(limit: Option<&UsageLimit>, provider: String) -> Result<(), ProviderError> {
@@ -280,5 +308,40 @@ pub mod tests {
         assert_eq!(err.code(), "monthlyLimit");
         assert!(!err.is_retryable());
         assert!(refuse_when_reached(None, "P".into()).is_ok());
+    }
+
+    /// A database from a newer Sky is not written, but the limit in it holds.
+    #[test]
+    fn without_a_writable_database_the_limit_still_fills_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            AppState::new(
+                None,
+                None,
+                Some(dir.path()),
+                Arc::new(crate::secrets::MemoryStore::default()),
+            )
+        };
+        let state = open();
+        state.store.set_usage_limit("p", Some(10)).unwrap();
+        drop(state);
+        rusqlite::Connection::open(dir.path().join(crate::state::DATABASE_FILE))
+            .unwrap()
+            .pragma_update(None, "user_version", 999)
+            .unwrap();
+
+        let state = open();
+        assert!(state.store.read_only_reason().is_some());
+        let record = UsageRecord {
+            prompt_tokens: Some(7),
+            completion_tokens: Some(3),
+            ..UsageRecord::default()
+        };
+        count(&state, "p", "m", &record);
+        let mut limit = state.store.usage_limit("p", now_secs()).unwrap().unwrap();
+        assert!(!limit.reached());
+        add_unsaved(&mut limit, &state);
+        assert_eq!(limit.used_tokens, 10);
+        assert!(limit.reached());
     }
 }

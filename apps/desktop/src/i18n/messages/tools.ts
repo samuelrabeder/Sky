@@ -9,6 +9,15 @@ export const en = {
     list_folder: "List a folder",
     read_file: "Read a file",
   },
+  /** A tool of a server the user connected: in the list of steps, and in its permission question. */
+  connected: {
+    name: "Connected tool",
+    title: "Use a connected tool",
+    /** `detail` holds the arguments, shortened. */
+    question: (server: string, tool: string) => `${server} wants to run its tool "${tool}".`,
+    detail: (text: string) => `With ${text}`,
+    description: "The tool runs in a program you connected, with your rights. Sky cannot check what it does.",
+  },
   /** What a built-in tool wants to do, in its permission question. */
   questions: {
     list_folder: "The model wants to see the names of the files in this folder.",
@@ -56,6 +65,14 @@ export const de: typeof en = {
     current_time: "Uhrzeit abrufen",
     list_folder: "Ordner auflisten",
     read_file: "Datei lesen",
+  },
+  connected: {
+    name: "Verbundenes Werkzeug",
+    title: "Verbundenes Werkzeug benutzen",
+    question: (server, tool) => `${server} möchte sein Werkzeug „${tool}“ ausführen.`,
+    detail: (text) => `Angaben: ${text}`,
+    description:
+      "Das Werkzeug läuft in einem Programm, das du verbunden hast, mit deinen Rechten. Sky kann nicht prüfen, was es tut.",
   },
   questions: {
     list_folder: "Das Modell möchte die Namen der Dateien in diesem Ordner sehen.",

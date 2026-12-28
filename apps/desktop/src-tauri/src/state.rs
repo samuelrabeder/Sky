@@ -50,15 +50,20 @@ pub struct AppState {
     /// Where `sky.db` lives, if on disk. Deleting all history also cleans
     /// the database copies kept there (R-15).
     pub data_dir: Option<PathBuf>,
+    /// Sky's own folders; tools and connected servers must stay out.
+    pub own_data: Vec<PathBuf>,
     /// Decides every action that needs the user's permission. Decisions and
     /// the audit log are stored in `store`.
-    pub permissions: Broker,
+    pub permissions: Arc<Broker>,
     /// What a chat with tools may offer the model (ADR 0014).
     pub tools: ToolSet,
     /// Stops what the broker cannot: running desktop automation (which lets
     /// go of held keys) and the microphone. Triggered together with the
     /// broker's emergency stop, by a panic and before Sky exits.
     pub stop: KillSwitch,
+    /// Tokens per provider that could not be saved (the database is read
+    /// only). They still count towards the monthly limit in this session.
+    unsaved_usage: Mutex<HashMap<String, u64>>,
     /// Where permission questions are sent: the main window's channel, once
     /// it has subscribed.
     prompt_channel: Mutex<Option<Channel<PromptEvent>>>,
@@ -140,9 +145,11 @@ impl AppState {
             providers,
             store,
             data_dir: data_dir.map(Path::to_path_buf),
-            permissions,
+            own_data,
+            permissions: Arc::new(permissions),
             tools,
             stop: KillSwitch::new(),
+            unsaved_usage: Mutex::default(),
             prompt_channel: Mutex::new(None),
             active_chats: Mutex::new(HashMap::new()),
             active_pulls: Mutex::new(HashMap::new()),
@@ -335,6 +342,24 @@ impl AppState {
         self.pulls()
             .values()
             .any(|p| p.provider_id == provider_id && p.model == model)
+    }
+
+    fn unsaved(&self) -> MutexGuard<'_, HashMap<String, u64>> {
+        self.unsaved_usage.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn add_unsaved_usage(&self, provider_id: &str, tokens: u64) {
+        let mut unsaved = self.unsaved();
+        let sum = unsaved.entry(provider_id.to_owned()).or_default();
+        *sum = sum.saturating_add(tokens);
+    }
+
+    pub fn unsaved_usage(&self, provider_id: &str) -> u64 {
+        self.unsaved().get(provider_id).copied().unwrap_or_default()
+    }
+
+    pub fn clear_unsaved_usage(&self) {
+        self.unsaved().clear();
     }
 
     /// Aborts one running download. Returns `false` if it was not running.

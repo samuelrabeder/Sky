@@ -28,6 +28,7 @@ const prompt = (id: number, extra: Partial<PendingPrompt> = {}): PendingPrompt =
   choices: ["allowOnce", "allowSession", "allowAlways", "deny", "denyAlways"],
   pinned: false,
   recipient: null,
+  change: null,
   requestedAtMs: 1_000_000,
   timeoutSecs: 60,
   ...extra,
@@ -91,6 +92,7 @@ describe("scopes and policies", () => {
   it("describes scopes", () => {
     expect(describeScope("*", t)).toBe("Everywhere");
     expect(describeScope("app:firefox", t)).toBe("App: firefox");
+    expect(describeScope("app:integration:mcp.files/read_file", t)).toBe("Tool “read_file” of the server “files”");
     expect(describeScope("host:api.example.com", t)).toBe("Server: api.example.com");
     expect(describeScope("path:/home/u/docs", t)).toBe("/home/u/docs");
     expect(describeScope("odd", t)).toBe("odd");

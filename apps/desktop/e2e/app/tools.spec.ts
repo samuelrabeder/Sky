@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { FileChange } from "../../src/lib/diff";
 import type { PendingPrompt, PromptEvent } from "../../src/lib/permissions";
 import type { AppSettings, ToolStep } from "../../src/lib/types";
 import {
@@ -58,6 +59,7 @@ const question = (patch: Partial<PendingPrompt> = {}): PromptEvent => ({
     choices: ["allowOnce", "allowSession", "allowAlways", "deny", "denyAlways"],
     pinned: false,
     recipient: null,
+    change: null,
     requestedAtMs: Date.now(),
     timeoutSecs: 60,
     ...patch,
@@ -216,6 +218,85 @@ test("a withdrawn question disappears, and a cloud recipient is named", async ({
 test("the setting is saved from Settings", async ({ page }) => {
   await openReady(page);
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("switch", { name: "Let the model use tools in chats" }).or(page.getByLabel("Let the model use tools in chats")).first().click();
+  await page.getByRole("tab", { name: "Tools" }).click();
+  await page.getByRole("switch", { name: "Let the model use tools in chats" }).click();
   await expect.poll(async () => (await callsOf(page, "update_settings")).map((c) => c.args)).toEqual([{ patch: { tools: { enabled: true } } }]);
+});
+
+test.describe("a question about a file change", () => {
+  const change: FileChange = {
+    kind: "modify",
+    added: 2,
+    removed: 1,
+    truncated: false,
+    lineEndings: false,
+    hunks: [
+      {
+        oldStart: 1,
+        newStart: 1,
+        lines: [
+          { kind: "context", text: "# Notes", noNewline: false },
+          { kind: "remove", text: "old <b>text</b>", noNewline: false },
+          { kind: "add", text: "new text ‹U+202E›", noNewline: false },
+        ],
+      },
+      { oldStart: 40, newStart: 40, lines: [{ kind: "add", text: "the end", noNewline: true }] },
+    ],
+  };
+  const write = (patch: Partial<FileChange> = {}): PromptEvent =>
+    question({
+      capability: "file.write",
+      risk: "high",
+      source: "tool:write_file",
+      summary: "",
+      choices: ["allowOnce", "deny", "denyAlways"],
+      change: { ...change, ...patch },
+      timeoutSecs: 600,
+    });
+
+  test("shows the lines and is answered per file", async ({ page }) => {
+    await openReady(page);
+    await permission(page, write());
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("2 lines added, 1 line removed");
+    const rows = dialog.getByRole("region", { name: "Changes in the file" }).getByRole("row");
+    await expect(rows).toHaveCount(6); // the hidden header, 3 lines, the gap, 1 line
+    await expect(rows.nth(2)).toContainText("removed: old <b>text</b>");
+    await expect(rows.nth(3)).toContainText("‹U+202E›");
+    await expect(rows.nth(5)).toContainText("no line break at the end");
+    await expect(dialog.getByRole("button", { name: /remember|Always allow|session/ })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Reject" })).toBeFocused();
+
+    const accept = dialog.getByRole("button", { name: "Write this file" });
+    await expect(accept).toHaveAttribute("aria-disabled", "false");
+    await accept.click();
+    await expect(dialog).toHaveCount(0);
+    expect((await callsOf(page, "resolve_permission_prompt")).map((c) => c.args)).toEqual([{ promptId: 5, choice: "allowOnce" }]);
+  });
+
+  test("keeps Tab inside and says when it does not show everything", async ({ page }) => {
+    await openReady(page);
+    await permission(page, write({ truncated: true, lineEndings: true }));
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("This is not everything");
+    await expect(dialog).toContainText("line endings");
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("Tab");
+      expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    expect((await callsOf(page, "resolve_permission_prompt")).map((c) => c.args)).toEqual([{ promptId: 5, choice: "deny" }]);
+  });
+
+  test("a long change scrolls inside the question in a small window", async ({ page }) => {
+    await page.setViewportSize({ width: 420, height: 560 });
+    await openReady(page);
+    const lines = Array.from({ length: 300 }, (_, i) => ({ kind: "add" as const, text: `line ${i} ${"x".repeat(80)}`, noNewline: false }));
+    await permission(page, write({ kind: "create", added: 300, removed: 0, truncated: true, hunks: [{ oldStart: 1, newStart: 1, lines }] }));
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("button", { name: "Write without seeing everything" })).toBeInViewport({ ratio: 1 });
+    const region = dialog.getByRole("region");
+    await expect(region).toBeInViewport({ ratio: 1 });
+    expect(await region.evaluate((r) => r.scrollHeight > r.clientHeight && r.scrollWidth <= r.clientWidth)).toBe(true);
+  });
 });

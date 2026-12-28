@@ -202,17 +202,6 @@ export function GeneralSection({
         <p className="text-[11px] text-muted">{t.settings.autoCompressHint}</p>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-1.5" aria-busy={pending}>
-        <legend className="mb-1 text-[12px] font-semibold">{t.tools.settings.legend}</legend>
-        <Toggle
-          label={t.tools.settings.enable}
-          checked={settings.tools.enabled}
-          disabled={pending}
-          onChange={(enabled) => void save({ tools: { enabled } })}
-        />
-        <p className="text-[11px] text-muted">{t.tools.settings.hint}</p>
-      </fieldset>
-
       <SystemPromptField
         value={settings.systemPrompt}
         keptDraft={systemPromptDraft}
@@ -408,7 +397,7 @@ function SystemPromptField(props: {
 }
 
 /** `disabled` is only advertised (aria-disabled) and ignored: a focused switch must keep focus while saving. */
-function Toggle(props: { label: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
+export function Toggle(props: { label: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-[12px]">
       <input

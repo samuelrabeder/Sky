@@ -17,6 +17,7 @@ Sky reaches other software through **integrations**. Every integration, whether 
 |---|---|
 | SDK crate `sky-integration-sdk` (trait, manifest, permissions, versioning, test helpers) | Done, unit-tested |
 | Host crate `sky-integrations` (lifecycle, grants, revocation, approver, credentials, timeouts, concurrency, output limits, redaction, activity log in SQLite) | Done, unit- and integration-tested |
+| In the app: local MCP servers, their tools in the chat (backend; settings page open) | Done, tested on Linux with two public servers |
 | Local files (`sky.filesystem`) with folder grants | Done, tested (Linux) |
 | GitHub, read-only (`sky.github`) | Done, tested against a mock and against the real API |
 | Local MCP servers over stdio (client) and user-installed MCP extensions | Done, tested against a mock server and two real MCP servers |

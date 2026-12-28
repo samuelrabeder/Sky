@@ -14,7 +14,8 @@
 //!   so each call goes through the approver;
 //! - tool names, descriptions and results are untrusted data, size-limited;
 //! - requests from the server (sampling, roots, elicitation) are refused;
-//! - the process is killed on disable, on shutdown and when Sky exits;
+//! - the process and, on Unix, what it started are killed on disable and
+//!   shutdown; when Sky crashes they only see their input close;
 //! - without a configured folder it starts in its own empty, owner-only
 //!   folder (not the shared temp folder), removed when the server stops;
 //! - the host asks before every start, with the exact command line, folder
@@ -136,7 +137,38 @@ struct Rpc {
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Rpc>>>>>;
 
+/// The programs a server started. `npx` and `uvx` run the real server as a
+/// child, which would outlive them.
+#[cfg(unix)]
+struct ProcessGroup(Option<rustix::process::Pid>);
+
+#[cfg(unix)]
+impl ProcessGroup {
+    /// `child` must lead its own group.
+    fn of(child: &Child) -> Self {
+        let pid = child.id().and_then(|id| i32::try_from(id).ok());
+        Self(pid.and_then(rustix::process::Pid::from_raw))
+    }
+
+    /// Kills what is left of the group, once.
+    fn end(&mut self) {
+        if let Some(leader) = self.0.take() {
+            // Fails when all of them have already ended.
+            let _ = rustix::process::kill_process_group(leader, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
 struct Connection {
+    #[cfg(unix)]
+    group: Mutex<ProcessGroup>,
     child: tokio::sync::Mutex<Child>,
     stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     pending: Pending,
@@ -169,6 +201,39 @@ async fn write_message(
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "stdin closed"))?;
     pipe.write_all(&line).await?;
     pipe.flush().await
+}
+
+/// Windows starts `npx.cmd` only by its full name, but everyone writes `npx`.
+#[cfg(windows)]
+fn program(command: &str) -> std::path::PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    script_in_path(command, &path).unwrap_or_else(|| command.into())
+}
+
+#[cfg(not(windows))]
+fn program(command: &str) -> &str {
+    command
+}
+
+/// The first `.cmd` or `.bat` file for a bare name, unless a folder before
+/// it holds an `.exe`, which the system finds itself.
+#[cfg(any(windows, test))]
+fn script_in_path(command: &str, path: &std::ffi::OsStr) -> Option<std::path::PathBuf> {
+    if command.contains(['/', '\\', '.', ':']) {
+        return None;
+    }
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
+        if dir.join(format!("{command}.exe")).is_file() {
+            return None;
+        }
+        for extension in ["cmd", "bat"] {
+            let file = dir.join(format!("{command}.{extension}"));
+            if file.is_file() {
+                return Some(file);
+            }
+        }
+    }
+    None
 }
 
 enum Line {
@@ -520,7 +585,7 @@ impl McpIntegration {
                 path
             }
         };
-        let mut cmd = Command::new(command);
+        let mut cmd = Command::new(program(command));
         cmd.args(args)
             .env_clear()
             .stdin(Stdio::piped())
@@ -557,6 +622,8 @@ impl McpIntegration {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        #[cfg(unix)]
+        cmd.process_group(0);
         let mut child = cmd.spawn().map_err(|e| {
             IntegrationError::not_connected(format!("cannot start `{command}`: {e}"))
         })?;
@@ -597,6 +664,8 @@ impl McpIntegration {
         });
 
         let conn = Arc::new(Connection {
+            #[cfg(unix)]
+            group: Mutex::new(ProcessGroup::of(&child)),
             child: tokio::sync::Mutex::new(child),
             stdin,
             pending,
@@ -637,6 +706,11 @@ impl McpIntegration {
         .await;
         match result {
             Ok(()) => Ok(conn),
+            Err(e) if e.kind == ErrorKind::Cancelled => {
+                // The user stopped it, or Sky quits: no time for goodbyes.
+                end(&conn, Duration::ZERO).await;
+                Err(e)
+            }
             Err(e) => {
                 shutdown(&conn).await;
                 Err(e)
@@ -715,14 +789,17 @@ impl McpIntegration {
 
 /// Closes stdin, waits briefly for the process to exit, then kills it.
 async fn shutdown(conn: &Connection) {
+    end(conn, STOP_GRACE).await;
+}
+
+async fn end(conn: &Connection, grace: Duration) {
     conn.stdin.lock().await.take();
     let mut child = conn.child.lock().await;
-    if tokio::time::timeout(STOP_GRACE, child.wait())
-        .await
-        .is_err()
-    {
+    if tokio::time::timeout(grace, child.wait()).await.is_err() {
         let _ = child.kill().await;
     }
+    #[cfg(unix)]
+    conn.group.lock().expect("group lock").end();
     for t in &conn.tasks {
         t.abort();
     }
@@ -907,5 +984,25 @@ impl Integration for McpIntegration {
             content,
             is_error: result["isError"].as_bool().unwrap_or(false),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bare_name_finds_the_script_of_a_package_runner() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        let script = second.path().join("npx.cmd");
+        assert_eq!(script_in_path("npx", &path), None);
+        std::fs::write(&script, "").unwrap();
+        assert_eq!(script_in_path("npx", &path), Some(script));
+        assert_eq!(script_in_path("npx.cmd", &path), None);
+        assert_eq!(script_in_path("C:\\tools\\npx", &path), None);
+        std::fs::write(first.path().join("npx.exe"), "").unwrap();
+        assert_eq!(script_in_path("npx", &path), None);
     }
 }

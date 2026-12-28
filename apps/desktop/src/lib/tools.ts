@@ -71,9 +71,24 @@ export function toolsOffered(setting: boolean, toolCalling: boolean | null, choi
   return choice ?? toolCalling === true;
 }
 
+/** Tools of servers the user connected have names the backend makes: `mcp_<server>_<tool>`. */
+export const isConnectedTool = (tool: string) => tool.startsWith("mcp_");
+
+/**
+ * The question of a connected tool in the user's language. The backend sends one English sentence
+ * (`ServerToolCall::plan` in `src-tauri/src/mcp.rs`); any other text is shown as it came.
+ */
+export function connectedQuestion(summary: string, t: Catalog["tools"]): string {
+  const parts = /^(.+?) wants to run its tool "([^"]+)"\.(?: With ([^]+))?$/.exec(summary);
+  if (!parts) return summary;
+  const [, server = "", tool = "", detail] = parts;
+  const question = t.connected.question(server, tool);
+  return detail === undefined ? question : `${question} ${t.connected.detail(detail)}`;
+}
+
 /** Name of a tool; one this version does not know is shown as it is. */
 export function toolLabel(tool: string, t: Catalog["tools"]): string {
-  return (t.names as Partial<Record<string, string>>)[tool] ?? tool;
+  return (t.names as Partial<Record<string, string>>)[tool] ?? (isConnectedTool(tool) ? t.connected.name : tool);
 }
 
 /** What a step is doing or how it ended; null when it simply worked. */

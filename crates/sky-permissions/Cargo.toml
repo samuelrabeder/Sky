@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 serde.workspace = true
+similar = "2.7"
 thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true

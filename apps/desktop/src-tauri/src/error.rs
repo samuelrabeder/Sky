@@ -38,6 +38,10 @@ pub enum AppError {
     /// from a newer Sky); the message names why. Reads still work.
     #[error("{0}")]
     StoreReadOnly(String),
+    /// A connected tool server did not start or stopped; the message is its
+    /// own or the system's.
+    #[error("{0}")]
+    ServerFailed(String),
     /// A provider error, serialised as the provider error itself.
     #[error(transparent)]
     Provider(#[from] ProviderError),
@@ -55,6 +59,7 @@ impl AppError {
         "ioError",
         "notFound",
         "storeReadOnly",
+        "serverFailed",
     ];
 
     /// Stable machine-readable code for the UI.
@@ -66,6 +71,7 @@ impl AppError {
             Self::Io(_) => "ioError",
             Self::NotFound(_) => "notFound",
             Self::StoreReadOnly(_) => "storeReadOnly",
+            Self::ServerFailed(_) => "serverFailed",
             Self::Provider(e) => e.code(),
         }
     }
@@ -160,6 +166,7 @@ mod tests {
             AppError::Io(String::new()),
             AppError::NotFound(String::new()),
             AppError::StoreReadOnly(String::new()),
+            AppError::ServerFailed(String::new()),
         ];
         let codes: Vec<_> = own.iter().map(AppError::code).collect();
         assert_eq!(codes, AppError::CODES);

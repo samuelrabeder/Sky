@@ -52,7 +52,7 @@ The list extends the one from R-40 and lives in `sky-permissions`, not in the to
 
 ### Writing and undo
 
-Before the first change of a file, Sky keeps the old content in its data folder, per task. The diff comes from the bytes on disk, not from what the model says. If the file changed between question and write, the write is refused. Undo restores one file or the whole task, and refuses files that were changed by someone else since. Undo does not cover what a command changed; the window says so.
+Before the first change of a file, Sky keeps the old content in its data folder, per task. The diff comes from the bytes on disk, not from what the model says. If the file changed between question and write, the write is refused. One file is one question (`Request::change` in `sky-permissions`, a `FileChange` made by `FileChange::between`), so accepting and rejecting per file is the broker's normal answer. A stored permission does not answer it. Undo restores one file or the whole task, and refuses files that were changed by someone else since. Undo does not cover what a command changed; the window says so.
 
 ### Commands
 

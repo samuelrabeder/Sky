@@ -93,6 +93,8 @@ export const en = {
   scope: {
     everywhere: "Everywhere",
     app: (name: string) => `App: ${name}`,
+    /** One tool of a connected server; `server` is its id without prefix. */
+    connectedTool: (tool: string, server: string) => `Tool “${tool}” of the server “${server}”`,
     server: (host: string) => `Server: ${host}`,
   },
 };
@@ -190,6 +192,7 @@ export const de: typeof en = {
   scope: {
     everywhere: "Überall",
     app: (name: string) => `App: ${name}`,
+    connectedTool: (tool: string, server: string) => `Werkzeug „${tool}“ des Servers „${server}“`,
     server: (host: string) => `Server: ${host}`,
   },
 };

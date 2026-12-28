@@ -39,7 +39,7 @@ const MAX_VALUE_PREVIEW: usize = 200;
 /// `key: value` pairs for the question, short values first, so that a long
 /// one cannot push the target out of sight. Of a long value the start and the
 /// end are shown: a path is decided by its end.
-pub(crate) fn preview_arguments(args: &serde_json::Value) -> String {
+pub fn preview_arguments(args: &serde_json::Value) -> String {
     let mut pairs: Vec<(usize, String)> = args
         .as_object()
         .into_iter()

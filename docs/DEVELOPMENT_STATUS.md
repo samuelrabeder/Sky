@@ -1,8 +1,16 @@
 # Development Status
 
-Last updated: 2026-12-22. This file records what is verified, not what is hoped. See [ROADMAP.md](ROADMAP.md) for chapter scope and exit criteria.
+Last updated: 2026-12-28. This file records what is verified, not what is hoped. See [ROADMAP.md](ROADMAP.md) for chapter scope and exit criteria.
 
-## Summary
+## State on 2026-12-28
+
+Stage 1 of the current plan (files and projects) is in work. In the app: tools in the chat, projects, the message queue, token counts with a monthly limit and their view. Tool servers (MCP) follow next; writing files and voice in the bundles are open. The sections below are older.
+
+Public CI: all jobs of the previous export passed on Linux, Windows and macOS except one Windows build, whose cause (the speech model download) is fixed; that build passes since.
+
+Checks of the exported source on Linux x64: formatting, `cargo audit`, clippy with Rust 1.100, 1,426 Rust tests (3 ignored), type check, ESLint and the Vitest suite pass. The browser tests ran on the development tree (144 pass).
+
+## Summary (history up to 2026-12-22)
 
 - **Phase 0 (interface sprint) is done as of 2026-12-20** (commit `dc2ad0a` on the core branch): feature-module registration, app event bus, `tracing` logging with panic hook, chat content parts / tool calls / structured output in four protocols, and the `sky-agent` tool interface. Details and real results in the phase 0 section below. ADRs 0010–0012.
 - **Current chapter:** 07 (chat & streaming), extended by the user's V2 requirements (2026-12-19) and split into three parts. Part 1 (rendering, actions, system prompt, context estimate, reasoning, secret redaction, HTTP warning), part 2 (highlighting, formulas, save code, context usage, compression, pause, attachments and vision) and part 3 (persistent multiple conversations, branching, titles, search, export, temporary chats; commit `474b583`) are done. Results in the part 3 section below.

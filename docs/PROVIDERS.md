@@ -9,7 +9,7 @@ A *provider* is a model backend: a local server such as Ollama or a hosted API. 
 | Ollama | `ollama` | Local | Ollama native | Implemented; mock tests and live test against Ollama 0.40.24 and 0.40.26 (chat, model details, tool call) |
 | LM Studio | `lmStudio` | Local | OpenAI-compatible | Implemented; mock tests only (no LM Studio run) |
 | llama.cpp server | `llamaCpp` | Local | OpenAI-compatible | Implemented; mock tests and live test against a llama.cpp server (build 5725) with a small text model: model details, chat, token counts, tool call and its result. Images not tested live |
-| OpenAI | `openai` | Hosted | OpenAI-compatible | Implemented; mock tests only (no API key used) |
+| OpenAI | `openai` | Hosted | OpenAI Responses | Implemented; mock tests, and the protocol live against Ollama's version of it (no API key used) |
 | OpenRouter | `openrouter` | Hosted | OpenAI-compatible | Implemented; mock tests only |
 | DeepSeek | `deepseek` | Hosted | OpenAI-compatible | Implemented; mock tests only |
 | Mistral | `mistral` | Hosted | OpenAI-compatible | Implemented; mock tests only |
@@ -92,7 +92,7 @@ Rules:
 
 ## OpenAI-compatible providers
 
-- Module: `crates/sky-providers/src/openai_compat.rs`, shared by LM Studio, llama.cpp server, OpenAI, OpenRouter, DeepSeek, Mistral and custom endpoints.
+- Module: `crates/sky-providers/src/openai_compat.rs`, shared by LM Studio, llama.cpp server, OpenAI (except for the chat itself), OpenRouter, DeepSeek, Mistral and custom endpoints.
 - One implementation with a `Dialect` per preset for the places where services differ (next table).
 - `GET {base}/models` for the model list, `POST {base}/chat/completions` with `stream: true` and `stream_options.include_usage` (sent again without it if the server rejects that field with HTTP 400); server-sent events, ending at `[DONE]`. Context length is read from a `context_length` field when the server lists one (for example OpenRouter).
 - `Authorization: Bearer <key>` only when a key is configured.
@@ -101,14 +101,28 @@ Rules:
 
 | Dialect | Difference |
 |---|---|
-| OpenAI | The output limit is sent as `max_completion_tokens` |
+| OpenAI | Chats over the Responses API, see below |
 | OpenRouter | Cost of each reply; key data |
 | DeepSeek | With tools, the reasoning text of earlier replies goes back in `reasoning_content`, because the service refuses the request otherwise. If Sky does not have it, that request turns reasoning off. Balance |
 | Mistral | Model flags from `capabilities`; models that cannot chat are left out |
 | LM Studio | Model details from `GET /api/v1/models` of the same server; embedding models are left out; an older server without it still works |
 | llama.cpp | Context length in use, size and quantisation from the model list; image, audio and tool support from `GET /props` |
 
-- Known gaps: the newest OpenAI models refuse tools together with a reasoning effort on `/chat/completions` (reported by users, not tried here); they need the Responses API, which Sky does not speak yet. Sky sends no reasoning effort.
+- Sky sends no reasoning effort; each service uses its default.
+
+### Short replies and reasoning
+
+Output limits of hosted services include reasoning. Titles (24 tokens) and summaries (600) are sent with `think: false`; OpenAI, Gemini, DeepSeek, OpenRouter and Mistral then get 2048 tokens more than asked, because no "do not reason" setting is accepted by all of their models. The number is Sky's own estimate, not tested against the real services. Local servers get the limit unchanged.
+
+### OpenAI: Responses API
+
+The `openai` preset chats over `POST /responses` (`crates/sky-providers/src/responses.rs`), because the newest models refuse tools together with reasoning on `/chat/completions`. Models, key and limits work as above.
+
+- `store: false` always: the service would otherwise keep every reply for 30 days. Each request therefore carries the whole conversation.
+- Reasoning done before a tool call comes back encrypted, travels as `ToolCall.signature` and is sent back in front of that call. Sky cannot read it.
+- Tool definitions are sent with `strict: false`; the service would rewrite the schemas otherwise.
+- Readable reasoning summaries are requested only when reasoning is asked for.
+- Tested with `wiremock` (events from OpenAI's published SDK types) and live against Ollama 0.40.26, which offers the same protocol: a tool call and its result. **Not tested against OpenAI itself.** Encrypted reasoning did not occur in the live run.
 
 ## Anthropic
 

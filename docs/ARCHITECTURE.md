@@ -34,7 +34,7 @@ crates/
   sky-agent/               Tool interface, tool loop, built-in tools (exist); modes (planned, ch. 13)
   sky-permissions/         Permission broker, audit, StopSignal        (planned, ch. 11)
   sky-assets/              Verified model downloader                   (exists)
-  sky-integrations/        MCP client, extension host                  (planned, ch. 13)
+  sky-integrations/        MCP client, extension host
   sky-automation/          Executors for input/app control             (planned, ch. 12)
   sky-screen/              Capture and accessibility-tree reading      (planned, ch. 10)
   sky-voice/               Audio capture, VAD, STT, optional TTS       (planned, ch. 09)
@@ -119,7 +119,7 @@ Dependency direction: the shell depends on the crates; `sky-agent` depends on `s
 | `sky-permissions` | Permission broker, risk classifier, audit log, `StopSignal` (emergency stop). Standalone crate without Tauri or database dependency | Exists in the security PR; a copy rides along in the memory PR until that one is in |
 | `sky-automation` | Platform executors for input and app control; take approval tokens minted by the broker | Planned (ch. 12) |
 | `sky-assets` | Pinned model files (size, SHA-256, licence, source) and their verified download: progress, stop, resume, repair, delete. Contains no UI and starts nothing by itself | Exists (speech model) |
-| `sky-integrations` | MCP client and extension host; tools register through `sky-agent::tool` | Planned (ch. 13) |
+| `sky-integrations` | MCP client and extension host; the tools of servers the user connects join the chat through `sky-agent::exec` | In use for MCP servers (ch. 13) |
 | `sky-resources` | `ResourceReporter` trait and `ResourceGovernor`: profiles, budgets, idle unloading, pressure warnings | Planned (ch. 14/17) |
 | `sky-screen` | Screen capture, accessibility-tree reader, secure-field filtering, frame gating | Planned (ch. 10) |
 | `sky-voice` | Microphone capture, voice activity detection, speech-to-text, optional text-to-speech | Planned (ch. 09) |
@@ -180,7 +180,21 @@ Usage: the `usage` feature (permission set `feature-usage`) has five commands. S
 | `provider_limits` | `providerId` | `RateLimits \| null`, from the latest response; sends nothing |
 | `provider_account` | `providerId` | `AccountBalance[] \| null`; one request to the service |
 
-Every request that reached a model is counted when its stream ends, each round of a tool run on its own (`usage::metered`). A stopped or failed reply counts as `uncounted`, because its token counts never arrive. Before each request the provider's monthly limit is checked; past it the chat fails with `monthlyLimit` and nothing is sent. The request that crosses the limit still completes.
+In the window, `UsageMenu` (title bar) and `UsageSection` (Settings, Usage) show these. A bar exists only where there is a limit from the user or the service; `uncounted` requests are named next to the limit, because it cannot include them. Opening either sends nothing; `provider_account` runs only on a click.
+
+Every request that reached a model is counted when its stream ends, each round of a tool run on its own (`usage::metered`). A stopped or failed reply counts as `uncounted`, because its token counts never arrive. Before each request the provider's monthly limit is checked; past it the chat fails with `monthlyLimit` and nothing is sent. The request that crosses the limit still completes. Without a writable database, counts are kept for the session and still count towards the limit. Counts are saved in the background, so the next round of a tool run can start before the last one is counted, and stopped replies do not count towards the limit.
+
+Tool servers: the `mcp` feature (permission set `feature-mcp`) has five commands; the logic is in `src-tauri/src/mcp.rs`, rules in [ADR 0014](adr/0014-tools-in-the-chat.md), "Tool servers".
+
+| Command | Arguments | Returns |
+|---|---|---|
+| `mcp_servers` | – | `McpServer[]`: command, names of its variables, whether it runs, last error, its tools while it runs |
+| `mcp_add` | `server: NewMcpServer` | its id; starts nothing |
+| `mcp_remove` | `id` | – (also deletes its stored values and remembered permissions) |
+| `mcp_start` | `id`, `german` (wording of the question) | `boolean`; asks in a system dialog first, `false` when the user said no or `mcp_stop` ended the start. Can take over a minute when a package runner downloads the server |
+| `mcp_stop` | `id` | – |
+
+A server that does not start fails with the error code `serverFailed`.
 
 Voice input (V6-4): the `voice` feature (permission set `feature-voice`) has four commands: `voice_status` (build has the recognizer, missing model files by name, enabled, loaded, state, push-to-talk key status), `voice_toggle` (click: start or finish a recording; refused while the setting is off), `voice_cancel` and `voice_check_hotkey` (valid, not the show/hide key, handed out by the system; suggests a free key). Setting `voice` `{ enabled, pttHotkey, autoSend, language }`, off by default. The push-to-talk key is a global shortcut with press and release, registered only while voice input is on. Events on the bus: `voice.state`, `voice.level`, `voice.partial`, `voice.transcript`, `voice.noSpeech`, `voice.timeout`, `voice.autoStopped`, `voice.error`; payload `{ kind, ... }`. A transcript is only delivered; the UI decides what happens to the draft (see `docs/VOICE.md`, "Dictation in the app").
 

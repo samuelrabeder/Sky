@@ -194,6 +194,7 @@ const list = (turns: Turn[], extra: Partial<ComponentProps<typeof MessageList>> 
   renderToStaticMarkup(
     createElement(MessageList, {
       turns,
+      onOpenUsage: () => undefined,
       busy: false,
       canRegenerate: true,
       editingId: null,

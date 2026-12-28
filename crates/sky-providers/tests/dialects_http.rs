@@ -101,17 +101,6 @@ async fn models(dialect: Dialect, list: Value, extra: Option<(&str, Value)>) -> 
 }
 
 #[tokio::test]
-async fn the_output_limit_has_its_own_name_at_openai() {
-    let hi = || request(vec![ChatMessage::new(Role::User, "hi")]);
-    let body = sent_body(Dialect::OpenAi, hi()).await;
-    assert_eq!(body["max_completion_tokens"], 100);
-    assert!(body.get("max_tokens").is_none());
-    let body = sent_body(Dialect::Generic, hi()).await;
-    assert_eq!(body["max_tokens"], 100);
-    assert!(body.get("max_completion_tokens").is_none());
-}
-
-#[tokio::test]
 async fn deepseek_gets_reasoning_back_with_tools() {
     let r = with_tools(request(after_tool_call(Some("I need the clock."))));
     let body = sent_body(Dialect::DeepSeek, r).await;
@@ -357,5 +346,24 @@ async fn an_older_local_server_still_lists_its_models() {
         let found = models(dialect, json!({"data": [{"id": "m"}]}), None).await;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].capabilities.tool_calling, None);
+    }
+}
+
+/// Hosted services count reasoning towards the limit; a local model would
+/// only use the extra room to write more.
+#[tokio::test]
+async fn only_hosted_services_get_room_for_unasked_reasoning() {
+    for (dialect, expected) in [
+        (Dialect::DeepSeek, 24 + 2048),
+        (Dialect::OpenRouter, 24 + 2048),
+        (Dialect::Mistral, 24 + 2048),
+        (Dialect::LlamaCpp, 24),
+        (Dialect::LmStudio, 24),
+        (Dialect::Generic, 24),
+    ] {
+        let mut r = request(vec![ChatMessage::new(Role::User, "Title?")]);
+        r.max_tokens = Some(24);
+        r.think = Some(false);
+        assert_eq!(sent_body(dialect, r).await["max_tokens"], expected);
     }
 }

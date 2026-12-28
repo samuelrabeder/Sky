@@ -35,6 +35,19 @@ After a limit the model may write one last answer. If it still asks for tools, t
 
 `current_time` (no permission), `list_folder` and `read_file` (`file.read`). The file tools see only the home folder, go through `PathPolicy`, and refuse credential stores and Sky's own data before the user is asked.
 
+### Tool servers
+
+The user can connect servers that speak the Model Context Protocol over stdio (`sky-integrations`). Their tools join every chat with tools as `mcp_<server>_<tool>`.
+
+- **Starting is code execution.** A server is a program with the user's rights, and Sky cannot limit it. Every start asks (R-21), in a dialog of the system and not in the window, with the exact command line, folder and variable names; a command that cannot be shown in full is refused. A stored refusal of `shell.execute` and the emergency stop refuse without asking. No server starts together with Sky.
+- **Every call is a question** for `app.control` with the scope `integration:<id>/<tool>`, so "always allow" covers one tool of one server. After outside content was read, remembered answers do not apply and none is offered, because any of these tools may send data away. The question shows the arguments, long ones shortened. The integration host does not ask a second time: its approver in the app only refuses during an emergency stop, and only the run loop can reach it.
+- **Nothing the server says is believed.** Hints such as "read only" are ignored, results are untrusted content, and error texts stay out of the model's sight. Descriptions do reach the model with every request; they are marked as coming from the server but not treated as outside content, because a running server can do more harm directly than through its descriptions.
+- **Argument schemas** are rewritten into the subset Sky checks (`sky_agent::relax`): references are put in place, what cannot be checked is dropped and named in the description. That only ever allows more; the server checks its arguments itself.
+- **Variables** go to the system's credential store and never come back to the window. Without a credential store such a server cannot be added.
+- **Settings › Tools** lists the servers with their full command line, starts and stops them (also during a start) and fills the form for a new one from the usual `mcpServers` JSON. Filling the form saves and starts nothing.
+- Removing a server also forgets the permissions remembered for its tools, so another program under the same name starts without any.
+- The emergency stop and quitting Sky stop all servers, also one that is still starting; one that does not end by itself is killed. On Linux and macOS this includes the programs it started itself (`npx` runs the real server as a child). On Windows those only see their input close, as everything does after a crash of Sky.
+
 ### Consent
 
 - Off by default (`settings.tools.enabled`); the backend checks the setting as well. Each chat has a switch. It starts on when the model reports tool support, off when the server does not say, and is disabled when the model has none.

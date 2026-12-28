@@ -3,6 +3,7 @@ import { useT } from "../i18n";
 import type { ModelInfo, ProviderEntry, ProviderStatus } from "../lib/types";
 import { Gear, History, Minus, Plus } from "./icons";
 import { ModelPicker } from "./ModelPicker";
+import { UsageMenu } from "./UsageMenu";
 
 /** Height of the title bar; the slide-over chat list starts below it (`top-14`). */
 export const TITLE_BAR_HEIGHT = "h-14";
@@ -19,6 +20,7 @@ interface Props {
   onNewChat: () => void;
   onHide: () => void;
   onToggleSettings: () => void;
+  onOpenUsage: () => void;
   settingsOpen: boolean;
   settingsButton: Ref<HTMLButtonElement>;
   busy: boolean;
@@ -44,6 +46,7 @@ export function TitleBar({
   onNewChat,
   onHide,
   onToggleSettings,
+  onOpenUsage,
   settingsOpen,
   settingsButton,
   busy,
@@ -106,6 +109,13 @@ export function TitleBar({
         onModelChange={onModelChange}
         disabled={busy}
         turnCount={turnCount}
+      />
+      <UsageMenu
+        providers={providers}
+        providerId={providerId}
+        busy={busy}
+        settingsOpen={settingsOpen}
+        onSeeAll={onOpenUsage}
       />
       <div data-tauri-drag-region className="flex-1 self-stretch" />
       <IconButton

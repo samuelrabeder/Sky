@@ -1,17 +1,31 @@
 //! Making text that comes from a model or from the screen safe to show in a
 //! permission prompt or a log line.
 
-/// Characters that change how text is displayed or hide content: bidi
-/// controls, zero-width characters, the BOM and the Unicode "tag" block.
-fn is_invisible_or_bidi(c: char) -> bool {
+/// Characters that change how text is displayed or hide content: direction
+/// marks, zero-width and blank characters, and the ranges that can carry a
+/// whole hidden message (variation selectors, the Unicode "tag" block).
+/// U+FE0F is left out: it only asks for the coloured form of an emoji.
+pub(crate) fn is_invisible_or_bidi(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}'
+        '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
             | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0E}'
             | '\u{FEFF}'
-            | '\u{E0000}'..='\u{E007F}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
     )
 }
 

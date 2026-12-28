@@ -15,6 +15,7 @@ const base: PendingPrompt = {
   choices: ["allowOnce", "allowSession", "allowAlways", "deny", "denyAlways"],
   pinned: false,
   recipient: null,
+  change: null,
   requestedAtMs: Date.now(),
   timeoutSecs: 60,
 };
@@ -74,6 +75,20 @@ describe("PermissionPrompt", () => {
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<script");
     expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("does not speak of windows when a connected server's tool asks", () => {
+    const html = render({
+      ...base,
+      capability: "app.control",
+      scope: "app:integration:mcp.files/read_file",
+      source: "tool:mcp_files_read_file",
+      summary: 'Files wants to run its tool "read_file".',
+    });
+    expect(html).toContain("Use a connected tool");
+    expect(html).toContain("Tool “read_file” of the server “files”");
+    expect(html).toContain("Files wants to run its tool");
+    expect(html).not.toContain("windows");
   });
 
   it("names a tool, its question and who receives the content", () => {

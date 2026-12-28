@@ -2,6 +2,8 @@
 //!
 //! Behaviour switches (environment):
 //! - `MOCK_PROTOCOL`: protocol version to answer with.
+//! - `MOCK_SILENT`: never answer and ignore the end of the input. The value
+//!   names a file that gets the process id of a child doing the same.
 //! - `MOCK_EXIT_ON_START`: exit immediately with an error on stderr.
 
 use std::io::{BufRead, Write};
@@ -24,6 +26,18 @@ fn main() {
     if std::env::var_os("MOCK_EXIT_ON_START").is_some() {
         eprintln!("mock: configuration missing");
         std::process::exit(2);
+    }
+    if let Some(file) = std::env::var_os("MOCK_SILENT") {
+        if file != "child" {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .env("MOCK_SILENT", "child")
+                .spawn()
+                .unwrap();
+            std::fs::write(file, child.id().to_string()).unwrap();
+            child.wait().unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(60));
+        return;
     }
     let out = Arc::new(Mutex::new(std::io::stdout()));
     eprintln!("mock: started");

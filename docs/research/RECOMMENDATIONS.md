@@ -1,6 +1,6 @@
 # Recommendations (research track)
 
-Status: 2026-12-19, work in progress. Ratings: benefit and effort High/Medium/Low; "measured" means a number from this branch, "estimate" means not yet validated on hardware.
+Status: 2026-12-22 at `9615b91`. Ratings: benefit and effort High/Medium/Low; "measured" means a number from this branch, "estimate" means not yet validated on hardware.
 
 | # | Recommendation | Benefit | Effort | Risk | Measurable result | Evidence |
 |---|---|---|---|---|---|---|
@@ -14,5 +14,18 @@ Status: 2026-12-19, work in progress. Ratings: benefit and effort High/Medium/Lo
 | 8 | Change-gated, settle-aware screen capture with exponential back-off | High for vision cost and latency | Low (prototype exists; 0.26 ms per 1080p frame) | Low | Frames sent per task | `sky-engine::screen` (handover to desktop automation) |
 | 9 | Numbered accessibility element lists with secure-field masking as the primary screen representation | High | Medium (platform trees) | Untrusted text: names sanitised, block marked as data | Tokens per screen, task success | `sky-engine::a11y` (handover to desktop automation) |
 | 10 | Energy endpointing as fallback before a neural VAD | Low–Medium | Low | False triggers in noise | False start rate on recorded audio | `sky-engine::voice` (handover to voice engine) |
+
+## What the app uses today
+
+| # | State |
+|---|---|
+| 1 | In the app. Sky picks the shared-memory path when `/dev/dri` has no render node: 455 MB to 219 MB when idle under Xvfb. A desktop with a GPU is not measured. |
+| 2 | In the app, for Ollama on this computer. |
+| 3 | Partly: the window merges events per frame, after they crossed the bridge. The backend still sends each one. |
+| 4 | Not used. It is a setting of the Ollama server that Sky cannot change per request. |
+| 5, 6, 7 | Prototypes in `sky-engine`, used only by `sky-bench`. The app estimates tokens with fixed rules, and the user picks the model. |
+| 8 | Prototype only; the app does not capture the screen. |
+| 9 | Element model with masked protected fields in `sky-automation`; not connected to the chat. |
+| 10 | In `sky-voice`: the energy detector is the default, Silero comes with the `sherpa` feature. |
 
 Hardware guidance for 12 GB GPUs (estimates from `sky-hw`, to be validated): dense 7–9B at Q4–Q8 fit with 16k+ context; 14B at Q4_K_M fits with ~8–12k context at f16 KV and roughly twice that with q8_0 KV; 24–32B dense at Q4 need a GPU/CPU split (Balanced/Performance) and are refused in Eco.

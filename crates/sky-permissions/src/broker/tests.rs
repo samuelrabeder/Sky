@@ -794,3 +794,33 @@ async fn data_for_a_recipient_is_asked_every_time_and_never_remembered() {
         Evaluation::Deny(Reason::PolicyDeny)
     );
 }
+
+#[tokio::test]
+async fn a_change_is_shown_and_asked_every_time() {
+    let f = fixture();
+    let path = Scope::Path(crate::abs("/home/u/project/a.txt"));
+    let write = Request::new(Capability::FileWrite, path.clone()).source("test");
+    f.broker
+        .set_policy(Capability::FileWrite, path, Mode::AllowAlways)
+        .unwrap();
+    // Without a change the stored entry answers.
+    assert!(f.broker.authorize(write.clone()).await.is_ok());
+
+    let change = FileChange::between(Some("a\n"), "b\n");
+    let asked = write.change(change.clone());
+    let prompt = ask_and_answer_prompt(&f, asked, Choice::AllowOnce).await;
+    assert_eq!(prompt.change, Some(change));
+    assert_eq!(
+        prompt.choices,
+        [Choice::AllowOnce, Choice::Deny, Choice::DenyAlways]
+    );
+    assert_eq!(prompt.timeout_secs, 600);
+}
+
+async fn ask_and_answer_prompt(f: &Fixture, request: Request, choice: Choice) -> PendingPrompt {
+    let broker = f.broker.clone();
+    let task = tokio::spawn(async move { broker.authorize(request).await });
+    let prompt = answer(f, choice).await;
+    assert!(task.await.unwrap().is_ok());
+    prompt
+}

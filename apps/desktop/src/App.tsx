@@ -785,6 +785,8 @@ export default function App() {
     setView("settings");
   }, []);
 
+  const openUsage = useCallback(() => openSettings("usage"), [openSettings]);
+
   const hide = useCallback(() => {
     if (isTauri()) void getCurrentWindow().hide();
   }, []);
@@ -1120,7 +1122,7 @@ export default function App() {
               type: "failed",
               id: assistantId,
               error: errorMessage(err),
-              ...(code && code !== "notFound" && code !== "storeReadOnly" && { code }),
+              ...(code && code !== "notFound" && code !== "storeReadOnly" && code !== "serverFailed" && { code }),
             });
           })
           .finally(() => {
@@ -1159,7 +1161,7 @@ export default function App() {
         .chat(
           summaryId,
           target.id,
-          { model: chatModel, messages: job.request, maxTokens: summaryMaxTokens(maxOutputTokens) },
+          { model: chatModel, messages: job.request, maxTokens: summaryMaxTokens(maxOutputTokens), think: false },
           (event) => {
             if (event.type === "delta") text += event.content;
             // Values removed from the summary request are reported on the reply it serves.
@@ -1917,6 +1919,7 @@ export default function App() {
                 if (view === "settings") setView("chat");
                 else openSettings("general");
               }}
+              onOpenUsage={openUsage}
               settingsOpen={view === "settings"}
               settingsButton={settingsButton}
               busy={busy}
@@ -2009,6 +2012,7 @@ export default function App() {
                 onRegenerate={regenerate}
                 onEdit={editLast}
                 onNewChat={newChat}
+                onOpenUsage={openUsage}
                 summary={shownSummary}
                 summarising={active?.phase === "summarising"}
                 branches={branches}

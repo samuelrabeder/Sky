@@ -10,11 +10,13 @@ import { ModelsSection } from "./ModelsSection";
 import { PermissionsSection } from "./PermissionsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { ResourcesSection } from "./ResourcesSection";
+import { ToolsSection } from "./ToolsSection";
 import { UpdatesSection } from "./UpdatesSection";
+import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { Close } from "./icons";
 
-export type SettingsSection = "general" | "providers" | "models" | "resources" | "voice" | "memory" | "permissions" | "updates";
+export type SettingsSection = "general" | "providers" | "models" | "resources" | "usage" | "voice" | "memory" | "tools" | "permissions" | "updates";
 
 /** Tab order; the labels come from `t.settings.sections`. */
 const SECTIONS: readonly { id: SettingsSection }[] = [
@@ -22,8 +24,10 @@ const SECTIONS: readonly { id: SettingsSection }[] = [
   { id: "providers" },
   { id: "models" },
   { id: "resources" },
+  { id: "usage" },
   { id: "voice" },
   { id: "memory" },
+  { id: "tools" },
   { id: "permissions" },
   { id: "updates" },
 ];
@@ -186,10 +190,14 @@ export function SettingsPanel({
         {section === "resources" && (
           <ResourcesSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
         )}
+        {section === "usage" && <UsageSection providers={providers} />}
         {section === "voice" && (
           <VoiceSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
         )}
         {section === "memory" && <MemorySection />}
+        {section === "tools" && (
+          <ToolsSection settings={settings} settingsError={settingsError} onSave={onSaveSettings} />
+        )}
         {section === "permissions" && <PermissionsSection />}
         {section === "updates" && <UpdatesSection />}
       </div>

@@ -204,6 +204,7 @@ impl fmt::Display for ToolError {
 
 impl std::error::Error for ToolError {}
 
+#[derive(Clone)]
 struct Entry {
     spec: ToolSpec,
     schema: Schema,
@@ -212,7 +213,7 @@ struct Entry {
 }
 
 /// The registered tools, in registration order.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ToolRegistry {
     entries: Vec<Entry>,
     bytes: usize,

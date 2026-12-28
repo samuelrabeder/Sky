@@ -338,6 +338,33 @@ export interface UsageLimit {
   resetsAt: number;
 }
 
+/** A connected tool server (Model Context Protocol over stdio). */
+export interface McpServer {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  /** Folder it starts in; null means an empty temporary folder. */
+  cwd: string | null;
+  /** Names of its environment variables. The values never leave the backend. */
+  envNames: string[];
+  running: boolean;
+  /** Why it is not running, when it failed. May hold text of the server. */
+  error: string | null;
+  /** Empty while it does not run. The texts come from the server. */
+  tools: { name: string; description: string }[];
+}
+
+export interface NewMcpServer {
+  /** 1 to 40 characters. */
+  name: string;
+  command: string;
+  args: string[];
+  cwd: string | null;
+  /** At most 8 variables; the values are stored as credentials. */
+  env: Record<string, string>;
+}
+
 /** Local periods: today, the week from Monday, the calendar month. Most used first. */
 export interface UsageReport {
   today: ModelUsage[];

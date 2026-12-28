@@ -34,6 +34,7 @@ use tokio::sync::oneshot;
 
 use crate::audit::{now_ms, AuditEntry, AuditSink, Reason};
 use crate::capability::{Capability, Risk, Scope, ScopeError};
+use crate::change::FileChange;
 use crate::policy::{Mode, PolicyEntry, PolicyStore};
 use crate::text::sanitize_display;
 
@@ -83,6 +84,9 @@ pub struct Request {
     /// Who outside this machine receives the data the action reads (for
     /// example a hosted AI provider). `None` when it stays here.
     pub recipient: Option<String>,
+    /// What a write would do to the file in `scope`. Such a request is asked
+    /// every time: an earlier answer was about another change.
+    pub change: Option<FileChange>,
 }
 
 impl Request {
@@ -94,6 +98,7 @@ impl Request {
             tainted: false,
             summary: String::new(),
             recipient: None,
+            change: None,
         }
     }
 
@@ -121,6 +126,12 @@ impl Request {
         self
     }
 
+    #[must_use]
+    pub fn change(mut self, change: FileChange) -> Self {
+        self.change = Some(change);
+        self
+    }
+
     fn validate(&self) -> Result<(), ScopeError> {
         if self.scope == Scope::Any {
             return Err(ScopeError::WildcardRequest);
@@ -142,6 +153,8 @@ pub struct PendingPrompt {
     pub summary: String,
     /// Who outside this machine receives the data, if anyone.
     pub recipient: Option<String>,
+    /// What would be written, for a question about one file.
+    pub change: Option<FileChange>,
     /// The answers the broker accepts for this question.
     pub choices: Vec<Choice>,
     /// A stored "always ask" entry applies; remembering is not offered.
@@ -234,6 +247,8 @@ pub enum BrokerError {
 pub struct Config {
     /// How long a question waits before it counts as refused.
     pub prompt_timeout: Duration,
+    /// The same for a question with a [`FileChange`], which takes reading.
+    pub change_timeout: Duration,
     /// Questions that may wait at once; more are refused.
     pub max_pending: usize,
     /// How long an [`Authorization`] stays valid.
@@ -244,6 +259,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             prompt_timeout: Duration::from_secs(60),
+            change_timeout: Duration::from_secs(600),
             max_pending: 8,
             authorization_ttl: Duration::from_secs(30),
         }
@@ -440,6 +456,11 @@ impl Broker {
         if self.inner.stopped.load(Ordering::SeqCst) {
             return Err(Reason::EmergencyStop.into());
         }
+        let wait = if request.change.is_some() {
+            self.inner.config.change_timeout
+        } else {
+            self.inner.config.prompt_timeout
+        };
         let (rx, prompt) = {
             let mut state = self.state();
             let (evaluation, pinned) = decide(&state, request);
@@ -465,10 +486,11 @@ impl Broker {
                     .recipient
                     .as_deref()
                     .map(|r| sanitize_display(r, MAX_RECIPIENT_CHARS)),
+                change: request.change.clone(),
                 choices: offered_choices(request, pinned),
                 pinned,
                 requested_at_ms: now_ms(),
-                timeout_secs: self.inner.config.prompt_timeout.as_secs(),
+                timeout_secs: wait.as_secs(),
             };
             state.pending.insert(
                 id,
@@ -497,7 +519,7 @@ impl Broker {
             None => return Err(Reason::NoPrompter.into()),
         }
 
-        let answer = tokio::time::timeout(self.inner.config.prompt_timeout, rx).await;
+        let answer = tokio::time::timeout(wait, rx).await;
         drop(question);
         let choice = match answer {
             Ok(Ok(choice)) => choice,
@@ -831,6 +853,7 @@ fn decide(state: &State, request: &Request) -> (Evaluation, bool) {
         Some(mode @ (Mode::AllowSession | Mode::AllowAlways)) => {
             let remembered_ok = risk < Risk::Critical
                 && request.recipient.is_none()
+                && request.change.is_none()
                 && !(request.tainted && risk >= Risk::High);
             if remembered_ok {
                 let reason = if mode == Mode::AllowAlways {
@@ -852,6 +875,7 @@ fn offered_choices(request: &Request, pinned: bool) -> Vec<Choice> {
     let may_remember = risk < Risk::Critical
         && !pinned
         && request.recipient.is_none()
+        && request.change.is_none()
         && !(request.tainted && risk >= Risk::Medium);
     Choice::ALL
         .into_iter()

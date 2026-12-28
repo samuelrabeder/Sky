@@ -146,7 +146,7 @@ pub trait Tool: Send + Sync {
 }
 
 /// The tools a chat may offer: the registry plus what runs them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ToolSet {
     registry: ToolRegistry,
     tools: HashMap<String, Arc<dyn Tool>>,

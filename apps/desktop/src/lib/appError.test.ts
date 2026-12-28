@@ -11,6 +11,7 @@ describe("AppError", () => {
       "ioError",
       "notFound",
       "storeReadOnly",
+      "serverFailed",
     ]);
   });
 

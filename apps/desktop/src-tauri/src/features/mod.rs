@@ -94,7 +94,8 @@ register_features!(
     dot,
     voice,
     memory,
-    usage
+    usage,
+    mcp
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -315,6 +316,11 @@ mod tests {
             "clear_usage",
             "provider_limits",
             "provider_account",
+            "mcp_servers",
+            "mcp_add",
+            "mcp_remove",
+            "mcp_start",
+            "mcp_stop",
         ]);
         assert_eq!(all, expected);
     }

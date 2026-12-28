@@ -477,3 +477,118 @@ async fn the_broker_asks_for_shell_execute_on_every_start_and_cannot_remember_it
         host.disable(ID).await.unwrap();
     }
 }
+
+/// Stopping a reply drops the call; the server must hear about it.
+#[tokio::test]
+async fn a_dropped_call_is_cancelled_at_the_server() {
+    let host = running(&[]).await;
+    let call_slow = call(&host, "slow", json!({"ms": 4_000}));
+    assert!(tokio::time::timeout(Duration::from_millis(300), call_slow)
+        .await
+        .is_err());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let e = call(&host, "crash", json!({})).await.unwrap_err();
+    assert!(e.message.contains("mock: cancelled"), "{}", e.message);
+}
+
+/// A stop must reach a server that never finishes its start, and what it
+/// started itself (`npx` runs the real server as a child).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stop_during_the_start_ends_the_server_and_its_children() {
+    let alive = |pid: i32| {
+        let pid = rustix::process::Pid::from_raw(pid).unwrap();
+        rustix::process::test_kill_process(pid).is_ok() && !is_zombie(pid)
+    };
+    for by_shutdown in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let host = Arc::new(host(Arc::new(ApproveAll)));
+        host.install_extension(manifest_with(&[("MOCK_SILENT", file.to_str().unwrap())]))
+            .await
+            .unwrap();
+        host.grant(ID, PermissionKind::Process, MOCK, None).unwrap();
+        let starting = tokio::spawn({
+            let host = host.clone();
+            async move { host.enable(ID).await }
+        });
+        let child = loop {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            if let Some(pid) = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| t.parse().ok())
+            {
+                break pid;
+            }
+        };
+        assert!(alive(child));
+
+        let begun = Instant::now();
+        if by_shutdown {
+            host.shutdown().await;
+        } else {
+            host.disable(ID).await.unwrap();
+        }
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        // The system needs a moment to take the killed child away.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!alive(child), "the child is still running");
+        assert_eq!(
+            starting.await.unwrap().unwrap_err().kind,
+            ErrorKind::Cancelled
+        );
+        assert!(!host.info(ID).unwrap().enabled);
+
+        // The next start is not cancelled in advance.
+        host.install_extension(manifest_with(&[])).await.unwrap();
+        host.grant(ID, PermissionKind::Process, MOCK, None).unwrap();
+        host.enable(ID).await.unwrap();
+        host.shutdown().await;
+    }
+}
+
+/// Says yes once told to, and reports that it was asked.
+#[derive(Default)]
+struct ApproveLater {
+    asked: tokio::sync::Notify,
+    answer: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl Approver for ApproveLater {
+    async fn approve(&self, _: &ApprovalRequest) -> ApprovalDecision {
+        ApprovalDecision::Approve
+    }
+
+    async fn approve_launch(&self, _: &LaunchRequest) -> ApprovalDecision {
+        self.asked.notify_one();
+        self.answer.notified().await;
+        ApprovalDecision::Approve
+    }
+}
+
+/// The start is not running yet, so only the session can carry the stop.
+#[tokio::test]
+async fn a_stop_during_the_question_is_not_undone_by_the_answer() {
+    let approver = Arc::new(ApproveLater::default());
+    let host = host(approver.clone());
+    host.install_extension(manifest_with(&[])).await.unwrap();
+    host.grant(ID, PermissionKind::Process, MOCK, None).unwrap();
+    let stop = async {
+        approver.asked.notified().await;
+        let answer = async { approver.answer.notify_one() };
+        // Polled in this order: the stop is waiting when the answer comes.
+        let (stopped, ()) = tokio::join!(biased; host.disable(ID), answer);
+        stopped.unwrap();
+    };
+    let (started, ()) = tokio::join!(host.enable(ID), stop);
+    assert_eq!(started.unwrap_err().kind, ErrorKind::Cancelled);
+    assert!(!host.info(ID).unwrap().enabled);
+}
+
+/// In a container nobody may collect the orphan's exit status.
+#[cfg(unix)]
+fn is_zombie(pid: rustix::process::Pid) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero()))
+        .is_ok_and(|stat| stat.rsplit(')').next().is_some_and(|s| s.starts_with(" Z")))
+}

@@ -15,6 +15,8 @@ export const APP_ERROR_CODES = [
   // Chapter 07 part 3 (conversation store)
   "notFound",
   "storeReadOnly",
+  // Connected tool servers
+  "serverFailed",
 ] as const;
 
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number];

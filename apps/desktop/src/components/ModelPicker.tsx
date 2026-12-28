@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useDismiss } from "../hooks/useDismiss";
 import { useT } from "../i18n";
 import { groupByKind, switchNeedsConfirmation } from "../lib/providers";
 import { shouldApplyRadio } from "../lib/radio";
@@ -66,28 +67,11 @@ export function ModelPicker({
     if (!open) return;
     const checked = panel.current?.querySelector<HTMLInputElement>("input[type=radio]:checked");
     (checked ?? panel.current?.querySelector<HTMLInputElement>("input"))?.focus();
-    const onPointerDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && !root.current?.contains(e.target)) {
-        setOpen(false);
-        setPendingSwitch(null);
-      }
-    };
-    // Esc while focus is elsewhere (e.g. the composer) closes the panel
-    // instead of reaching the window-level handler that hides Sky.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (e.target instanceof Node && root.current?.contains(e.target)) return;
-      e.preventDefault();
-      setOpen(false);
-      setPendingSwitch(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
   }, [open]);
+  useDismiss(open, root, () => {
+    setOpen(false);
+    setPendingSwitch(null);
+  });
 
   // Ask before a switch that would hand earlier messages to another kind of provider.
   const choose = (id: string) => {
@@ -114,7 +98,7 @@ export function ModelPicker({
   return (
     <div
       ref={root}
-      className="ml-0.5 min-w-10"
+      className="ml-0.5 min-w-10 shrink-[9999]"
       onKeyDown={(e) => {
         if (!open) return;
         if (e.key === "Escape") {

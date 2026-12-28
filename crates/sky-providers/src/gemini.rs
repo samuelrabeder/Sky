@@ -484,7 +484,7 @@ fn build_body(request: &ChatRequest) -> Result<GenerateBody<'_>, ProviderError> 
         || request.think == Some(true))
     .then_some(GenerationConfig {
         temperature: request.temperature,
-        max_output_tokens: request.max_tokens,
+        max_output_tokens: request.output_limit(),
         response_mime_type,
         response_json_schema,
         thinking_config: (request.think == Some(true)).then_some(ThinkingConfig {
@@ -780,6 +780,20 @@ mod tests {
         assert_eq!(json["contents"][2]["parts"][0]["text"], "Bye");
         assert_eq!(json["generationConfig"]["temperature"], 0.5);
         assert_eq!(json["generationConfig"]["maxOutputTokens"], 100);
+    }
+
+    #[test]
+    fn a_short_reply_without_reasoning_leaves_room_for_unasked_reasoning() {
+        let r = ChatRequest {
+            model: "m".into(),
+            messages: vec![ChatMessage::new(Role::User, "Title?")],
+            max_tokens: Some(24),
+            think: Some(false),
+            ..ChatRequest::default()
+        };
+        let json = serde_json::to_value(build_body(&r).unwrap()).unwrap();
+        assert_eq!(json["generationConfig"]["maxOutputTokens"], 24 + 2048);
+        assert!(json["generationConfig"].get("thinkingConfig").is_none());
     }
 
     #[test]

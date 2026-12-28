@@ -24,6 +24,8 @@ interface Props {
   onRegenerate: () => void;
   onEdit: () => void;
   onNewChat: () => void;
+  /** Opens the usage settings, where the monthly limits are. */
+  onOpenUsage: () => void;
   /** The stored summary of earlier turns, shown after the last turn it covers. */
   summary: Pick<Summary, "text" | "afterTurnId"> | null;
   /** The reply is waiting for a summary of earlier messages (automatic compression). */
@@ -42,6 +44,7 @@ export function MessageList({
   onRegenerate,
   onEdit,
   onNewChat,
+  onOpenUsage,
   summary,
   summarising,
   branches,
@@ -112,6 +115,7 @@ export function MessageList({
                 onRegenerate={onRegenerate}
                 onEdit={onEdit}
                 onNewChat={onNewChat}
+                onOpenUsage={onOpenUsage}
                 branch={branches?.get(t.id) ?? null}
                 onSelectBranch={onSelectBranch}
               />
@@ -152,6 +156,8 @@ interface MessageProps {
   onRegenerate: () => void;
   onEdit: () => void;
   onNewChat: () => void;
+  /** Opens the usage settings, where the monthly limits are. */
+  onOpenUsage: () => void;
   branch: BranchInfo | null;
   onSelectBranch: ((turnId: string) => void) | undefined;
 }
@@ -260,10 +266,11 @@ const Message = memo(function Message(props: MessageProps) {
     onRegenerate,
     onEdit,
     onNewChat,
+    onOpenUsage,
     branch,
     onSelectBranch,
   } = props;
-  const { chat, tools } = useT();
+  const { chat, tools, usage: usageText } = useT();
   const t = chat.messages;
   if (turn.role === "user") {
     return (
@@ -374,7 +381,17 @@ const Message = memo(function Message(props: MessageProps) {
       {turn.status === "interrupted" && <Meta>{t.interrupted}</Meta>}
       {turn.status === "error" && (
         <div role="alert" className="selectable flex flex-col items-start gap-1 text-[12px] text-danger">
-          <p>{turn.error}</p>
+          <p>{turn.errorCode === "monthlyLimit" ? usageText.limitReached : turn.error}</p>
+          {turn.errorCode === "monthlyLimit" && (
+            <button
+              type="button"
+              onClick={onOpenUsage}
+              disabled={busy}
+              className="rounded-full border border-danger/40 px-3 py-0.5 hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40"
+            >
+              {usageText.changeLimit}
+            </button>
+          )}
           {turn.errorCode === "contextLength" && (
             <button
               type="button"

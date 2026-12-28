@@ -136,6 +136,8 @@ struct Slot {
     integration: Arc<dyn Integration>,
     origin: ManifestOrigin,
     enabled: bool,
+    /// `start` is running; `enabled` follows when it succeeds.
+    starting: bool,
     /// Parent of every call token; replaced after each cancellation.
     session: CancellationToken,
     calls: Arc<Semaphore>,
@@ -275,6 +277,7 @@ impl IntegrationHost {
                 integration,
                 origin,
                 enabled: false,
+                starting: false,
                 session: CancellationToken::new(),
                 calls: Arc::new(Semaphore::new(
                     self.inner.config.max_concurrent_calls.max(1),
@@ -418,6 +421,7 @@ impl IntegrationHost {
 
     /// Removes a user extension, its grants and its stored credentials.
     pub async fn uninstall_extension(&self, id: &str) -> Result<(), IntegrationError> {
+        self.cancel_start(id);
         let _guard = self.inner.lifecycle.lock().await;
         let (manifest, origin) = self
             .manifest_of(id)
@@ -855,23 +859,46 @@ impl IntegrationHost {
             );
             return Err(e);
         }
-        let timeout = self.inner.config.lifecycle_timeout;
-        let (ctx, creds) = self.context(id, session.child_token(), timeout);
-        let started = Instant::now();
-        let result = match tokio::time::timeout(timeout, integration.start(&ctx)).await {
-            Ok(r) => r,
-            Err(_) => {
-                integration.stop().await;
-                Err(IntegrationError::timeout(timeout))
+        // `shutdown` and `disable` cancel the session. The flag changes under
+        // the lock they use, so either they see this start or it sees them.
+        let begun = {
+            let mut slots = self.inner.slots.write().expect("slots lock");
+            match slots.get_mut(id) {
+                Some(s) if !session.is_cancelled() => {
+                    s.starting = true;
+                    true
+                }
+                _ => false,
             }
         };
+        if !begun {
+            return Err(IntegrationError::cancelled());
+        }
+        let timeout = self.inner.config.lifecycle_timeout;
+        let start_token = session.child_token();
+        let (ctx, creds) = self.context(id, start_token.clone(), timeout);
+        let started = Instant::now();
+        let mut result = match tokio::time::timeout(timeout, integration.start(&ctx)).await {
+            Ok(r) => r,
+            Err(_) => Err(IntegrationError::timeout(timeout)),
+        };
+        if let Some(s) = self.inner.slots.write().expect("slots lock").get_mut(id) {
+            s.starting = false;
+            // Set together with `starting`, so that a shutdown finds one of them.
+            if result.is_ok() && !session.is_cancelled() {
+                s.enabled = true;
+                s.last_error = None;
+            }
+        }
+        if result.is_ok() && session.is_cancelled() {
+            result = Err(IntegrationError::cancelled());
+        }
+        if result.is_err() {
+            integration.stop().await;
+        }
         let elapsed = started.elapsed().as_millis() as u64;
         match result {
             Ok(()) => {
-                if let Some(s) = self.inner.slots.write().expect("slots lock").get_mut(id) {
-                    s.enabled = true;
-                    s.last_error = None;
-                }
                 self.inner
                     .store
                     .set_enabled(id, true, None)
@@ -888,10 +915,12 @@ impl IntegrationHost {
             }
             Err(mut e) => {
                 e.message = creds.scrub(&e.message);
+                // Somebody stopped it: nothing is wrong with the integration.
+                let problem = (e.kind != ErrorKind::Cancelled).then(|| e.message.clone());
+                let _ = self.inner.store.set_enabled(id, false, problem.as_deref());
                 if let Some(s) = self.inner.slots.write().expect("slots lock").get_mut(id) {
-                    s.last_error = Some(e.message.clone());
+                    s.last_error = problem;
                 }
-                let _ = self.inner.store.set_enabled(id, false, Some(&e.message));
                 self.audit(
                     id,
                     AuditEvent::Enabled,
@@ -908,9 +937,21 @@ impl IntegrationHost {
     /// Disables an integration: cancels running calls and calls `stop`.
     pub async fn disable(&self, id: &str) -> Result<(), IntegrationError> {
         self.require_manifest(id)?;
+        self.cancel_start(id);
         let _guard = self.inner.lifecycle.lock().await;
         self.disable_locked(id, "disabled by user").await;
         Ok(())
+    }
+
+    /// Ends a start that waits for the user's answer or is running, which
+    /// would otherwise hold the lifecycle lock until it is done. Does not ask
+    /// for `starting`: that is set only after the answer.
+    fn cancel_start(&self, id: &str) {
+        let mut slots = self.inner.slots.write().expect("slots lock");
+        if let Some(s) = slots.get_mut(id).filter(|s| !s.enabled) {
+            s.session.cancel();
+            s.session = CancellationToken::new();
+        }
     }
 
     async fn disable_locked(&self, id: &str, reason: &str) {
@@ -942,23 +983,33 @@ impl IntegrationHost {
         self.audit(id, AuditEvent::Disabled, None, "ok", None, reason);
     }
 
-    /// Stops every running integration without changing the stored enabled
-    /// flags, so [`IntegrationHost::restore`] brings them back next start.
+    /// Stops every integration, also those still starting or waiting for the
+    /// user's answer, without changing the stored enabled flags, so
+    /// [`IntegrationHost::restore`] brings them back next start.
     pub async fn shutdown(&self) {
-        let running: Vec<Arc<dyn Integration>> = {
-            let mut slots = self.inner.slots.write().expect("slots lock");
-            slots
-                .values_mut()
-                .filter(|s| s.enabled)
-                .map(|s| {
-                    s.session.cancel();
-                    s.enabled = false;
-                    s.integration.clone()
-                })
-                .collect()
-        };
+        let mut starting = false;
+        let mut running: Vec<Arc<dyn Integration>> = Vec::new();
+        for s in self.inner.slots.write().expect("slots lock").values_mut() {
+            starting |= s.starting;
+            s.session.cancel();
+            s.session = CancellationToken::new();
+            if s.enabled {
+                s.enabled = false;
+                running.push(s.integration.clone());
+            }
+        }
+        // All at once: this runs while the user waits for Sky to quit.
+        let limit = self.inner.config.lifecycle_timeout;
+        let mut stopping = tokio::task::JoinSet::new();
         for i in running {
-            let _ = tokio::time::timeout(self.inner.config.lifecycle_timeout, i.stop()).await;
+            stopping.spawn(async move {
+                let _ = tokio::time::timeout(limit, i.stop()).await;
+            });
+        }
+        while stopping.join_next().await.is_some() {}
+        if starting {
+            // A cancelled start ends its program and then lets go of the lock.
+            drop(self.inner.lifecycle.lock().await);
         }
     }
 
@@ -1168,6 +1219,9 @@ impl IntegrationHost {
         let call_token = session.child_token();
         let (ctx, creds) = self.context(id, call_token.clone(), timeout);
         let external = options.cancel.unwrap_or_default();
+        // The call runs in a task of its own; a caller that goes away (the
+        // user stopped the reply) must stop it too.
+        let _stop_with_caller = call_token.clone().drop_guard();
 
         // The approval was given earlier; the emergency stop or a revoked
         // permission must still take effect before the tool actually starts.

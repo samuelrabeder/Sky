@@ -24,8 +24,8 @@ mod host;
 pub mod store;
 
 pub use approver::{
-    ApprovalDecision, ApprovalRequest, Approver, BrokerApprover, LaunchRequest, LowRiskOnly,
-    Recheck,
+    preview_arguments, ApprovalDecision, ApprovalRequest, Approver, BrokerApprover, LaunchRequest,
+    LowRiskOnly, Recheck,
 };
 #[cfg(feature = "os-keyring")]
 pub use credentials::KeyringCredentialStore;

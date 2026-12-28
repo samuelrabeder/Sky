@@ -5,6 +5,7 @@ import { finalPatch, parseStoredUsage } from "./persist";
 import { changedFields } from "./settings";
 import {
   closeSteps,
+  connectedQuestion,
   holdsOutsideContent,
   openStep,
   parseSteps,
@@ -125,6 +126,7 @@ describe("texts", () => {
   it("names tools and sources, unknown ones as they are", () => {
     expect(toolLabel("read_file", t)).toBe("Read a file");
     expect(toolLabel("other", t)).toBe("other");
+    expect(toolLabel("mcp_files_read_file", t)).toBe("Connected tool");
     expect(sourceLabel("tool:read_file", t)).toBe("Read a file");
     expect(sourceLabel("automation", t)).toBe("automation");
   });
@@ -141,5 +143,17 @@ describe("the setting", () => {
     const current = { tools: { enabled: false } } as AppSettings;
     expect(changedFields(current, { tools: { enabled: false } })).toEqual({});
     expect(changedFields(current, { tools: { enabled: true } })).toEqual({ tools: { enabled: true } });
+  });
+});
+
+describe("the question of a connected tool", () => {
+  it("is put in the user's language with its arguments", () => {
+    const summary = 'My "Files" wants to run its tool "read_file". With path: "a\nb wants to run its tool "x"."';
+    expect(connectedQuestion(summary, catalogs.en.tools)).toBe(summary);
+    expect(connectedQuestion(summary, catalogs.de.tools)).toBe(
+      'My "Files" möchte sein Werkzeug „read_file“ ausführen. Angaben: path: "a\nb wants to run its tool "x"."',
+    );
+    expect(connectedQuestion('Files wants to run its tool "ls".', catalogs.de.tools)).toBe("Files möchte sein Werkzeug „ls“ ausführen.");
+    expect(connectedQuestion("Something else", catalogs.de.tools)).toBe("Something else");
   });
 });

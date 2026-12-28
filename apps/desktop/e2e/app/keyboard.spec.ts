@@ -54,13 +54,14 @@ test("Tab moves through the title bar, the reply actions and the composer in ord
   await composer(page).fill("draft");
   await blurAll(page);
   const order: string[] = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 12; i++) {
     await page.keyboard.press("Tab");
     order.push(await focused(page));
   }
   expect(order).toEqual([
     "button:Chats",
     "button:Provider and model: Ollama · test-model:3b",
+    "button:Usage",
     "button:Settings",
     "button:New chat",
     "button:Hide (Esc)",

@@ -13,6 +13,7 @@ pub mod openai_compat;
 mod presets;
 mod provider;
 mod registry;
+mod responses;
 mod retry;
 mod sse;
 mod sse_stream;
