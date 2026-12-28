@@ -6,6 +6,7 @@
 pub mod anthropic;
 pub mod gemini;
 mod http;
+mod limits;
 mod ndjson;
 pub mod ollama;
 pub mod openai_compat;
@@ -22,6 +23,8 @@ mod error;
 
 pub use error::ProviderError;
 pub use http::{is_insecure_endpoint, is_loopback_endpoint};
+pub use limits::{AccountBalance, RateLimit, RateLimits};
+pub use openai_compat::Dialect;
 pub use presets::{build_provider, preset, presets, ProviderConfig, ProviderPreset};
 pub use provider::{ChatStream, ModelManager, Provider, PullStream};
 pub use registry::ProviderRegistry;

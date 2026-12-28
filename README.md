@@ -98,7 +98,7 @@ Sky is deliberately small: a floating window you summon with a hotkey, ask somet
 |---|---|---|
 | Ollama | Local | Done |
 | LM Studio | Local | Implemented; mock tests only |
-| llama.cpp server | Local | Implemented; mock tests and a GUI run against a local mock server |
+| llama.cpp server | Local | Done (live test with a text model) |
 | OpenAI | Hosted API | Implemented; mock tests only |
 | Anthropic Claude | Hosted API | Implemented; mock tests only |
 | Google Gemini | Hosted API | Implemented; mock tests only |

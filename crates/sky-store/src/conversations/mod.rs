@@ -25,11 +25,15 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::db::now_millis;
+use crate::projects::{project_exists, MAX_FOLDER_CHARS};
 use crate::settings::{MAX_MODEL_ID_LEN, MAX_PROVIDER_ID_LEN, MAX_SYSTEM_PROMPT_LEN};
 use crate::Store;
 
 pub use export::{active_branch, export_json, export_markdown, EXPORT_FORMAT, EXPORT_VERSION};
 
+/// Longest prompt recorded with a conversation, in characters: the system
+/// prompt, the instructions of its project and the line about its folder.
+pub const MAX_RECORDED_PROMPT_CHARS: usize = 2 * MAX_SYSTEM_PROMPT_LEN + 2 * MAX_FOLDER_CHARS;
 /// Longest title, in characters (after whitespace is collapsed).
 pub const MAX_TITLE_CHARS: usize = 200;
 /// Largest message content, in UTF-8 bytes. Matches `sky-providers`.
@@ -185,6 +189,8 @@ pub struct ConversationSummary {
     pub created_at: i64,
     /// Unix milliseconds of the last message change.
     pub updated_at: i64,
+    /// The project the conversation belongs to, if any.
+    pub project_id: Option<String>,
 }
 
 /// Metadata of a text file whose text is already part of the content.
@@ -350,6 +356,7 @@ pub struct NewConversation {
     pub provider_id: Option<String>,
     pub model: Option<String>,
     pub system_prompt: Option<String>,
+    pub project_id: Option<String>,
 }
 
 /// One search result: a title match (`message_id` is `None`) or a message
@@ -403,7 +410,7 @@ pub fn check_id(what: &str, id: &str) -> Result<()> {
     }
 }
 
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
@@ -644,7 +651,7 @@ fn validate_new_message(message: NewMessage) -> Result<MessageRow> {
 
 const SUMMARY_COLUMNS: &str = "c.id, c.title, c.title_source, c.provider_id, c.model, c.pinned, \
      c.created_at, c.updated_at, \
-     (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id)";
+     (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id), c.project_id";
 
 fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
     Ok(ConversationSummary {
@@ -657,6 +664,7 @@ fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<ConversationSummary> {
         created_at: row.get(6)?,
         updated_at: row.get(7)?,
         message_count: u64::try_from(row.get::<_, i64>(8)?).unwrap_or_default(),
+        project_id: row.get(9)?,
     })
 }
 
@@ -719,7 +727,7 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<(String, StoredImage)> {
     ))
 }
 
-fn summary(conn: &Connection, id: &str) -> Result<ConversationSummary> {
+pub(crate) fn summary(conn: &Connection, id: &str) -> Result<ConversationSummary> {
     conn.query_row(
         &format!("SELECT {SUMMARY_COLUMNS} FROM conversations c WHERE c.id = ?1"),
         [id],
@@ -799,7 +807,7 @@ fn touch(conn: &Connection, conversation_id: &str, now: i64) -> Result<()> {
 // The store API
 
 impl Store {
-    fn conversations_writable(&self) -> Result<()> {
+    pub(crate) fn conversations_writable(&self) -> Result<()> {
         match self.history_unavailable_reason() {
             Some(reason) => Err(ConversationError::ReadOnly(reason.to_owned())),
             None => Ok(()),
@@ -822,9 +830,9 @@ impl Store {
     /// Conversations, pinned first, then by last change (newest first,
     /// ties broken by id, descending).
     ///
-    /// The first page (`before` is `None`) holds every pinned conversation
-    /// plus up to `limit` unpinned ones. Later pages hold only unpinned
-    /// conversations after the cursor: `before` is the `updatedAt` and
+    /// The first page (`before` is `None`) holds every conversation that is
+    /// pinned or belongs to a project, plus up to `limit` others. Later pages
+    /// hold only others, after the cursor: `before` is the `updatedAt` and
     /// `before_id` the `id` of the last conversation of the previous page.
     /// Without `before_id` the cursor is `updatedAt` alone and conversations
     /// changed in the same millisecond as the cursor are skipped (kept for
@@ -851,14 +859,17 @@ impl Store {
         match (before, before_id) {
             (None, _) => {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {SUMMARY_COLUMNS} FROM conversations c WHERE c.pinned = 1 {order}"
+                    "SELECT {SUMMARY_COLUMNS} FROM conversations c 
+                     WHERE c.pinned = 1 OR c.project_id IS NOT NULL
+                     ORDER BY c.pinned DESC, c.updated_at DESC, c.id DESC"
                 ))?;
                 out.extend(
                     stmt.query_map([], summary_from_row)?
                         .collect::<rusqlite::Result<Vec<_>>>()?,
                 );
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {SUMMARY_COLUMNS} FROM conversations c WHERE c.pinned = 0 {order}
+                    "SELECT {SUMMARY_COLUMNS} FROM conversations c WHERE c.pinned = 0
+                     AND c.project_id IS NULL {order}
                      LIMIT ?1"
                 ))?;
                 out.extend(
@@ -869,7 +880,8 @@ impl Store {
             (Some(at), None) => {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {SUMMARY_COLUMNS} FROM conversations c
-                     WHERE c.pinned = 0 AND c.updated_at < ?2 {order} LIMIT ?1"
+                     WHERE c.pinned = 0 AND c.project_id IS NULL AND c.updated_at < ?2
+                     {order} LIMIT ?1"
                 ))?;
                 out.extend(
                     stmt.query_map(params![limit, at], summary_from_row)?
@@ -879,7 +891,7 @@ impl Store {
             (Some(at), Some(id)) => {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {SUMMARY_COLUMNS} FROM conversations c
-                     WHERE c.pinned = 0
+                     WHERE c.pinned = 0 AND c.project_id IS NULL
                        AND (c.updated_at < ?2 OR (c.updated_at = ?2 AND c.id < ?3))
                      {order} LIMIT ?1"
                 ))?;
@@ -901,9 +913,9 @@ impl Store {
         )?;
         check_optional_ref("model", new.model.as_deref(), MAX_MODEL_ID_LEN)?;
         if let Some(prompt) = &new.system_prompt {
-            if prompt.chars().count() > MAX_SYSTEM_PROMPT_LEN {
+            if prompt.chars().count() > MAX_RECORDED_PROMPT_CHARS {
                 return invalid(format!(
-                    "systemPrompt must be at most {MAX_SYSTEM_PROMPT_LEN} characters"
+                    "systemPrompt must be at most {MAX_RECORDED_PROMPT_CHARS} characters"
                 ));
             }
         }
@@ -911,11 +923,22 @@ impl Store {
         let id = new_id();
         let now = now_millis();
         let conn = self.conn();
+        if let Some(project) = &new.project_id {
+            project_exists(&conn, project)?;
+        }
         conn.execute(
             "INSERT INTO conversations
-                 (id, title, title_source, provider_id, model, system_prompt, created_at, updated_at)
-             VALUES (?1, '', 'none', ?2, ?3, ?4, ?5, ?5)",
-            params![id, new.provider_id, new.model, new.system_prompt, now],
+                 (id, title, title_source, provider_id, model, system_prompt, created_at, updated_at,
+                  project_id)
+             VALUES (?1, '', 'none', ?2, ?3, ?4, ?5, ?5, ?6)",
+            params![
+                id,
+                new.provider_id,
+                new.model,
+                new.system_prompt,
+                now,
+                new.project_id
+            ],
         )?;
         summary(&conn, &id)
     }

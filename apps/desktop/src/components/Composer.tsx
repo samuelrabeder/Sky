@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import type { Outgoing } from "../lib/sessions";
 import { useT } from "../i18n";
 import { composeMessage, formatBytes, imageDataUrl, MAX_IMAGES } from "../lib/attachments";
 import {
@@ -22,12 +23,6 @@ import { ContextMeter } from "./ContextMeter";
 import { ArrowUp, Close, Microphone, Paperclip, Pause, Play, Square, Wrench } from "./icons";
 
 /** What a sent message carries besides its typed text. */
-export interface Outgoing {
-  typed: string;
-  files: DraftFile[];
-  images: DraftImage[];
-}
-
 interface Props {
   disabled: boolean;
   busy: boolean;
@@ -35,6 +30,10 @@ interface Props {
   /** Returns false when the message was not accepted; the text then stays in the composer. */
   onSend: (message: Outgoing) => boolean;
   onStop: () => void;
+  /** Queues the message while a reply runs. Returns false when it was not accepted. */
+  onQueue: (message: Outgoing) => boolean;
+  /** A queued message taken back for editing; a new `id` puts it into the draft. */
+  restore?: { id: string; message: Outgoing } | null;
   /**
    * A sent message that is being edited. While set, the composer shows its text and attachments
    * and an "Editing last message" bar; the draft that was there before is set aside and comes back
@@ -82,6 +81,8 @@ export function Composer({
   placeholder,
   onSend,
   onStop,
+  onQueue,
+  restore = null,
   editing,
   onCancelEdit,
   focusNonce,
@@ -96,7 +97,7 @@ export function Composer({
   voice = null,
   tools = null,
 }: Props) {
-  const { chat, voice: v, tools: tt } = useT();
+  const { chat, voice: v, tools: tt, queue: tq } = useT();
   const t = chat.composer;
   const [state, setState] = useState<ComposerText>({ text: "", stash: null });
   const [attached, setAttached] = useState<ComposerAttachments>(NO_ATTACHMENTS);
@@ -121,6 +122,14 @@ export function Composer({
         : startEditingAttachments(prev, { files: editing.files, images: editing.images }),
     );
     setNotes([]);
+  }
+
+  const [seenRestore, setSeenRestore] = useState(restore?.id ?? null);
+  if (restore && restore.id !== seenRestore) {
+    setSeenRestore(restore.id);
+    const { typed, files, images } = restore.message;
+    setState((prev) => ({ ...prev, text: prev.text.trim() === "" ? typed : `${prev.text}\n\n${typed}` }));
+    setAttached((prev) => ({ ...prev, files: [...prev.files, ...files], images: [...prev.images, ...images] }));
   }
 
   // Focus the composer when editing starts or ends and on request, but not on first render
@@ -305,9 +314,11 @@ export function Composer({
   const hasContent = text.trim() !== "" || hasFiles;
   const needsText = hasImages && !hasContent;
   const canSend = !disabled && !busy && !blockedByVision && hasContent;
+  const canQueue = !disabled && busy && editing === null && !blockedByVision && hasContent;
   const submit = () => {
-    if (!canSend) return;
-    const sent = onSend({ typed: text.trim(), files: attached.files, images: attached.images });
+    if (!canSend && !canQueue) return;
+    const message = { typed: text.trim(), files: attached.files, images: attached.images };
+    const sent = busy ? onQueue(message) : onSend(message);
     if (sent) {
       setState((prev) => ({ ...prev, text: "" }));
       setAttached((prev) => ({ ...prev, files: [], images: [] }));
@@ -498,6 +509,11 @@ export function Composer({
               <RoundButton label={t.stop} onClick={onStop}>
                 <Square width={14} height={14} />
               </RoundButton>
+              {hasContent && (
+                <RoundButton label={tq.add} onClick={submit} disabled={!canQueue}>
+                  <ArrowUp width={17} height={17} />
+                </RoundButton>
+              )}
             </>
           ) : (
             <RoundButton label={t.send} onClick={submit} disabled={!canSend}>

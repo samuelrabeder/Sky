@@ -9,7 +9,7 @@
 //! sky-bench power  [--duration 10]
 //! sky-bench ollama --model <name> [--url http://127.0.0.1:11434 --runs 3 --ctx 4096]
 //! sky-bench resources --pid <pid> [--profile eco|balanced|performance]
-//! sky-bench latency --models <a,b,...> [--url http://127.0.0.1:11434 --runs 10 --timeout-secs 120 --out report.json]
+//! sky-bench latency --models <a,b,...> [--url http://127.0.0.1:11434 --runs 10 --max-tokens 64 --think on|off --timeout-secs 120 --out report.json]
 //! ```
 //!
 //! Every command prints a human-readable report and, with `--json`, one JSON
@@ -1069,6 +1069,7 @@ async fn measure_once(
     model: &str,
     run: usize,
     cold: bool,
+    (max_tokens, think): (u32, Option<bool>),
     timeout: Duration,
 ) -> LatencyRun {
     let req = ChatRequest {
@@ -1078,8 +1079,8 @@ async fn measure_once(
             "Write three sentences about the sea.",
         )],
         temperature: Some(0.0),
-        max_tokens: Some(64),
-        think: None,
+        max_tokens: Some(max_tokens),
+        think,
         tools: Vec::new(),
         response_format: None,
         runtime: None,
@@ -1137,6 +1138,14 @@ async fn cmd_latency(args: &Args) -> Res<()> {
         return Err("--runs must be at least 1".into());
     }
     let timeout = Duration::from_secs(args.get("timeout-secs", 120)?);
+    // A thinking model needs enough tokens to get past its reasoning.
+    let max_tokens: u32 = args.get("max-tokens", 64)?;
+    let think = match args.opt::<String>("think")?.as_deref() {
+        None => None,
+        Some("on") => Some(true),
+        Some("off") => Some(false),
+        Some(other) => return Err(format!("--think must be on or off, not '{other}'")),
+    };
     let out: Option<String> = args.opt("out")?;
     require_loopback(args, &url)?;
     let client = reqwest::Client::builder()
@@ -1180,7 +1189,15 @@ async fn cmd_latency(args: &Args) -> Res<()> {
             println!("{model}: unload before the cold run failed ({e}); run 0 may be warm");
         }
         for i in 0..=runs {
-            let r = measure_once(&provider, model, i, i == 0 && unloaded.is_ok(), timeout).await;
+            let r = measure_once(
+                &provider,
+                model,
+                i,
+                i == 0 && unloaded.is_ok(),
+                (max_tokens, think),
+                timeout,
+            )
+            .await;
             println!(
                 "{model} run {i}{}: first text {}, total {:.0} ms{}",
                 if r.cold { " (cold)" } else { "" },
@@ -1221,6 +1238,11 @@ async fn cmd_latency(args: &Args) -> Res<()> {
                 .unwrap_or(0),
             s["errors"].as_u64().unwrap_or(0)
         );
+        if let Some(n) = s["noText"].as_u64().filter(|n| *n > 0) {
+            println!(
+                "  {n} replies without text, for example only reasoning; try a larger --max-tokens"
+            );
+        }
         summaries.push(s);
     }
     let hw = hardware::detect();
@@ -1230,6 +1252,8 @@ async fn cmd_latency(args: &Args) -> Res<()> {
         "ollamaVersion": version,
         "runsPerModel": runs,
         "timeoutSecs": timeout.as_secs(),
+        "maxTokens": max_tokens,
+        "think": think,
         "hardware": {
             "os": hw.os,
             "arch": hw.arch,

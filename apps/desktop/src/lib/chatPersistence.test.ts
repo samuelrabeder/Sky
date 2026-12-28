@@ -25,6 +25,7 @@ const summary = (id: string, extra: Partial<ConversationSummary> = {}): Conversa
   messageCount: 0,
   createdAt: 1,
   updatedAt: 1,
+  projectId: null,
   ...extra,
 });
 

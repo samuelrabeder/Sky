@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Messages can be queued while a reply runs: they wait above the composer and are sent in order when the reply is complete. After a stop, an error or a change of provider or model they wait for a click. They can be edited or removed, and are kept in memory only.
+- Projects: chats can be grouped in the chat list, with instructions that are sent with every message of the group and an optional folder. Chats can be started in a project, moved in and out, and found by the project's name. The folder grants no access: while tools are on, the model is told its path, and Sky still asks before it reads there. Deleting a project keeps its chats. See ADR 0013.
+- Sky counts requests and tokens per provider and model (today, week, month) and can stop at a monthly token limit you set per provider. Commands only; the view follows. No text is stored with the counts. See `docs/ARCHITECTURE.md`.
+- Providers report more of what the services tell them: cached and reasoning tokens, cost (OpenRouter), rate limits from response headers, and credit or balance (OpenRouter, DeepSeek). Model details now also come from LM Studio, llama.cpp and Mistral. Not shown in the app yet. See `docs/PROVIDERS.md`.
 - Tools in the chat ([ADR 0014](docs/adr/0014-tools-in-the-chat.md)): a model that supports it can check the time, list folders and read text files in the home folder. Off by default (Settings › General › Tools), with a switch per chat. Sky asks before it opens a folder or a file, names the provider when the content leaves the computer, and shows every step in the reply.
 - Speech model download (Settings › Voice): shows size, sources and licences first, starts only on a click, checks every file against a built-in SHA-256, continues after an interruption, and can check, repair and delete the model. New crate `sky-assets`.
 - Every installer and the portable archive contain `THIRD_PARTY_NOTICES.txt` with the licence texts of the packages Sky is built from.
@@ -17,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Titles and summaries work with thinking models on Ollama: Sky now really turns thinking off for them. Before, the model used up the short limit with its reasoning and returned no text.
+- Settings › Resources no longer shows GPU memory for models on Linux computers without a GPU. Ollama reports some even then; it now counts as RAM.
+- OpenAI: the output limit is sent under its current name; the newer models refuse the old one. DeepSeek: a chat with tools no longer fails when the model reasoned before. Rate-limit and key errors inside a running reply are named as such.
+- Anthropic: token counts now include cached input.
+- Speech model download on Windows: it failed with "Access is denied" before the first byte was saved, because the unfinished file was opened in a mode in which Windows does not allow it to be emptied.
 - Dictation lost the beginning of recordings longer than 60 seconds. Long recordings are now worked out in segments, so everything is kept. The wait for the final text is 30 instead of 8 seconds before Sky gives up.
 
 ### Documentation

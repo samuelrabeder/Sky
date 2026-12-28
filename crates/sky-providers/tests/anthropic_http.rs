@@ -168,7 +168,7 @@ async fn lists_paginated_models_with_capabilities() {
                       "created_at": "2026-01-01T00:00:00Z", "max_input_tokens": 200000, "max_tokens": 64000,
                       "capabilities": {"image_input": {"supported": true},
                                        "structured_outputs": {"supported": false},
-                                       "thinking": {"supported": true, "types": {"enabled": {"supported": true}}}}}],
+                                       "thinking": {"supported": true, "types": {"adaptive": {"supported": true}}}}}],
             "first_id": "claude-b", "last_id": "claude-b", "has_more": true
         })))
         .mount(&server)

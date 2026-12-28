@@ -16,6 +16,7 @@ fn conv(store: &Store) -> String {
             provider_id: Some("ollama".into()),
             model: Some("llama3".into()),
             system_prompt: None,
+            project_id: None,
         })
         .unwrap()
         .id
@@ -70,6 +71,7 @@ fn a_new_conversation_is_empty_and_untitled() {
             provider_id: Some("ollama".into()),
             model: Some("llama3".into()),
             system_prompt: Some("Be brief.".into()),
+            project_id: None,
         })
         .unwrap();
     assert_eq!(summary.title, "");
@@ -94,13 +96,18 @@ fn create_validates_provider_model_and_prompt() {
             provider_id: p.map(Into::into),
             model: m.map(Into::into),
             system_prompt: sp,
+            project_id: None,
         })
     };
     assert!(with(None, None, None).is_ok());
     assert!(is_invalid(with(Some(" "), None, None)));
     assert!(is_invalid(with(Some("a\nb"), None, None)));
     assert!(is_invalid(with(None, Some(&"m".repeat(257)), None)));
-    assert!(is_invalid(with(None, None, Some("x".repeat(8001)))));
+    assert!(is_invalid(with(
+        None,
+        None,
+        Some("x".repeat(MAX_RECORDED_PROMPT_CHARS + 1))
+    )));
 }
 
 #[test]
@@ -1294,6 +1301,7 @@ fn branched(s: &Store) -> (String, Vec<u8>) {
             provider_id: Some("ollama".into()),
             model: Some("llama3".into()),
             system_prompt: Some("Be kind.".into()),
+            project_id: None,
         })
         .unwrap()
         .id;

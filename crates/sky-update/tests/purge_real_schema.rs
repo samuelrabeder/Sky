@@ -36,6 +36,7 @@ fn deleted_history_leaves_no_trace_in_snapshots_and_rollback_still_works() {
                 provider_id: None,
                 model: None,
                 system_prompt: None,
+                project_id: None,
             })
             .unwrap();
         store.rename_conversation(&chat.id, TITLE).unwrap();

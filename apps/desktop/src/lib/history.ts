@@ -23,13 +23,20 @@ export function searchQuery(input: string): string | null {
   return Array.from(trimmed).slice(0, SEARCH_MAX_CHARS).join("");
 }
 
-/** Pinned chats first, then the rest; both newest first (the store's order, enforced again). */
-export function groupConversations(list: readonly ConversationSummary[]): {
+/**
+ * Pinned chats first, then the rest; both newest first (the store's order, enforced again). Chats of
+ * the given projects are shown under their project instead of among the rest.
+ */
+export function groupConversations(
+  list: readonly ConversationSummary[],
+  projects: readonly { id: string }[] = [],
+): {
   pinned: ConversationSummary[];
   recent: ConversationSummary[];
 } {
+  const shown = new Set(projects.map((p) => p.id));
   const byUpdated = [...list].sort((a, b) => b.updatedAt - a.updatedAt);
-  return { pinned: byUpdated.filter((c) => c.pinned), recent: byUpdated.filter((c) => !c.pinned) };
+  return { pinned: byUpdated.filter((c) => c.pinned), recent: byUpdated.filter((c) => !c.pinned && !shown.has(c.projectId ?? "")) };
 }
 
 /** Replaces one summary in a list (after a rename or pin), keeping the order rules. */

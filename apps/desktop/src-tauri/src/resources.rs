@@ -503,6 +503,17 @@ impl LocalModelReporter {
     }
 }
 
+/// Memory of a loaded model. Ollama reports GPU memory even when it runs on
+/// the processor only (seen with 0.40.24), so without a GPU all of it counts
+/// as RAM.
+fn model_usage(model: &sky_providers::LoadedModel, no_gpu: bool) -> Usage {
+    let vram_bytes = if no_gpu { 0 } else { model.vram_bytes };
+    Usage {
+        ram_bytes: model.size_bytes.saturating_sub(vram_bytes),
+        vram_bytes,
+    }
+}
+
 impl ResourceReporter for LocalModelReporter {
     fn name(&self) -> &str {
         "models"
@@ -511,6 +522,7 @@ impl ResourceReporter for LocalModelReporter {
     fn report(&self) -> Vec<ComponentReport> {
         let mut reports = Vec::new();
         let mut ids = HashMap::new();
+        let no_gpu = sky_hw::detect::certainly_no_gpu();
         for (provider_id, provider) in self.providers() {
             let loaded = tauri::async_runtime::block_on(async {
                 let manager = provider.model_manager()?;
@@ -534,10 +546,7 @@ impl ResourceReporter for LocalModelReporter {
                 reports.push(ComponentReport {
                     id: id.clone(),
                     category: sky_resources::Category::Inference,
-                    usage: Usage {
-                        ram_bytes: m.size_bytes.saturating_sub(m.vram_bytes),
-                        vram_bytes: m.vram_bytes,
-                    },
+                    usage: model_usage(&m, no_gpu),
                     in_use: used.is_some_and(|a| a.in_flight > 0),
                     unloadable: used.is_some(),
                     idle_for: used.map(|a| a.last_used.elapsed()),
@@ -807,6 +816,21 @@ mod tests {
         drop(a);
         drop(b);
         assert_eq!(lock(&state.activity)[&key].in_flight, 0);
+    }
+
+    #[test]
+    fn without_a_gpu_all_model_memory_is_ram() {
+        let model = sky_providers::LoadedModel {
+            id: "m".into(),
+            size_bytes: 600,
+            vram_bytes: 236,
+        };
+        let usage = |no_gpu| {
+            let u = model_usage(&model, no_gpu);
+            (u.ram_bytes, u.vram_bytes)
+        };
+        assert_eq!(usage(true), (600, 0));
+        assert_eq!(usage(false), (364, 236));
     }
 
     #[test]

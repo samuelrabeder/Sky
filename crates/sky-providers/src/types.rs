@@ -190,6 +190,10 @@ pub struct ChatMessage {
     /// tells.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tool_error: bool,
+    /// For assistant messages: the reasoning that came with this turn. Sent
+    /// only to services that require it back (DeepSeek, with tools).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<String>,
 }
 
 impl ChatMessage {
@@ -202,6 +206,7 @@ impl ChatMessage {
             tool_calls: Vec::new(),
             tool_call_id: None,
             tool_error: false,
+            reasoning: None,
         }
     }
 
@@ -514,7 +519,12 @@ fn check_message_shape(m: &ChatMessage) -> Result<usize, ProviderError> {
     if m.tool_error && m.role != Role::Tool {
         return invalid("only tool messages may be marked as failed".into());
     }
-    let mut bytes = m.content.len() + m.tool_call_id.as_ref().map_or(0, String::len);
+    if m.reasoning.is_some() && m.role != Role::Assistant {
+        return invalid("only assistant messages may carry reasoning".into());
+    }
+    let mut bytes = m.content.len()
+        + m.tool_call_id.as_ref().map_or(0, String::len)
+        + m.reasoning.as_ref().map_or(0, String::len);
     for (i, call) in m.tool_calls.iter().enumerate() {
         bytes = bytes.saturating_add(check_tool_call(call)?);
         if m.tool_calls[..i].iter().any(|c| c.id == call.id) {
@@ -621,9 +631,10 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     /// Asks the server to return reasoning ("thinking") separately from the
     /// answer. The app sets it to `true` only when the model's
-    /// `capabilities.reasoning` is `Some(true)`; `None` leaves the server
-    /// default. Currently only Ollama acts on it (`"think": true`); the other
-    /// providers report whatever reasoning the server sends regardless.
+    /// `capabilities.reasoning` is `Some(true)`, and to `false` for titles
+    /// and summaries; `None` leaves the server default. Ollama (`"think"`)
+    /// acts on both, Anthropic and Gemini on `true`; the OpenAI-compatible
+    /// providers report whatever reasoning the server sends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub think: Option<bool>,
     /// Tools the model may call (ADR 0010). Calls come back as
@@ -962,6 +973,16 @@ pub struct Usage {
     pub total_duration_ms: Option<u64>,
     /// Time spent generating tokens, excluding prompt processing.
     pub eval_duration_ms: Option<u64>,
+    /// Part of `prompt_tokens` that was read from the server's prompt cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u64>,
+    /// Part of `completion_tokens` spent on reasoning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+    /// What the server says the request cost, in millionths of its billing
+    /// unit (OpenRouter: credits). Never calculated by Sky.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_micros: Option<u64>,
 }
 
 /// What a model can do, as reported by its server. `None` means the server

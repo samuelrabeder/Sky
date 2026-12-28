@@ -125,7 +125,7 @@ export function createPersistence(deps: PersistenceDeps) {
   async function ensureConversation(rt: Runtime, systemPrompt: string | null): Promise<string> {
     if (rt.conversationId !== null) return rt.conversationId;
     const s = sessionOf(rt.key);
-    const summary = await api.createConversation(s?.providerId ?? undefined, s?.model ?? undefined, systemPrompt);
+    const summary = await api.createConversation(s?.providerId ?? undefined, s?.model ?? undefined, systemPrompt, s?.projectId ?? undefined);
     rt.conversationId = summary.id;
     byConversation.set(summary.id, rt);
     patch(rt.key, { conversationId: summary.id });
@@ -375,6 +375,7 @@ export function createPersistence(deps: PersistenceDeps) {
           titleSource: summary.titleSource,
           providerId: summary.providerId,
           model: summary.model,
+          projectId: summary.projectId,
         });
         return summary;
       } catch (err) {

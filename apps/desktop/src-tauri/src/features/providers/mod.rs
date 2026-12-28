@@ -115,7 +115,15 @@ pub async fn set_api_key(
 
 #[tauri::command]
 pub async fn remove_provider(app: AppHandle, provider_id: String) -> Result<(), ProviderError> {
-    blocking(&app, move |s| s.providers.remove(&provider_id)).await
+    blocking(&app, move |s| {
+        s.providers.remove(&provider_id)?;
+        // The limit belongs to the entry; the counts stay as history.
+        if let Err(e) = s.store.set_usage_limit(&provider_id, None) {
+            tracing::warn!("the monthly limit of a removed provider was kept: {e}");
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

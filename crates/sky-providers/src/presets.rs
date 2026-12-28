@@ -9,14 +9,14 @@ use crate::anthropic::AnthropicProvider;
 use crate::gemini::GeminiProvider;
 use crate::http::{is_loopback, parse_base_url};
 use crate::ollama::OllamaProvider;
-use crate::openai_compat::{OpenAiCompatConfig, OpenAiCompatProvider};
+use crate::openai_compat::{Dialect, OpenAiCompatConfig, OpenAiCompatProvider};
 use crate::{Provider, ProviderError, ProviderKind};
 
 /// Wire protocol spoken by a preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Protocol {
     Ollama,
-    OpenAiCompat,
+    OpenAiCompat(Dialect),
     Anthropic,
     Gemini,
 }
@@ -74,7 +74,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Local,
         Some("http://127.0.0.1:1234/v1"),
         false,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::LmStudio),
     ),
     def(
         "llamaCpp",
@@ -82,7 +82,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Local,
         Some("http://127.0.0.1:8080/v1"),
         false,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::LlamaCpp),
     ),
     def(
         "openai",
@@ -90,7 +90,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Remote,
         Some("https://api.openai.com/v1"),
         true,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::OpenAi),
     ),
     def(
         "openrouter",
@@ -98,7 +98,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Remote,
         Some("https://openrouter.ai/api/v1"),
         true,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::OpenRouter),
     ),
     def(
         "deepseek",
@@ -106,7 +106,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Remote,
         Some("https://api.deepseek.com/v1"),
         true,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::DeepSeek),
     ),
     def(
         "mistral",
@@ -114,7 +114,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Remote,
         Some("https://api.mistral.ai/v1"),
         true,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::Mistral),
     ),
     def(
         "anthropic",
@@ -138,7 +138,7 @@ const DEFS: [PresetDef; 10] = [
         ProviderKind::Local,
         None,
         false,
-        Protocol::OpenAiCompat,
+        Protocol::OpenAiCompat(Dialect::Generic),
     ),
 ];
 
@@ -227,15 +227,18 @@ pub fn build_provider(
     let id = config.id.clone();
     Ok(match def.protocol {
         Protocol::Ollama => Arc::new(OllamaProvider::new(raw_url)?.with_identity(id, name, kind)),
-        Protocol::OpenAiCompat => Arc::new(OpenAiCompatProvider::new(OpenAiCompatConfig {
-            id,
-            name,
-            kind,
-            base_url: raw_url.to_owned(),
-            api_key,
-            requires_api_key: preset.requires_api_key,
-            https_unless_loopback: remote_preset,
-        })?),
+        Protocol::OpenAiCompat(dialect) => {
+            Arc::new(OpenAiCompatProvider::new(OpenAiCompatConfig {
+                id,
+                name,
+                kind,
+                base_url: raw_url.to_owned(),
+                api_key,
+                requires_api_key: preset.requires_api_key,
+                https_unless_loopback: remote_preset,
+                dialect,
+            })?)
+        }
         Protocol::Anthropic => {
             Arc::new(AnthropicProvider::new(raw_url, api_key)?.with_identity(id, name))
         }

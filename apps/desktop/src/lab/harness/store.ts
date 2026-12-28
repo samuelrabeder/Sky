@@ -4,6 +4,8 @@ import type {
   DeleteAllReport,
   MessagePatch,
   NewMessage,
+  Project,
+  ProjectInput,
   ProviderError,
   StoredImage,
   StoredMessage,
@@ -26,12 +28,16 @@ export interface SeedConversation {
   providerId?: string | null;
   model?: string | null;
   pinned?: boolean;
+  projectId?: string;
   updatedAt?: number;
 }
 
 /** What a scenario holds: plain data, so it can be preset before the page loads. */
 export interface StoreSeed {
   conversations: SeedConversation[];
+  projects?: (ProjectInput & { id: string })[];
+  /** What the folder dialog answers. */
+  pickedFolder?: string | null;
 }
 
 interface Row {
@@ -47,9 +53,13 @@ const bytesOf = (base64: string) => Math.floor((base64.length * 3) / 4);
 
 export class FakeStore {
   private rows = new Map<string, Row>();
+  private projects = new Map<string, Project>();
+  private pickedFolder: string | null;
   private clock = 1_700_000_000_000;
 
   constructor(seed: StoreSeed) {
+    this.pickedFolder = seed.pickedFolder ?? null;
+    for (const p of seed.projects ?? []) this.projects.set(p.id, { ...p, createdAt: this.clock, updatedAt: this.clock });
     for (const c of seed.conversations) {
       const at = c.updatedAt ?? this.tick();
       const messages = c.messages.map(({ images, ...m }): StoredMessage => ({
@@ -67,6 +77,7 @@ export class FakeStore {
           providerId: c.providerId ?? null,
           model: c.model ?? null,
           pinned: c.pinned ?? false,
+          projectId: c.projectId ?? null,
           messageCount: messages.length,
           createdAt: at,
           updatedAt: at,
@@ -98,6 +109,7 @@ export class FakeStore {
             providerId: str(args.providerId),
             model: str(args.model),
             pinned: false,
+            projectId: str(args.projectId),
             messageCount: 0,
             createdAt: at,
             updatedAt: at,
@@ -168,6 +180,34 @@ export class FakeStore {
         row.summary = { ...row.summary, pinned: args.pinned === true };
         return row.summary;
       }
+      case "list_projects":
+        return [...this.projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+      case "create_project": {
+        const at = this.tick();
+        const project: Project = { ...(args.project as ProjectInput), id: `p${String(at)}`, createdAt: at, updatedAt: at };
+        this.projects.set(project.id, project);
+        return project;
+      }
+      case "update_project": {
+        const old = this.projects.get(String(args.id));
+        if (!old) notFound("project");
+        const project: Project = { ...old, ...(args.project as ProjectInput), updatedAt: this.tick() };
+        this.projects.set(project.id, project);
+        return project;
+      }
+      case "delete_project":
+        if (!this.projects.delete(String(args.id))) notFound("project");
+        for (const row of this.rows.values()) {
+          if (row.summary.projectId === args.id) row.summary = { ...row.summary, projectId: null };
+        }
+        return null;
+      case "set_conversation_project": {
+        const row = this.row(args.id);
+        row.summary = { ...row.summary, projectId: str(args.projectId) };
+        return row.summary;
+      }
+      case "pick_project_folder":
+        return this.pickedFolder;
       case "set_context_summary":
         this.row(args.id).contextSummary = args.summary ?? null;
         return null;
@@ -185,8 +225,18 @@ export class FakeStore {
         this.rows.clear();
         return report;
       }
-      case "search_conversations":
-        return [];
+      case "search_conversations": {
+        const query = String(args.query).toLowerCase();
+        return [...this.rows.values()]
+          .filter((r) => r.summary.title.toLowerCase().includes(query))
+          .map((r) => ({
+            conversationId: r.summary.id,
+            title: r.summary.title,
+            messageId: null,
+            snippet: "",
+            updatedAt: r.summary.updatedAt,
+          }));
+      }
       case "export_conversation":
         return null;
       default:

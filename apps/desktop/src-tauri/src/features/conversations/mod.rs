@@ -39,7 +39,7 @@ const UNTITLED_FILE_STEM: &str = "chat";
 
 /// Store errors as IPC errors: `invalidRequest`, `notFound`,
 /// `storeReadOnly`, and `ioError` for a failing database.
-fn store_error(e: ConversationError) -> AppError {
+pub(super) fn store_error(e: ConversationError) -> AppError {
     match e {
         ConversationError::Invalid(m) => AppError::InvalidRequest(m),
         ConversationError::NotFound(m) => AppError::NotFound(m),
@@ -133,12 +133,14 @@ mod ops {
         provider_id: Option<String>,
         model: Option<String>,
         system_prompt: Option<String>,
+        project_id: Option<String>,
     ) -> R<ConversationSummary> {
         store
             .create_conversation(NewConversation {
                 provider_id,
                 model,
                 system_prompt,
+                project_id,
             })
             .map_err(store_error)
     }
@@ -279,9 +281,10 @@ pub async fn create_conversation(
     provider_id: Option<String>,
     model: Option<String>,
     system_prompt: Option<String>,
+    project_id: Option<String>,
 ) -> Result<ConversationSummary, AppError> {
     blocking(&app, move |state| {
-        ops::create(&state.store, provider_id, model, system_prompt)
+        ops::create(&state.store, provider_id, model, system_prompt, project_id)
     })
     .await
 }
@@ -465,7 +468,7 @@ mod tests {
     #[test]
     fn commands_cover_a_whole_conversation() {
         let s = store();
-        let c = ops::create(&s, Some("ollama".into()), Some("m".into()), None).unwrap();
+        let c = ops::create(&s, Some("ollama".into()), Some("m".into()), None, None).unwrap();
         let m: NewMessage = serde_json::from_value(json!({
             "id": "u1",
             "parentId": null,
@@ -509,7 +512,7 @@ mod tests {
 
         ops::delete(&s, &c.id).unwrap();
         assert_eq!(code(ops::get(&s, &c.id)), "notFound");
-        ops::create(&s, None, None, None).unwrap();
+        ops::create(&s, None, None, None, None).unwrap();
         assert_eq!(ops::delete_all(&s, None).unwrap().deleted, 1);
     }
 
@@ -518,7 +521,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(DATABASE_FILE);
         let s = Store::open(&path).store;
-        ops::create(&s, None, None, None).unwrap();
+        ops::create(&s, None, None, None, None).unwrap();
         std::fs::write(dir.path().join("sky.db.pre-v2.bak"), b"old chats").unwrap();
         std::fs::write(dir.path().join("sky.db.invalid-1"), b"old chats").unwrap();
         std::fs::write(dir.path().join("unrelated.txt"), b"keep").unwrap();
@@ -547,7 +550,7 @@ mod tests {
         assert_eq!(code(ops::list(&s, None, None, Some("x"))), "invalidRequest");
         assert_eq!(code(ops::search(&s, "x", Some(101))), "invalidRequest");
         assert_eq!(code(ops::search(&s, &"x".repeat(501), None)), "invalidRequest");
-        let c = ops::create(&s, None, None, None).unwrap();
+        let c = ops::create(&s, None, None, None, None).unwrap();
         assert_eq!(code(ops::rename(&s, &c.id, &"t".repeat(201))), "invalidRequest");
         assert_eq!(
             store_error(ConversationError::ReadOnly("newer file".into())).code(),
@@ -562,7 +565,7 @@ mod tests {
     #[test]
     fn images_get_the_provider_checks_before_the_store() {
         let s = store();
-        let c = ops::create(&s, None, None, None).unwrap();
+        let c = ops::create(&s, None, None, None, None).unwrap();
         // Declared PNG, but the bytes are a GIF: only the provider rules
         // (leading bytes) catch this.
         let mut m = user("x");
@@ -600,7 +603,7 @@ mod tests {
     fn a_read_only_store_reports_store_read_only() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sky.db");
-        let id = ops::create(&Store::open(&path).store, None, None, None)
+        let id = ops::create(&Store::open(&path).store, None, None, None, None)
             .unwrap()
             .id;
         rusqlite::Connection::open(&path)
@@ -608,10 +611,10 @@ mod tests {
             .pragma_update(None, "user_version", 99)
             .unwrap();
         let s = Store::open(&path).store;
-        assert_eq!(code(ops::create(&s, None, None, None)), "storeReadOnly");
+        assert_eq!(code(ops::create(&s, None, None, None, None)), "storeReadOnly");
         assert_eq!(code(ops::append(&s, &id, user("x"))), "storeReadOnly");
         assert_eq!(code(ops::delete_all(&s, None)), "storeReadOnly");
-        let err = ops::create(&s, None, None, None).unwrap_err();
+        let err = ops::create(&s, None, None, None, None).unwrap_err();
         assert!(
             err.to_string().starts_with("history cannot be saved this session: "),
             "{err}"
@@ -628,7 +631,7 @@ mod tests {
         let opened = Store::open(&path);
         assert!(opened.warnings.iter().any(|w| w.contains("chat history")));
         let s = opened.store;
-        let err = ops::create(&s, None, None, None).unwrap_err();
+        let err = ops::create(&s, None, None, None, None).unwrap_err();
         assert_eq!(err.code(), "storeReadOnly");
         assert!(
             err.to_string().starts_with("history cannot be saved this session: "),
@@ -640,7 +643,7 @@ mod tests {
     #[test]
     fn untitled_exports_get_a_default_file_name() {
         let s = store();
-        let c = ops::create(&s, None, None, None).unwrap();
+        let c = ops::create(&s, None, None, None, None).unwrap();
         assert_eq!(ops::export(&s, &c.id, ExportFormat::Json).unwrap().0, "chat.json");
         assert_eq!(
             serde_json::from_value::<ExportFormat>(json!("json")).unwrap(),

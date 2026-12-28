@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
 use crate::{
-    ChatEvent, ChatRequest, LoadedModel, ModelDetails, ModelInfo, ProviderError, ProviderInfo,
-    ProviderStatus, PullEvent,
+    AccountBalance, ChatEvent, ChatRequest, LoadedModel, ModelDetails, ModelInfo, ProviderError,
+    ProviderInfo, ProviderStatus, PullEvent, RateLimits,
 };
 
 /// Stream of chat events. Dropping it cancels the underlying request.
@@ -25,6 +25,24 @@ pub trait Provider: Send + Sync {
     /// Starts a streaming chat completion. A successful stream yields zero or
     /// more [`ChatEvent::Delta`] (and [`ChatEvent::Reasoning`]) followed by exactly one [`ChatEvent::Done`].
     async fn chat(&self, request: ChatRequest) -> Result<ChatStream, ProviderError>;
+
+    /// The rate limits on the latest response that carried any. Costs no
+    /// request; `None` when the server has not reported limits.
+    fn rate_limits(&self) -> Option<RateLimits> {
+        None
+    }
+
+    /// Whether [`Provider::account`] is documented for this service.
+    fn reports_account(&self) -> bool {
+        false
+    }
+
+    /// Asks the service for the credit and spending of the configured key.
+    async fn account(&self) -> Result<Vec<AccountBalance>, ProviderError> {
+        Err(ProviderError::Unsupported(
+            "this provider does not report the account's credit".into(),
+        ))
+    }
 
     /// Model management (details, download, delete), for providers that
     /// manage models on their own server. `None` for hosted APIs.

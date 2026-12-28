@@ -39,6 +39,13 @@ ollama pull <a-small-model>
 SKY_OLLAMA_LIVE_MODEL=<a-small-model> cargo test -p sky-providers --test ollama_live
 ```
 
+The same for a llama.cpp server with a model that can call tools:
+
+```sh
+llama-server -m model.gguf --port 8099 --jinja
+SKY_LLAMA_CPP_LIVE_URL=http://127.0.0.1:8099/v1 cargo test -p sky-providers --test llama_cpp_live
+```
+
 `SKY_OLLAMA_URL` points the test at a server other than `http://127.0.0.1:11434`. The tests check status, that the model appears in the list, a streamed chat with at least one delta ending in `Done`, and that an unknown model yields `modelNotFound`.
 
 ## What CI runs

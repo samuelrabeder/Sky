@@ -179,6 +179,8 @@ struct Closed;
 #[derive(Default)]
 struct Reply {
     text: String,
+    /// Goes back with the calls; some services want it in later rounds.
+    reasoning: String,
     calls: Vec<ToolCall>,
     finish_reason: Option<String>,
 }
@@ -306,10 +308,12 @@ pub async fn run(
                 Err(Closed) => return Ok(RunOutcome::Closed),
             }
         }
-        request.messages.push(ChatMessage::assistant_tool_calls(
+        let mut turn = ChatMessage::assistant_tool_calls(
             reply.text,
             reply.calls.into_iter().map(replayable).collect(),
-        ));
+        );
+        turn.reasoning = Some(reply.reasoning).filter(|r| !r.is_empty());
+        request.messages.push(turn);
         request.messages.extend(results);
     }
 }
@@ -361,6 +365,10 @@ async fn read_reply(
                     ChatEvent::Delta { content }
                 }
             }
+            ChatEvent::Reasoning { content } => {
+                reply.reasoning.push_str(&content);
+                ChatEvent::Reasoning { content }
+            }
             other => other,
         };
         if !host.emit(RunEvent::Chat(event)) {
@@ -385,6 +393,10 @@ fn add_usage(total: &mut Option<Usage>, round: Option<Usage>) {
         completion_tokens: sum(before.completion_tokens, round.completion_tokens),
         total_duration_ms: sum(before.total_duration_ms, round.total_duration_ms),
         eval_duration_ms: sum(before.eval_duration_ms, round.eval_duration_ms),
+        // Like the prompt size, of which it is a part.
+        cached_tokens: round.cached_tokens,
+        reasoning_tokens: sum(before.reasoning_tokens, round.reasoning_tokens),
+        cost_micros: sum(before.cost_micros, round.cost_micros),
     });
 }
 

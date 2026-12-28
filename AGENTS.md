@@ -20,6 +20,7 @@ crates/sky-assets/            Pinned model files and their verified, resumable d
 crates/sky-voice/             Voice engine: capture, VAD, STT, TTS, barge-in logic (+ tests)
 crates/sky-hw/                Hardware detection and model-size recommendations
 crates/sky-resources/         Resource profiles, budgets, governor, idle unloading (ADR 0021)
+crates/sky-sandbox/           Prototype: Linux sandbox for commands of a task (ADR 0023; not used by the app)
 crates/sky-engine/            Prototypes for context, tokens, routing and screen handling
 crates/sky-bench/             Reproducible resource and latency measurements
 crates/sky-update/            Updater, snapshots and rollback

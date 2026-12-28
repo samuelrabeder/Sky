@@ -11,6 +11,7 @@ members = [
     "crates/sky-permissions",
     "crates/sky-providers",
     "crates/sky-resources",
+    "crates/sky-sandbox",
     "crates/sky-store",
     "crates/sky-testbed",
     "crates/sky-update",

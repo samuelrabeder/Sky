@@ -13,11 +13,13 @@
     "feature-settings",
     "feature-files",
     "feature-conversations",
+    "feature-projects",
     "feature-resources",
     "feature-permissions",
     "feature-updates",
     "feature-dot",
     "feature-voice",
-    "feature-memory"
+    "feature-memory",
+    "feature-usage"
   ]
 }

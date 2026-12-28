@@ -90,9 +90,11 @@ register_features!(
     permissions,
     updates,
     conversations,
+    projects,
     dot,
     voice,
-    memory
+    memory,
+    usage
 );
 
 /// Index of the feature in `features` that owns `command`.
@@ -262,6 +264,12 @@ mod tests {
             "search_conversations",
             "export_conversation",
             "get_message_images",
+            "list_projects",
+            "create_project",
+            "update_project",
+            "delete_project",
+            "set_conversation_project",
+            "pick_project_folder",
             "resource_status",
             "model_plan",
             "unload_model",
@@ -302,6 +310,11 @@ mod tests {
             "memory_resolve_conflict",
             "memory_delete_all",
             "memory_export",
+            "usage_report",
+            "set_usage_limit",
+            "clear_usage",
+            "provider_limits",
+            "provider_account",
         ]);
         assert_eq!(all, expected);
     }

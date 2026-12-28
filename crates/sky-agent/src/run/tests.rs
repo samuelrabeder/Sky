@@ -21,6 +21,12 @@ fn say(text: &str) -> Result<ChatEvent, ProviderError> {
     })
 }
 
+fn think(text: &str) -> Result<ChatEvent, ProviderError> {
+    Ok(ChatEvent::Reasoning {
+        content: text.into(),
+    })
+}
+
 fn call(id: &str, name: &str, arguments: Value) -> Result<ChatEvent, ProviderError> {
     Ok(ChatEvent::ToolCall(ToolCall {
         id: id.into(),
@@ -38,6 +44,8 @@ fn done() -> Result<ChatEvent, ProviderError> {
             completion_tokens: Some(5),
             total_duration_ms: None,
             eval_duration_ms: Some(100),
+            cost_micros: Some(7),
+            ..Usage::default()
         }),
     })
 }
@@ -328,7 +336,13 @@ async fn a_reply_without_calls_is_passed_on_unchanged() {
 async fn an_allowed_call_runs_and_its_result_returns_as_untrusted_data() {
     let rig = Rig::new(
         vec![
-            vec![say("Let me look."), read("a", "x.txt"), done()],
+            vec![
+                think("The file "),
+                think("may know."),
+                say("Let me look."),
+                read("a", "x.txt"),
+                done(),
+            ],
             vec![say("\n"), say("It says hi."), done()],
         ],
         &[Choice::AllowOnce],
@@ -356,6 +370,14 @@ async fn an_allowed_call_runs_and_its_result_returns_as_untrusted_data() {
         ),
         (Some(10), Some(10), Some(200))
     );
+    assert_eq!(usage.cost_micros, Some(14));
+    let requests = rig.host.requests.lock().unwrap();
+    let turn = requests[1]
+        .messages
+        .iter()
+        .find(|m| !m.tool_calls.is_empty())
+        .unwrap();
+    assert_eq!(turn.reasoning.as_deref(), Some("The file may know."));
     let prompts = rig.prompts.lock().unwrap();
     assert_eq!(prompts[0].source, "tool:read");
     assert!(!prompts[0].tainted);

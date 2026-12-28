@@ -300,6 +300,28 @@ pub fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Opti
     String::from_utf8(bytes).ok()
 }
 
+/// Whether this computer certainly has no GPU a model could run on. Any
+/// doubt (an unreadable folder, a system other than Linux) means `false`,
+/// because an empty [`HardwareProfile::gpus`] can also mean that a card was
+/// not recognised.
+pub fn certainly_no_gpu() -> bool {
+    cfg!(target_os = "linux") && no_gpu_devices(std::path::Path::new("/dev"))
+}
+
+/// Looks for render nodes (`dri/renderD128` and up), NVIDIA's own devices,
+/// which exist without render nodes in containers, and the WSL GPU.
+fn no_gpu_devices(dev: &std::path::Path) -> bool {
+    let found = |dir: &std::path::Path, prefix: &str| match std::fs::read_dir(dir) {
+        Ok(entries) => entries.into_iter().any(|e| {
+            e.map_or(true, |e| {
+                e.file_name().to_string_lossy().starts_with(prefix)
+            })
+        }),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    !found(&dev.join("dri"), "renderD") && !found(dev, "nvidia") && !found(dev, "dxg")
+}
+
 /// Installed and currently available RAM in bytes, cheap enough to call
 /// regularly. `None` when the OS did not answer.
 ///
@@ -642,5 +664,25 @@ mod tests {
     fn detect_does_not_panic() {
         let hw = detect();
         assert!(hw.cpu.logical_cores >= 1);
+    }
+
+    #[test]
+    fn a_missing_gpu_is_only_reported_without_any_device() {
+        let base = std::env::temp_dir().join(format!("sky-hw-dev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("dri")).unwrap();
+        std::fs::write(base.join("dri/card0"), "").unwrap();
+        assert!(no_gpu_devices(&base), "a display-only device is no GPU");
+        for device in ["dri/renderD128", "nvidia0", "dxg"] {
+            let path = base.join(device);
+            std::fs::write(&path, "").unwrap();
+            assert!(!no_gpu_devices(&base), "{device}");
+            std::fs::remove_file(&path).unwrap();
+        }
+        assert!(
+            !no_gpu_devices(&base.join("dri/card0")),
+            "an unreadable folder is no proof"
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

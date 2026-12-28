@@ -93,6 +93,12 @@ export interface Usage {
   totalDurationMs: number | null;
   /** Time the model spent generating tokens (excludes load and prompt evaluation). */
   evalDurationMs: number | null;
+  /** Part of `promptTokens` the service read from its cache. */
+  cachedTokens?: number;
+  /** Part of `completionTokens` spent on reasoning. */
+  reasoningTokens?: number;
+  /** Cost in millionths of the service's own unit, if it reports one. */
+  costMicros?: number;
 }
 
 export type ChatEvent =
@@ -282,6 +288,8 @@ export type ProviderErrorCode =
   | "auth"
   | "rateLimited"
   | "contextLength"
+  /** The user's own monthly limit for the provider is used up. */
+  | "monthlyLimit"
   /** A local file operation failed (e.g. saving a code block). */
   | "ioError"
   // ADR 0005
@@ -294,6 +302,75 @@ export interface ProviderError {
   message: string;
   /** Present for `rateLimited` when the server said how long to wait. */
   retryAfterMs?: number;
+}
+
+export interface UsageTotals {
+  requests: number;
+  /** Requests without token counts (stopped replies, silent servers); the sums miss these. */
+  uncounted: number;
+  /** Includes `cachedTokens`. */
+  promptTokens: number;
+  /** Includes `reasoningTokens`. */
+  completionTokens: number;
+  cachedTokens: number;
+  reasoningTokens: number;
+  /** Millionths of the provider's own unit; null when it never reported a cost. */
+  costMicros: number | null;
+}
+
+export interface ModelUsage extends UsageTotals {
+  providerId: string;
+  modelId: string;
+}
+
+export interface DayUsage extends UsageTotals {
+  /** Local date, YYYY-MM-DD. */
+  date: string;
+  providerId: string;
+}
+
+export interface UsageLimit {
+  providerId: string;
+  monthlyTokens: number;
+  /** Prompt and reply tokens since the first of the month. */
+  usedTokens: number;
+  /** Start of next month, milliseconds since the epoch. */
+  resetsAt: number;
+}
+
+/** Local periods: today, the week from Monday, the calendar month. Most used first. */
+export interface UsageReport {
+  today: ModelUsage[];
+  week: ModelUsage[];
+  month: ModelUsage[];
+  /** The last 30 days, oldest first; days without use are absent. */
+  days: DayUsage[];
+  limits: UsageLimit[];
+}
+
+/** One rate limit as the service named it, e.g. "requests" or "input-tokens". */
+export interface RateLimit {
+  name: string;
+  limit: number | null;
+  remaining: number | null;
+  /** Milliseconds since the epoch. */
+  resetsAt: number | null;
+}
+
+export interface RateLimits {
+  /** Milliseconds since the epoch. */
+  observedAt: number;
+  limits: RateLimit[];
+}
+
+/** Credit of an API key. Amounts are in `currency`; null means not reported. */
+export interface AccountBalance {
+  currency: string;
+  remaining: number | null;
+  limit: number | null;
+  usedToday: number | null;
+  usedThisWeek: number | null;
+  usedThisMonth: number | null;
 }
 
 export interface AppInfo {
@@ -489,7 +566,23 @@ export interface ConversationSummary {
   /** Unix milliseconds. */
   createdAt: number;
   updatedAt: number;
+  /** The project the chat belongs to, if any. */
+  projectId: string | null;
 }
+
+/** A named group of chats (mirrors the projects feature in src-tauri). */
+export interface Project {
+  id: string;
+  name: string;
+  /** Sent in front of every chat of the project; empty means none. */
+  instructions: string;
+  /** Absolute path. It grants no access. */
+  folder: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ProjectInput = Pick<Project, "name" | "instructions" | "folder">;
 
 /** An image stored with a message. `data` is base64 without a `data:` prefix. */
 export interface StoredImage {

@@ -69,10 +69,22 @@ Before the first change of a file, Sky keeps the old content in its data folder,
 
 | System | Means | State |
 |---|---|---|
-| Linux | Landlock for files, separate network namespace or seccomp for the network | to be proven in a prototype; older kernels do not have it |
+| Linux 6.2 or newer | Landlock for files, seccomp for sockets | prototype in `crates/sky-sandbox`, not used by the app |
+| Older Linux | none | **Automatic** is not offered |
 | macOS, Windows | none chosen | **Automatic** is not offered |
 
 Inside the sandbox a command can write only the task folder and a private temp folder, cannot read the home folder except listed tool caches, and has no network. A command that needs the network asks and names it.
+
+What the prototype showed (2026-12-27, Linux 6.18, x86-64, in a container; as root, and without the `cargo` run also as a normal user):
+
+- A real `cargo test` runs in it. A build script that reads a file outside the folder fails.
+- `/proc` must stay closed. With it open, a command could read the environment of Sky's own process, although Landlock was active. Only four harmless entries are readable now.
+- The socket rule also stops local ones: no D-Bus, so no keychain, and no SSH agent. Tests that start a server on `127.0.0.1` fail for the same reason and have to ask.
+- A listed folder is readable as a whole. `~/.cargo` holds credentials, so only its subfolders may be listed.
+- **Landlock cannot protect a part of the task folder.** A command could write `.git/hooks`, and the user's next `git` would run it. Therefore **Automatic** works only in a separate Git worktree: the repository data, hooks and settings are then outside the folder. In the worktree `.git` is a small file; Sky compares it after every command and its Git tool never trusts the folder's own copy.
+- What a command writes is still foreign code. The sandbox ends where the user runs the result; the window says so before the changes are taken over.
+
+Open: a common desktop distribution, ARM64 at runtime, limits for processes and memory.
 
 ### Online models
 
@@ -84,7 +96,7 @@ File content and command output go to the model. With an online provider the tas
 2. Write tools with diff and undo at level **Ask**, then **Accept edits**.
 3. Commands at level **Ask**.
 4. Git tool: status, diff, own worktree, commit. Hooks do not run, because `.git/hooks` counts as foreign code. Push asks every time.
-5. Sandbox prototype on Linux. **Automatic** only after it passes.
+5. **Automatic** on Linux with `sky-sandbox`, in a separate worktree, after a security review.
 
 ## Tests that must exist
 

@@ -59,9 +59,11 @@ features!(
     permissions,
     updates,
     conversations,
+    projects,
     dot,
     voice,
-    memory
+    memory,
+    usage
 );
 
 /// Where the generated permission sets go. Inside `permissions/`, so

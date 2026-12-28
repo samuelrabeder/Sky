@@ -159,11 +159,28 @@ All commands are Tauri commands. Arguments use camelCase on the JS side.
 | `delete_conversation` | `id` | – |
 | `delete_all_conversations` | – | number of conversations deleted |
 | `search_conversations` | `query`, `limit?` | `SearchHit[]` |
+| `list_projects` | – | `Project[]` (`{ id, name, instructions, folder, createdAt, updatedAt }`), by name |
+| `create_project`, `update_project` | `project: { name, instructions, folder }` (every field replaced), `id` for the update | `Project` |
+| `delete_project` | `id` | `null`; its chats stay, outside of any project |
+| `set_conversation_project` | `id`, `projectId` (`null` takes it out) | `ConversationSummary` |
+| `pick_project_folder` | – | `string \| null` (native folder dialog, `null` if cancelled) |
 | `export_conversation` | `id`, `format: "markdown" \| "json"` | `string \| null` (saved path, `null` if the user cancelled the save dialog) |
 
 Phase 0 additions ([ADR 0010](adr/0010-chat-content-parts-tools-structured-output.md)): `ChatMessage` may carry `audio`, `toolCalls`, `toolCallId` and `toolError` (new `tool` role); `ChatRequest` may carry `tools` and `responseFormat`; stream event `{ "type": "toolCall", id, name, arguments, signature? }`. The `chat` command refuses all of these from the WebView until the agent pipeline exists (audio is not redactable; tool-call arguments are redacted for remote providers).
 
 Chapter 07 part 3 additions ([ADR 0013](adr/0013-conversation-persistence.md)): the `conversations` feature (15 commands above, permission set `feature-conversations`); error codes `notFound` and `storeReadOnly`.
+
+Usage: the `usage` feature (permission set `feature-usage`) has five commands. Shapes: `src/lib/types.ts`.
+
+| Command | Arguments | Returns |
+|---|---|---|
+| `usage_report` | – | `UsageReport`: sums per provider and model for `today`, `week` (from Monday) and `month` in local time, sums per provider for each of the last 30 `days`, and the `limits` with what is used |
+| `set_usage_limit` | `providerId`, `monthlyTokens: number \| null` | – |
+| `clear_usage` | – | – (limits stay, and count from zero) |
+| `provider_limits` | `providerId` | `RateLimits \| null`, from the latest response; sends nothing |
+| `provider_account` | `providerId` | `AccountBalance[] \| null`; one request to the service |
+
+Every request that reached a model is counted when its stream ends, each round of a tool run on its own (`usage::metered`). A stopped or failed reply counts as `uncounted`, because its token counts never arrive. Before each request the provider's monthly limit is checked; past it the chat fails with `monthlyLimit` and nothing is sent. The request that crosses the limit still completes.
 
 Voice input (V6-4): the `voice` feature (permission set `feature-voice`) has four commands: `voice_status` (build has the recognizer, missing model files by name, enabled, loaded, state, push-to-talk key status), `voice_toggle` (click: start or finish a recording; refused while the setting is off), `voice_cancel` and `voice_check_hotkey` (valid, not the show/hide key, handed out by the system; suggests a free key). Setting `voice` `{ enabled, pttHotkey, autoSend, language }`, off by default. The push-to-talk key is a global shortcut with press and release, registered only while voice input is on. Events on the bus: `voice.state`, `voice.level`, `voice.partial`, `voice.transcript`, `voice.noSpeech`, `voice.timeout`, `voice.autoStopped`, `voice.error`; payload `{ kind, ... }`. A transcript is only delivered; the UI decides what happens to the draft (see `docs/VOICE.md`, "Dictation in the app").
 

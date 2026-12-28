@@ -46,6 +46,9 @@ pub enum ProviderError {
         message: String,
         retry_after: Option<Duration>,
     },
+    /// The user's own monthly limit for this provider is used up.
+    #[error("the monthly limit of {tokens} tokens you set for {provider} is reached")]
+    MonthlyLimit { provider: String, tokens: u64 },
     /// The prompt does not fit into the model's context window.
     #[error("{provider} says the prompt is too long: {message}")]
     ContextLength { provider: String, message: String },
@@ -80,6 +83,7 @@ impl ProviderError {
             Self::UnknownProvider(_) => "unknownProvider",
             Self::Auth { .. } => "auth",
             Self::RateLimited { .. } => "rateLimited",
+            Self::MonthlyLimit { .. } => "monthlyLimit",
             Self::ContextLength { .. } => "contextLength",
             Self::InvalidSetting(_) => "invalidSetting",
             Self::SettingFailed(_) => "settingFailed",
@@ -104,6 +108,7 @@ impl ProviderError {
             | Self::Config(_)
             | Self::UnknownProvider(_)
             | Self::Auth { .. }
+            | Self::MonthlyLimit { .. }
             | Self::ContextLength { .. }
             | Self::InvalidSetting(_)
             | Self::SettingFailed(_)

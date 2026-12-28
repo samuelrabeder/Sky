@@ -14,6 +14,7 @@ use sky_providers::{
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
+use super::usage::{metered, Meter, StoreMeter};
 use super::{ChatOutcome, Feature};
 use crate::memory::{self, MemoryState};
 use crate::redact;
@@ -82,6 +83,11 @@ pub async fn chat(
     let info = provider.info();
     let host = ChatHost {
         kind: info.kind,
+        meter: Arc::new(StoreMeter {
+            app: app.clone(),
+            provider_id: provider_id.clone(),
+            provider_name: info.name.clone(),
+        }),
         provider,
         send: Box::new(move |event| on_event.send(event).is_ok()),
     };
@@ -161,6 +167,7 @@ async fn run_stoppable(
 struct ChatHost {
     provider: Arc<dyn Provider>,
     kind: ProviderKind,
+    meter: Arc<dyn Meter>,
     send: Box<dyn Fn(StreamEvent) -> bool + Send + Sync>,
 }
 
@@ -168,8 +175,10 @@ struct ChatHost {
 impl Host for ChatHost {
     /// Hosted providers never see secrets the redaction rules recognise. The
     /// user is told how many values were removed before the reply starts;
-    /// with tools, again for what later rounds add.
+    /// with tools, again for what later rounds add. Every round counts as a
+    /// request and stops at the user's monthly limit.
     async fn ask(&self, request: &mut ChatRequest) -> Result<ChatStream, ProviderError> {
+        self.meter.check().await?;
         let (cleaned, redacted) =
             redact_off_thread(self.kind, std::mem::take(request)).await?;
         *request = cleaned;
@@ -177,7 +186,8 @@ impl Host for ChatHost {
             // A window that is gone is noticed with the next event.
             self.emit(RunEvent::Chat(event));
         }
-        self.provider.chat(request.clone()).await
+        let stream = self.provider.chat(request.clone()).await?;
+        Ok(metered(stream, self.meter.clone(), request.model.clone()))
     }
 
     fn emit(&self, event: RunEvent) -> bool {
@@ -349,6 +359,7 @@ mod tests {
         ChatMessage, ModelInfo, ProviderStatus, ResponseFormat, Role, ToolCall, ToolDefinition,
     };
 
+    use super::super::usage::tests::FakeMeter;
     use super::*;
 
     #[test]
@@ -558,9 +569,11 @@ mod tests {
             tainted: false,
             limits: Limits::default(),
         };
+        let meter = Arc::new(FakeMeter::default());
         let host = ChatHost {
             provider,
             kind,
+            meter: meter.clone(),
             send: Box::new(move |event| {
                 window
                     .lock()
@@ -570,6 +583,7 @@ mod tests {
             }),
         };
         sky_agent::run(&session, &host, plain()).await.unwrap();
+        assert_eq!(meter.counted.lock().unwrap().len(), 2, "one per round");
         let requests = requests.lock().unwrap().clone();
         let events = events.lock().unwrap().clone();
         let prompt = asked.lock().unwrap().clone().unwrap();
@@ -614,6 +628,27 @@ mod tests {
         let redacted: Vec<_> = events.iter().filter(|e| e["type"] == "redacted").collect();
         assert_eq!(redacted.len(), 1);
         assert_eq!(redacted[0]["count"], 1);
+    }
+
+    #[tokio::test]
+    async fn past_the_monthly_limit_nothing_is_sent() {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let host = ChatHost {
+            provider: Arc::new(Scripted {
+                kind: ProviderKind::Remote,
+                requests: requests.clone(),
+                replies: Mutex::default(),
+            }),
+            kind: ProviderKind::Remote,
+            meter: Arc::new(FakeMeter {
+                full: true,
+                ..FakeMeter::default()
+            }),
+            send: Box::new(|_| true),
+        };
+        let err = host.ask(&mut plain()).await.err().unwrap();
+        assert_eq!(err.code(), "monthlyLimit");
+        assert!(requests.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -14,6 +14,7 @@ use crate::http::{
     self, build_client, join, json_body, parse_base_url, read_json, send_checked, with_json,
     ErrorContext, Secret, DEFAULT_FIRST_CHUNK_TIMEOUT, DEFAULT_IDLE_TIMEOUT, LIST_TIMEOUT,
 };
+use crate::limits::LimitStore;
 use crate::retry::{retry_initial, RetryPolicy};
 use crate::sse::SseEvent;
 use crate::sse_stream::{sse_chat_stream, SseHandler};
@@ -21,7 +22,8 @@ use crate::tool_stream::ToolCalls;
 use crate::types::object_arguments;
 use crate::{
     ChatEvent, ChatMessage, ChatRequest, ChatStream, ModelCapabilities, ModelInfo, Provider,
-    ProviderError, ProviderInfo, ProviderKind, ProviderStatus, ResponseFormat, Role, Usage,
+    ProviderError, ProviderInfo, ProviderKind, ProviderStatus, RateLimits, ResponseFormat, Role,
+    Usage,
 };
 
 pub const DEFAULT_BASE_URL: &str = "https://api.anthropic.com/v1";
@@ -30,6 +32,8 @@ const PROVIDER_NAME: &str = "Anthropic";
 const API_VERSION: &str = "2023-06-01";
 /// Used when the request does not set a limit; the API requires one.
 pub const DEFAULT_MAX_TOKENS: u32 = 4096;
+/// Reasoning counts towards the limit, so more is needed with it.
+const DEFAULT_MAX_TOKENS_THINKING: u32 = 16_000;
 /// Highest temperature the Messages API accepts.
 const MAX_API_TEMPERATURE: f32 = 1.0;
 /// Largest image the provider sends, counted as base64 characters. The
@@ -51,6 +55,7 @@ pub struct AnthropicProvider {
     first_chunk_timeout: Duration,
     idle_timeout: Duration,
     retry: RetryPolicy,
+    limits: LimitStore,
 }
 
 impl fmt::Debug for AnthropicProvider {
@@ -84,6 +89,7 @@ impl AnthropicProvider {
             first_chunk_timeout: DEFAULT_FIRST_CHUNK_TIMEOUT,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
             retry: RetryPolicy::default(),
+            limits: LimitStore::default(),
         })
     }
 
@@ -114,6 +120,7 @@ impl AnthropicProvider {
             provider: &self.name,
             model,
             secret: self.secret.as_ref(),
+            limits: Some(&self.limits),
         }
     }
 
@@ -145,6 +152,10 @@ impl Provider for AnthropicProvider {
             kind: ProviderKind::Remote,
             endpoint: self.base_url.to_string(),
         }
+    }
+
+    fn rate_limits(&self) -> Option<RateLimits> {
+        self.limits.latest()
     }
 
     async fn status(&self) -> ProviderStatus {
@@ -231,6 +242,17 @@ struct MessagesBody<'a> {
     tools: Vec<ApiTool<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_config: Option<OutputConfig<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking: Option<Thinking>,
+}
+
+/// Asks for readable summaries of the reasoning; by default the API leaves
+/// the text out. The price is the same.
+#[derive(Serialize)]
+struct Thinking {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    display: &'static str,
 }
 
 /// `{name, description, input_schema}`.
@@ -484,9 +506,19 @@ fn build_body(request: &ChatRequest) -> Result<MessagesBody<'_>, ProviderError> 
             "at least one user message is required besides system messages".into(),
         ));
     }
+    // The API refuses a temperature together with thinking.
+    let think = request.think == Some(true) && request.temperature.is_none();
     Ok(MessagesBody {
         model: &request.model,
-        max_tokens: request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
+        max_tokens: request.max_tokens.unwrap_or(if think {
+            DEFAULT_MAX_TOKENS_THINKING
+        } else {
+            DEFAULT_MAX_TOKENS
+        }),
+        thinking: think.then_some(Thinking {
+            kind: "adaptive",
+            display: "summarized",
+        }),
         stream: true,
         system: (!system.is_empty()).then(|| system.join("\n\n")),
         messages,
@@ -529,6 +561,8 @@ fn build_body(request: &ChatRequest) -> Result<MessagesBody<'_>, ProviderError> 
 struct EventHandler {
     provider: String,
     input_tokens: Option<u64>,
+    cache_read: Option<u64>,
+    cache_written: Option<u64>,
     output_tokens: Option<u64>,
     stop_reason: Option<String>,
     tool_calls: ToolCalls,
@@ -539,9 +573,32 @@ impl EventHandler {
         Self {
             provider: provider.to_owned(),
             input_tokens: None,
+            cache_read: None,
+            cache_written: None,
             output_tokens: None,
             stop_reason: None,
             tool_calls: ToolCalls::new(provider),
+        }
+    }
+
+    /// Later events repeat the counts so far; a missing one stays.
+    fn count(&mut self, u: &ApiUsage) {
+        self.input_tokens = u.input_tokens.or(self.input_tokens);
+        self.cache_read = u.cache_read_input_tokens.or(self.cache_read);
+        self.cache_written = u.cache_creation_input_tokens.or(self.cache_written);
+        self.output_tokens = u.output_tokens.or(self.output_tokens);
+    }
+
+    fn usage(&self) -> Usage {
+        let cached = self.cache_read.unwrap_or(0);
+        let written = self.cache_written.unwrap_or(0);
+        Usage {
+            prompt_tokens: self
+                .input_tokens
+                .map(|n| n.saturating_add(cached).saturating_add(written)),
+            completion_tokens: self.output_tokens,
+            cached_tokens: self.cache_read,
+            ..Usage::default()
         }
     }
 }
@@ -557,8 +614,7 @@ impl SseHandler for EventHandler {
         match payload {
             StreamEvent::MessageStart { message } => {
                 if let Some(u) = message.and_then(|m| m.usage) {
-                    self.input_tokens = u.input_tokens.or(self.input_tokens);
-                    self.output_tokens = u.output_tokens.or(self.output_tokens);
+                    self.count(&u);
                 }
                 Ok(Vec::new())
             }
@@ -629,8 +685,7 @@ impl SseHandler for EventHandler {
                     self.stop_reason = Some(reason);
                 }
                 if let Some(u) = usage {
-                    self.input_tokens = u.input_tokens.or(self.input_tokens);
-                    self.output_tokens = u.output_tokens.or(self.output_tokens);
+                    self.count(&u);
                 }
                 Ok(Vec::new())
             }
@@ -645,11 +700,7 @@ impl SseHandler for EventHandler {
                     .collect();
                 events.push(ChatEvent::Done {
                     finish_reason: self.stop_reason.take(),
-                    usage: Some(Usage {
-                        prompt_tokens: self.input_tokens,
-                        completion_tokens: self.output_tokens,
-                        ..Usage::default()
-                    }),
+                    usage: Some(self.usage()),
                 });
                 Ok(events)
             }
@@ -762,7 +813,10 @@ struct MessageDeltaBody {
 
 #[derive(Deserialize)]
 struct ApiUsage {
+    /// Without the tokens read from or written to the prompt cache.
     input_tokens: Option<u64>,
+    cache_read_input_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
@@ -792,10 +846,21 @@ struct ApiModel {
 }
 
 #[derive(Deserialize, Default)]
+struct ThinkingSupport {
+    supported: Option<bool>,
+    types: Option<ThinkingTypes>,
+}
+
+#[derive(Deserialize)]
+struct ThinkingTypes {
+    adaptive: Option<Supported>,
+}
+
+#[derive(Deserialize, Default)]
 struct ApiCapabilities {
     image_input: Option<Supported>,
     structured_outputs: Option<Supported>,
-    thinking: Option<Supported>,
+    thinking: Option<ThinkingSupport>,
 }
 
 #[derive(Deserialize)]
@@ -822,7 +887,11 @@ impl From<ApiModel> for ModelInfo {
             capabilities: ModelCapabilities {
                 vision: flag(caps.image_input),
                 structured_output: flag(caps.structured_outputs),
-                reasoning: flag(caps.thinking),
+                // Sky asks for reasoning in its adaptive form only.
+                reasoning: caps.thinking.and_then(|t| match t.types {
+                    Some(types) => flag(types.adaptive),
+                    None => t.supported,
+                }),
                 context_window: limit(m.max_input_tokens),
                 max_output_tokens: limit(m.max_tokens),
                 ..ModelCapabilities::default()
@@ -969,7 +1038,7 @@ mod tests {
                 "max_input_tokens":200000,"max_tokens":64000,
                 "capabilities":{"image_input":{"supported":true},
                   "structured_outputs":{"supported":false},
-                  "thinking":{"supported":true,"types":{}}}}"#,
+                  "thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}}"#,
         )
         .unwrap();
         let info = ModelInfo::from(m);
@@ -981,6 +1050,41 @@ mod tests {
         assert_eq!(c.tool_calling, None);
         assert_eq!(c.context_window, Some(200_000));
         assert_eq!(c.max_output_tokens, Some(64_000));
+    }
+
+    #[test]
+    fn cached_tokens_count_towards_the_prompt() {
+        let mut h = EventHandler::new("A");
+        feed(
+            &mut h,
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":50,"cache_read_input_tokens":200000,"cache_creation_input_tokens":10,"output_tokens":1}}}"#,
+        )
+        .unwrap();
+        feed(
+            &mut h,
+            r#"{"type":"message_delta","delta":{},"usage":{"output_tokens":9}}"#,
+        )
+        .unwrap();
+        let usage = h.usage();
+        assert_eq!(usage.prompt_tokens, Some(200_060));
+        assert_eq!(usage.cached_tokens, Some(200_000));
+        assert_eq!(usage.completion_tokens, Some(9));
+    }
+
+    #[test]
+    fn thinking_is_requested_in_readable_form_only_when_wanted() {
+        let mut r = request(vec![ChatMessage::new(Role::User, "hi")]);
+        let body = serde_json::to_value(build_body(&r).unwrap()).unwrap();
+        assert!(body.get("thinking").is_none());
+        assert_eq!(body["max_tokens"], DEFAULT_MAX_TOKENS);
+        r.think = Some(true);
+        let body = serde_json::to_value(build_body(&r).unwrap()).unwrap();
+        assert_eq!(body["thinking"]["type"], "adaptive");
+        assert_eq!(body["thinking"]["display"], "summarized");
+        assert_eq!(body["max_tokens"], DEFAULT_MAX_TOKENS_THINKING);
+        r.temperature = Some(0.5);
+        let body = serde_json::to_value(build_body(&r).unwrap()).unwrap();
+        assert!(body.get("thinking").is_none());
     }
 
     #[test]

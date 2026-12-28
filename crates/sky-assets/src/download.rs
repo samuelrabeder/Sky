@@ -1,7 +1,7 @@
 //! Fetching and checking files.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -233,7 +233,13 @@ impl Part {
             report(Phase::Checking, 0);
             (hash, _) = hash_file(path).await?;
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        // Not `append`: on Windows such a file cannot be emptied again.
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        file.seek(SeekFrom::Start(len))?;
         Ok(Self { file, len, hash })
     }
 
@@ -246,6 +252,7 @@ impl Part {
 
     fn restart(&mut self) -> io::Result<()> {
         self.file.set_len(0)?;
+        self.file.rewind()?;
         self.hash = Sha256::new();
         self.len = 0;
         Ok(())

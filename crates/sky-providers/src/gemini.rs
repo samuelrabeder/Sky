@@ -111,6 +111,7 @@ impl GeminiProvider {
             provider: &self.name,
             model,
             secret: self.secret.as_ref(),
+            limits: None,
         }
     }
 
@@ -343,6 +344,15 @@ struct GenerationConfig<'a> {
     /// JSON Schema of the answer, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     response_json_schema: Option<&'a serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_config: Option<ThinkingConfig>,
+}
+
+/// Asks for summaries of the reasoning, which are left out by default.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ThinkingConfig {
+    include_thoughts: bool,
 }
 
 /// The MIME type Gemini documents for an audio clip: MP3 is listed as
@@ -470,12 +480,16 @@ fn build_body(request: &ChatRequest) -> Result<GenerateBody<'_>, ProviderError> 
     };
     let generation_config = (request.temperature.is_some()
         || request.max_tokens.is_some()
-        || response_mime_type.is_some())
+        || response_mime_type.is_some()
+        || request.think == Some(true))
     .then_some(GenerationConfig {
         temperature: request.temperature,
         max_output_tokens: request.max_tokens,
         response_mime_type,
         response_json_schema,
+        thinking_config: (request.think == Some(true)).then_some(ThinkingConfig {
+            include_thoughts: true,
+        }),
     });
     Ok(GenerateBody {
         contents,
@@ -561,6 +575,8 @@ impl SseHandler for ChunkHandler {
             self.usage = Some(Usage {
                 prompt_tokens: u.prompt_token_count,
                 completion_tokens: completion,
+                cached_tokens: u.cached_content_token_count,
+                reasoning_tokens: u.thoughts_token_count,
                 ..Usage::default()
             });
         }
@@ -660,6 +676,7 @@ struct UsageMetadata {
     prompt_token_count: Option<u64>,
     candidates_token_count: Option<u64>,
     thoughts_token_count: Option<u64>,
+    cached_content_token_count: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -799,7 +816,7 @@ mod tests {
             vec![ChatEvent::Delta { content: "Hel".into() }]
         );
         assert_eq!(
-            feed(&mut h, r#"{"candidates":[{"content":{"parts":[{"text":"lo"},{"text":"!"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"thoughtsTokenCount":4,"totalTokenCount":12}}"#).unwrap(),
+            feed(&mut h, r#"{"candidates":[{"content":{"parts":[{"text":"lo"},{"text":"!"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"thoughtsTokenCount":4,"cachedContentTokenCount":2,"totalTokenCount":12}}"#).unwrap(),
             vec![ChatEvent::Delta { content: "lo!".into() }]
         );
         assert_eq!(
@@ -809,6 +826,8 @@ mod tests {
                 usage: Some(Usage {
                     prompt_tokens: Some(5),
                     completion_tokens: Some(7),
+                    cached_tokens: Some(2),
+                    reasoning_tokens: Some(4),
                     ..Usage::default()
                 })
             }]

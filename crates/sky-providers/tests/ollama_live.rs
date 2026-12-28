@@ -9,7 +9,9 @@
 
 use futures_util::StreamExt;
 use sky_providers::ollama::{OllamaProvider, DEFAULT_BASE_URL};
-use sky_providers::{ChatEvent, ChatMessage, ChatRequest, Provider, ProviderStatus, Role};
+use sky_providers::{
+    ChatEvent, ChatMessage, ChatRequest, Provider, ProviderStatus, Role, ToolDefinition,
+};
 
 fn live() -> Option<(OllamaProvider, String)> {
     let model = std::env::var("SKY_OLLAMA_LIVE_MODEL").ok()?;
@@ -77,4 +79,46 @@ async fn live_unknown_model_is_reported() {
         ..ChatRequest::default()
     };
     assert_eq!(p.chat(request).await.err().unwrap().code(), "modelNotFound");
+}
+
+#[tokio::test]
+async fn live_tool_call() {
+    let Some((p, model)) = live() else { return };
+    let models = p.list_models().await.unwrap();
+    let listed = models
+        .iter()
+        .find(|m| m.id == model || m.display_name == model)
+        .unwrap();
+    if listed.capabilities.tool_calling != Some(true) {
+        eprintln!("{model} cannot call tools; skipping");
+        return;
+    }
+    let request = ChatRequest {
+        model,
+        messages: vec![ChatMessage::new(
+            Role::User,
+            "What is the weather in Vienna? Use the tool.",
+        )],
+        tools: vec![ToolDefinition {
+            name: "get_weather".into(),
+            description: "Current weather of a city".into(),
+            parameters: serde_json::json!({"type": "object", "required": ["city"],
+                "properties": {"city": {"type": "string"}}}),
+        }],
+        temperature: Some(0.0),
+        ..ChatRequest::default()
+    };
+    let events: Vec<ChatEvent> = p
+        .chat(request)
+        .await
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+        .await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ChatEvent::ToolCall(call) if call.name == "get_weather")),
+        "{events:?}"
+    );
 }

@@ -46,7 +46,7 @@ Chapter 07 finishes the chat experience: formatted replies, copy, regenerate and
 
 - `ChatEvent` gains `{ "type": "reasoning", "content": string }`, a chunk of reasoning text. It can appear before or between `delta` events.
 - Sources: Ollama `message.thinking`; OpenAI-compatible `delta.reasoning_content` or `delta.reasoning`; Anthropic `thinking_delta`; Gemini parts with `thought: true`. Each provider maps only what the server actually sends; nothing is parsed out of `<think>` tags in the answer text.
-- Ollama: when the model's capabilities report `reasoning == Some(true)`, the request sets `"think": true` so reasoning arrives separately. Otherwise the field is omitted.
+- Ollama: when the model's capabilities report `reasoning == Some(true)`, the request sets `"think": true` so reasoning arrives separately. Titles and summaries send `"think": false`: a thinking model reasons by default and would use up their short token limit (seen with `qwen3:1.7b`, fixed 2026-12-27). Otherwise the field is omitted.
 - The UI shows reasoning in a collapsed "Reasoning" section above the reply, expandable, never mixed into the answer. Reasoning is not sent back to the model in later turns.
 
 ### Secret redaction (hosted and non-loopback providers)

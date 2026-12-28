@@ -2,7 +2,7 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { catalogs, I18nProvider } from "../i18n";
-import type { AppSettings, ConversationSummary } from "../lib/types";
+import type { AppSettings, ConversationSummary, Project } from "../lib/types";
 import { AddProviderForm } from "./AddProviderForm";
 import { Composer } from "./Composer";
 import { HeldBanner } from "./ComposerNotices";
@@ -25,6 +25,7 @@ const composer = (
       placeholder: "Message",
       onSend: () => true,
       onStop: noop,
+        onQueue: () => true,
       editing: editing && { ...editing, files: [], images: [] },
       onCancelEdit: noop,
       focusNonce: 0,
@@ -363,6 +364,7 @@ describe("HistoryPanel", () => {
     model: null,
     pinned: false,
     messageCount: 2,
+    projectId: null,
     createdAt: 0,
     updatedAt: 0,
     ...extra,
@@ -387,6 +389,14 @@ describe("HistoryPanel", () => {
         onDeleteAll: () => Promise.resolve({ deleted: 0, copiesDeleted: 0, snapshotsCleaned: 0, residue: null }),
         onExport: () => Promise.resolve(null),
         onSearch: () => Promise.resolve([]),
+        projects: [],
+        projectsError: null,
+        onNewChatIn: noop,
+        onMove: () => Promise.resolve(),
+        onCreateProject: (input) => Promise.resolve({ ...input, id: "new", createdAt: 0, updatedAt: 0 }),
+        onUpdateProject: () => Promise.resolve(),
+        onDeleteProject: () => Promise.resolve(),
+        onPickFolder: () => Promise.resolve(null),
         onRetry: noop,
         ...extra,
       }),
@@ -409,6 +419,28 @@ describe("HistoryPanel", () => {
     expect(html).toMatch(/aria-current="true"[^>]*>(<[^>]+>)*Older/);
     expect(html).toContain("New chat<span class=\"sr-only\"> (replying)</span>");
     expect(html).toContain('aria-label="Actions for Older"');
+  });
+  it("lists chats under their project, open for the shown chat, and not again among the rest", () => {
+    const project = (id: string, name: string): Project => ({ id, name, instructions: "", folder: null, createdAt: 0, updatedAt: 0 });
+    const conversations = [
+      conversation("a", "Shown", { projectId: "p1" }),
+      conversation("b", "Hidden", { projectId: "p2" }),
+      conversation("c", "Loose"),
+      conversation("d", "Lost", { projectId: "gone" }),
+    ];
+    const html = panel({ conversations, projects: [project("p1", "Garden"), project("p2", "House")] });
+    expect(html.match(/Actions for Shown/g)).toHaveLength(1);
+    expect(html).not.toContain("Actions for Hidden");
+    expect(html.indexOf("Garden")).toBeLessThan(html.indexOf("Actions for Shown"));
+    expect(html.indexOf("House")).toBeLessThan(html.indexOf("Actions for Loose"));
+    // A chat whose project is not in the list is still reachable.
+    expect(html).toContain("Actions for Lost");
+    expect(html).toContain('aria-label="New chat in Garden"');
+    // While projects cannot be read, every chat is listed and the reason is shown.
+    const failed = panel({ conversations, projects: null, projectsError: "disk busy" });
+    expect(failed).toContain("Projects could not be listed: disk busy");
+    expect(failed).toContain("Actions for Hidden");
+    expect(failed).not.toContain("New project");
   });
   it("offers to discard memory-only chats that are not replying", () => {
     expect(panel()).toContain('aria-label="Discard Scratch"');

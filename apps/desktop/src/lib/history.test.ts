@@ -25,6 +25,7 @@ const conv = (id: string, updatedAt: number, pinned = false): ConversationSummar
   messageCount: 2,
   createdAt: 0,
   updatedAt,
+  projectId: null,
 });
 
 describe("history panel helpers", () => {

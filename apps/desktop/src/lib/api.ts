@@ -22,6 +22,7 @@ import type {
 import type { SpeechModelStatus } from "./speechModel";
 import type { HotkeyCheck, VoiceStatus } from "./voice";
 import type {
+  AccountBalance,
   AddProviderArgs,
   AppInfo,
   AppSettings,
@@ -39,15 +40,19 @@ import type {
   ModelInfo,
   NewMessage,
   ModelPlan,
+  Project,
+  ProjectInput,
   ProviderEntry,
   ProviderPreset,
   ProviderStatus,
   PullEvent,
   PullOutcome,
+  RateLimits,
   SearchHit,
   ResourceStatus,
   SettingsPatch,
   StoredImage,
+  UsageReport,
   StoredMessage,
   UpdateProviderArgs,
 } from "./types";
@@ -87,6 +92,18 @@ export const api = {
   cancelPull: (requestId: string) => invoke<boolean>("cancel_pull", { requestId }),
   /** ADR 0021: hardware, active budgets and the latest memory measurement. */
   resourceStatus: () => invoke<ResourceStatus>("resource_status"),
+  /** Token counts for today, this week, this month and the last 30 days, and the monthly limits. */
+  usageReport: () => invoke<UsageReport>("usage_report"),
+  /** `null` removes the limit. A chat past the limit fails with `monthlyLimit`. */
+  setUsageLimit: (providerId: string, monthlyTokens: number | null) =>
+    invoke<null>("set_usage_limit", { providerId, monthlyTokens }),
+  /** Deletes the counts and keeps the limits. */
+  clearUsage: () => invoke<null>("clear_usage"),
+  /** Rate limits from the service's latest answer; null when it named none yet. Sends nothing. */
+  providerLimits: (providerId: string) => invoke<RateLimits | null>("provider_limits", { providerId }),
+  /** Asks the service for the key's credit (one request); null when it has no such endpoint. */
+  providerAccount: (providerId: string) =>
+    invoke<AccountBalance[] | null>("provider_account", { providerId }),
   voiceStatus: () => invoke<VoiceStatus>("voice_status"),
   /** Click on the microphone: starts a recording, or ends the running one (text arrives as `voice.transcript`). */
   voiceToggle: () => invoke<null>("voice_toggle"),
@@ -153,11 +170,12 @@ export const api = {
       ...(before !== undefined && { before }),
       ...(before !== undefined && beforeId !== undefined && { beforeId }),
     }),
-  createConversation: (providerId?: string, model?: string, systemPrompt?: string | null) =>
+  createConversation: (providerId?: string, model?: string, systemPrompt?: string | null, projectId?: string) =>
     invoke<ConversationSummary>("create_conversation", {
       ...(providerId !== undefined && { providerId }),
       ...(model !== undefined && { model }),
       ...(systemPrompt !== undefined && { systemPrompt }),
+      ...(projectId !== undefined && { projectId }),
     }),
   getConversation: (id: string) => invoke<Conversation>("get_conversation", { id }),
   /** The images of one stored message with their bytes (`getConversation` may leave them out). */
@@ -183,6 +201,19 @@ export const api = {
   /** Opens the native save dialog. Resolves with the saved path, or null when the user cancelled. */
   exportConversation: (id: string, format: ExportFormat) =>
     invoke<string | null>("export_conversation", { id, format }),
+
+  // --- Projects: named groups of chats. ---
+
+  listProjects: () => invoke<Project[]>("list_projects"),
+  createProject: (project: ProjectInput) => invoke<Project>("create_project", { project }),
+  /** Replaces the name, the instructions and the folder. */
+  updateProject: (id: string, project: ProjectInput) => invoke<Project>("update_project", { id, project }),
+  /** The project's chats stay, outside of any project. */
+  deleteProject: (id: string) => invoke<null>("delete_project", { id }),
+  setConversationProject: (id: string, projectId: string | null) =>
+    invoke<ConversationSummary>("set_conversation_project", { id, projectId }),
+  /** Opens the native folder dialog. Resolves with null when the user cancelled. */
+  pickProjectFolder: () => invoke<string | null>("pick_project_folder"),
 };
 
 export const errorMessage = formatError;

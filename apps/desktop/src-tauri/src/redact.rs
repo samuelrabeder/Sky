@@ -140,6 +140,11 @@ pub fn apply_for_provider(kind: ProviderKind, request: &mut ChatRequest) -> Opti
         if let Cow::Owned(redacted) = redact_into(&message.content, &mut found) {
             message.content = redacted;
         }
+        if let Some(reasoning) = &mut message.reasoning {
+            if let Cow::Owned(redacted) = redact_into(reasoning, &mut found) {
+                *reasoning = redacted;
+            }
+        }
         // Tool-call arguments replay model output that may quote the user's
         // secrets; every string inside them gets the same rules.
         for call in &mut message.tool_calls {
@@ -1423,7 +1428,10 @@ mod tests {
             }),
             signature: None,
         });
+        r.messages[1].reasoning = Some("The user said password=hunter2hunter2.".into());
         let event = apply_for_provider(ProviderKind::Remote, &mut r);
+        let reasoning = r.messages[1].reasoning.as_deref().unwrap();
+        assert!(!reasoning.contains("hunter2hunter2"), "{reasoning}");
         let args = r.messages[1].tool_calls[0].arguments.to_string();
         assert!(!args.contains("hunter2hunter2"), "{args}");
         assert!(

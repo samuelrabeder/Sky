@@ -5,7 +5,9 @@ import * as memory from "./messages/memory";
 import * as models from "./messages/models";
 import * as permissionPrompt from "./messages/permissionPrompt";
 import * as permissions from "./messages/permissions";
+import * as projects from "./messages/projects";
 import * as providers from "./messages/providers";
+import * as queue from "./messages/queue";
 import * as resources from "./messages/resources";
 import * as settings from "./messages/settings";
 import * as titleBar from "./messages/titleBar";
@@ -23,7 +25,9 @@ const en = {
   models: models.en,
   permissionPrompt: permissionPrompt.en,
   permissions: permissions.en,
+  projects: projects.en,
   providers: providers.en,
+  queue: queue.en,
   resources: resources.en,
   settings: settings.en,
   titleBar: titleBar.en,
@@ -43,7 +47,9 @@ const de: Catalog = {
   models: models.de,
   permissionPrompt: permissionPrompt.de,
   permissions: permissions.de,
+  projects: projects.de,
   providers: providers.de,
+  queue: queue.de,
   resources: resources.de,
   settings: settings.de,
   titleBar: titleBar.de,

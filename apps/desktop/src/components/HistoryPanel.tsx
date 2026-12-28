@@ -12,9 +12,18 @@ import {
   snippetParts,
   TITLE_LIMIT,
 } from "../lib/history";
-import type { ConversationSummary, DeleteAllReport, ExportFormat, SearchHit } from "../lib/types";
+import { chatsOf, matchingProjects } from "../lib/projects";
+import type {
+  ConversationSummary,
+  DeleteAllReport,
+  ExportFormat,
+  Project,
+  ProjectInput,
+  SearchHit,
+} from "../lib/types";
 import { actionButton } from "./CopyButton";
-import { Close, MoreHorizontal, Pin, Plus, Sidebar } from "./icons";
+import { ChevronRight, Close, Folder, MoreHorizontal, Pin, Plus, Sidebar } from "./icons";
+import { ProjectForm } from "./ProjectForm";
 
 /** An open chat that exists only in memory (temporary, or not saved). */
 export interface MemoryChat {
@@ -51,6 +60,16 @@ interface Props {
   onExport: (id: string, format: ExportFormat) => Promise<string | null>;
   onSearch: (query: string) => Promise<SearchHit[]>;
   onRetry: () => void;
+  /** Null while the list is read for the first time (or when reading it failed: `projectsError`). */
+  projects: readonly Project[] | null;
+  projectsError: string | null;
+  onNewChatIn: (projectId: string) => void;
+  onMove: (id: string, projectId: string | null) => Promise<void>;
+  onCreateProject: (input: ProjectInput) => Promise<Project>;
+  onUpdateProject: (id: string, input: ProjectInput) => Promise<void>;
+  onDeleteProject: (id: string) => Promise<void>;
+  /** Null when the folder dialog was cancelled. */
+  onPickFolder: () => Promise<string | null>;
   /**
    * Docked as a side rail in a wide window (Sky v6 layout): part of the page instead of a modal
    * slide-over. It takes no focus when it appears, keeps no focus trap and has no scrim; Escape
@@ -59,9 +78,10 @@ interface Props {
   docked?: boolean;
 }
 
-type RowMode = "actions" | "rename" | "delete";
+type RowMode = "actions" | "rename" | "move" | "delete";
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const rowButton =
   "min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
 const smallButton =
@@ -74,7 +94,8 @@ const smallButton =
  */
 export function HistoryPanel(props: Props) {
   const { conversations, listError, storeError, onClose, onNewChat, onRetry, docked = false } = props;
-  const t = useT().history;
+  const { history: t, projects: tp } = useT();
+  const { projects, projectsError } = props;
   const panel = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const newChatButton = useRef<HTMLButtonElement>(null);
@@ -85,6 +106,10 @@ export function HistoryPanel(props: Props) {
   );
   const [row, setRow] = useState<{ id: string; mode: RowMode } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  // The project form takes the place of the list: a project's id, or "new".
+  const [form, setForm] = useState<string | null>(null);
+  // Projects the user opened or closed; the others follow the chat that is shown.
+  const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({});
   const query = searchQuery(input);
 
   // Focus starts in the search box; when searching is off (the store is unusable) on "New chat".
@@ -123,9 +148,12 @@ export function HistoryPanel(props: Props) {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- keyCode 229: IME composition in WebKit
         if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
         // Docked, Escape with nothing open in the rail is the window's (it hides Sky).
-        if (docked && !row) return;
+        if (docked && !row && form === null) return;
         e.preventDefault();
-        if (row && row.mode !== "actions") setRow({ id: row.id, mode: "actions" });
+        if (form !== null) {
+          setForm(null);
+          newChatButton.current?.focus();
+        } else if (row && row.mode !== "actions") setRow({ id: row.id, mode: "actions" });
         else if (row) setRow(null);
         else onClose();
         return;
@@ -137,7 +165,7 @@ export function HistoryPanel(props: Props) {
       e.preventDefault();
       items[target]?.focus();
     },
-    [row, onClose, docked],
+    [row, form, onClose, docked],
   );
 
   /** Runs a row action and reports its failure in the panel. */
@@ -158,9 +186,17 @@ export function HistoryPanel(props: Props) {
     if (search && !search.disabled) search.focus();
     else newChatButton.current?.focus();
   }, []);
-  const groups = conversations ? groupConversations(conversations) : null;
+  const groups = conversations ? groupConversations(conversations, projects ?? []) : null;
   const searching = query !== null;
   const shownResults = results && results.query === query ? results : null;
+  const foundProjects = query === null ? [] : matchingProjects(projects ?? [], query);
+  const edited = form === null ? null : (projects?.find((p) => p.id === form) ?? null);
+  const currentProject = conversations?.find((c) => c.id === props.currentConversationId)?.projectId ?? null;
+  const isOpen = (id: string) => toggled[id] ?? id === currentProject;
+  const closeForm = () => {
+    setForm(null);
+    newChatButton.current?.focus();
+  };
 
   const body = (
     <>
@@ -197,6 +233,20 @@ export function HistoryPanel(props: Props) {
           >
             {t.newTemporaryChat}
           </button>
+          {projects !== null && storeError === null && (
+            <button
+              type="button"
+              className={smallButton}
+              onClick={() => {
+                setInput("");
+                setRow(null);
+                setNotice(null);
+                setForm("new");
+              }}
+            >
+              {tp.create}
+            </button>
+          )}
         </div>
         <div className="px-3 pb-2">
           <input
@@ -204,7 +254,10 @@ export function HistoryPanel(props: Props) {
             type="search"
             value={input}
             maxLength={SEARCH_MAX_CHARS}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setForm(null);
+            }}
             placeholder={t.search}
             aria-label={t.search}
             disabled={storeError !== null}
@@ -216,6 +269,14 @@ export function HistoryPanel(props: Props) {
             <p className="break-words">
               {storeError ? t.notSaving(storeError) : t.listFailed(listError ?? "")}
             </p>
+            <button type="button" className={smallButton} onClick={onRetry}>
+              {t.tryAgain}
+            </button>
+          </div>
+        )}
+        {projectsError !== null && storeError === null && listError === null && (
+          <div role="alert" className="selectable mx-3 mb-2 flex flex-col items-start gap-1 text-[11px] text-warn">
+            <p className="break-words">{tp.listFailed(projectsError)}</p>
             <button type="button" className={smallButton} onClick={onRetry}>
               {t.tryAgain}
             </button>
@@ -236,12 +297,60 @@ export function HistoryPanel(props: Props) {
           {searching && shownResults ? resultCountText(shownResults, t) : ""}
         </p>
         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-          {searching ? (
-            <SearchResults
-              results={shownResults}
-              currentConversationId={props.currentConversationId}
-              onOpen={props.onOpen}
+          {form !== null ? (
+            <ProjectForm
+              key={form}
+              project={edited}
+              onCancel={closeForm}
+              onPickFolder={props.onPickFolder}
+              onSave={async (project) => {
+                setNotice(null);
+                if (edited) await props.onUpdateProject(edited.id, project);
+                else {
+                  const created = await props.onCreateProject(project);
+                  setToggled((open) => ({ ...open, [created.id]: true }));
+                }
+                closeForm();
+              }}
+              onDelete={async () => {
+                if (!edited) return;
+                await props.onDeleteProject(edited.id);
+                setNotice({ text: tp.deleted, error: false });
+                closeForm();
+              }}
             />
+          ) : searching ? (
+            <>
+              {foundProjects.length > 0 && (
+                <Section title={tp.found}>
+                  {foundProjects.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        className={`${rowButton} w-full`}
+                        onClick={() => {
+                          setInput("");
+                          setToggled((open) => ({ ...open, [p.id]: true }));
+                          focusSearch();
+                        }}
+                      >
+                        <Folder width={12} height={12} className="mr-1.5 inline-block align-[-2px]" />
+                        {p.name}
+                      </button>
+                    </li>
+                  ))}
+                </Section>
+              )}
+              <SearchResults
+                results={shownResults}
+                currentConversationId={props.currentConversationId}
+                onOpen={props.onOpen}
+                projectName={(id) => {
+                  const project = conversations?.find((c) => c.id === id)?.projectId;
+                  return project ? (projects?.find((p) => p.id === project)?.name ?? null) : null;
+                }}
+              />
+            </>
           ) : (
             <>
               {props.memoryChats.length > 0 && (
@@ -271,20 +380,43 @@ export function HistoryPanel(props: Props) {
                   ))}
                 </Section>
               )}
+              {groups && projects && projects.length > 0 && (
+                <Section title={tp.title}>
+                  {projects.map((p) => (
+                    <ProjectRow
+                      key={p.id}
+                      project={p}
+                      open={isOpen(p.id)}
+                      onToggle={() => setToggled((open) => ({ ...open, [p.id]: !isOpen(p.id) }))}
+                      onEdit={() => {
+                        setRow(null);
+                        setNotice(null);
+                        setForm(p.id);
+                      }}
+                      onNewChat={() => props.onNewChatIn(p.id)}
+                      count={chatsOf(conversations ?? [], p.id).length}
+                    >
+                      {chatsOf(conversations ?? [], p.id).map((c) => (
+                        <Row key={c.id} conversation={c} row={row} setRow={setRow} act={act} focusSearch={focusSearch} {...props} />
+                      ))}
+                    </ProjectRow>
+                  ))}
+                </Section>
+              )}
               {groups && groups.recent.length > 0 && (
-                <Section title={groups.pinned.length > 0 ? t.recent : t.saved}>
+                <Section title={groups.pinned.length > 0 || (projects?.length ?? 0) > 0 ? t.recent : t.saved}>
                   {groups.recent.map((c) => (
                     <Row key={c.id} conversation={c} row={row} setRow={setRow} act={act} focusSearch={focusSearch} {...props} />
                   ))}
                 </Section>
               )}
-              {groups && groups.pinned.length + groups.recent.length === 0 && (
+              {conversations?.length === 0 && (
                 <p className="px-2 py-1 text-[12px] text-muted">{t.empty}</p>
               )}
             </>
           )}
         </div>
-        {!searching && storeError === null && conversations !== null && conversations.length > 0 && (
+        {!searching && form === null && storeError === null && conversations !== null && conversations.length > 0 && (
           <DeleteAll
             count={conversations.length}
             running={props.streaming.size > 0}
@@ -499,6 +631,68 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/** A project in the list: opens to show its chats; starts a chat in it; opens its settings. */
+function ProjectRow({
+  project,
+  open,
+  count,
+  onToggle,
+  onNewChat,
+  onEdit,
+  children,
+}: {
+  project: Project;
+  open: boolean;
+  count: number;
+  onToggle: () => void;
+  onNewChat: () => void;
+  onEdit: () => void;
+  children: React.ReactNode;
+}) {
+  const t = useT().projects;
+  const listId = useId();
+  const iconButton =
+    "grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none";
+  return (
+    <li className="flex flex-col">
+      <div className="flex items-center">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          title={project.name}
+          onClick={onToggle}
+          className={`${rowButton} flex items-center gap-1.5`}
+        >
+          <ChevronRight width={12} height={12} className={`shrink-0 text-muted ${open ? "rotate-90" : ""}`} />
+          <span className="truncate">{project.name}</span>
+          <span className="ml-auto shrink-0 text-[10px] text-muted">
+            <span aria-hidden="true">{count}</span>
+            <span className="sr-only">{t.chatCount(count)}</span>
+          </span>
+        </button>
+        <button type="button" aria-label={t.newChatIn(project.name)} title={t.newChatIn(project.name)} onClick={onNewChat} className={iconButton}>
+          <Plus width={14} height={14} />
+        </button>
+        <button type="button" aria-label={t.settingsFor(project.name)} title={t.settingsFor(project.name)} onClick={onEdit} className={iconButton}>
+          <MoreHorizontal />
+        </button>
+      </div>
+      {open && (
+        <div id={listId} className="ml-3 border-l border-line pl-1.5">
+          {count === 0 ? (
+            <p className="px-2 py-1 text-[11px] text-muted">{t.empty}</p>
+          ) : (
+            <ul aria-label={project.name} className="flex flex-col">
+              {children}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 function RowTitle({ title, streaming }: { title: string; streaming: boolean }) {
   const t = useT().history;
   return (
@@ -516,10 +710,13 @@ export function SearchResults({
   results,
   currentConversationId,
   onOpen,
+  projectName,
 }: {
   results: { hits: SearchHit[] } | { error: string } | null;
   currentConversationId: string | null;
   onOpen: (id: string) => void;
+  /** The project of a chat, shown under its title. */
+  projectName?: (conversationId: string) => string | null;
 }) {
   const t = useT().history;
   if (results === null) {
@@ -554,6 +751,9 @@ export function SearchResults({
             className="flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
             <span className="w-full truncate text-[12px] font-medium">{displayTitle(hit.title, t)}</span>
+            {projectName?.(hit.conversationId) && (
+              <span className="w-full truncate text-[10px] text-muted">{projectName(hit.conversationId)}</span>
+            )}
             {hit.snippet !== "" && (
               <span className="line-clamp-2 text-[11px] text-muted">
                 {/* Text nodes only: the snippet is never parsed as HTML. */}
@@ -584,8 +784,8 @@ interface RowProps extends Props {
   focusSearch: () => void;
 }
 
-function Row({ conversation: c, row, setRow, act, focusSearch, currentConversationId, streaming, onOpen, onRename, onPin, onDelete, onExport }: RowProps) {
-  const t = useT().history;
+function Row({ conversation: c, row, setRow, act, focusSearch, currentConversationId, streaming, onOpen, onRename, onPin, onDelete, onExport, projects, onMove }: RowProps) {
+  const { history: t, projects: tp } = useT();
   const mode = row?.id === c.id ? row.mode : null;
   const running = streaming.has(c.id);
   const title = displayTitle(c.title, t);
@@ -593,11 +793,15 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
   const renameInput = useRef<HTMLInputElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState(c.title);
+  const moveSelect = useRef<HTMLSelectElement>(null);
+  const [target, setTarget] = useState(c.projectId ?? "");
 
   useEffect(() => {
     if (mode === "rename") {
       renameInput.current?.focus();
       renameInput.current?.select();
+    } else if (mode === "move") {
+      moveSelect.current?.focus();
     } else if (mode === "delete") {
       confirmButton.current?.focus();
     }
@@ -652,6 +856,18 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
           >
             {c.pinned ? t.unpin : t.pin}
           </button>
+          {projects && projects.length > 0 && (
+            <button
+              type="button"
+              className={actionButton}
+              onClick={() => {
+                setTarget(c.projectId ?? "");
+                setRow({ id: c.id, mode: "move" });
+              }}
+            >
+              {tp.move}
+            </button>
+          )}
           <button
             type="button"
             className={actionButton}
@@ -721,6 +937,50 @@ function Row({ conversation: c, row, setRow, act, focusSearch, currentConversati
           />
           <button type="submit" className={smallButton}>
             {t.save}
+          </button>
+          <button type="button" className={smallButton} onClick={back}>
+            {t.cancel}
+          </button>
+        </form>
+      )}
+      {mode === "move" && (
+        <form
+          className="flex flex-wrap items-center gap-1 px-1.5 pb-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const project = target === "" ? null : (projects?.find((p) => p.id === target) ?? null);
+            if ((project?.id ?? null) === c.projectId) {
+              back();
+              return;
+            }
+            void act(async () => {
+              await onMove(c.id, project?.id ?? null);
+              return project ? tp.movedTo(project.name) : tp.movedOut;
+            }).then((ok) => {
+              if (ok) {
+                setRow(null);
+                // The row is in another group now: its button is gone.
+                focusSearch();
+              }
+            });
+          }}
+        >
+          <select
+            ref={moveSelect}
+            value={target}
+            aria-label={tp.moveTarget}
+            onChange={(e) => setTarget(e.target.value)}
+            className="w-full min-w-0 rounded-md border border-line bg-surface px-2 py-1 text-[12px] focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          >
+            <option value="">{tp.none}</option>
+            {projects?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className={smallButton}>
+            {tp.moveNow}
           </button>
           <button type="button" className={smallButton} onClick={back}>
             {t.cancel}

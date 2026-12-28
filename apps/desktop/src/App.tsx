@@ -13,6 +13,7 @@ import { holdsOutsideContent, openStep, toolsOffered } from "./lib/tools";
 import { dotState, ERROR_MS } from "./lib/dot";
 import { lacksImageData, turnsLackingImages } from "./lib/lazyImages";
 import { useWindowFocus } from "./hooks/useWindowFocus";
+import { chatSystemPrompt, sortProjects } from "./lib/projects";
 import { cancelWithRetry } from "./lib/cancel";
 import { composeMessage, imageProblem, textProblem, withoutImages } from "./lib/attachments";
 import {
@@ -82,7 +83,10 @@ import {
   sessionFor,
   sessionsReducer,
   streamingConversations,
+  QUEUE_MAX,
+  type Outgoing,
   type ProviderPoint,
+  type QueuedMessage,
   type Session,
   type SessionPatch,
 } from "./lib/sessions";
@@ -107,6 +111,8 @@ import type {
   ExportFormat,
   ModelInfo,
   ModelRef,
+  Project,
+  ProjectInput,
   ProviderEntry,
   ProviderStatus,
   SettingsPatch,
@@ -116,7 +122,8 @@ import { useMediaQuery, WIDE_WINDOW } from "./hooks/useMediaQuery";
 import { catalogs, I18nProvider, readStoredLanguage, resolveLanguage, storeLanguage, systemLanguages } from "./i18n";
 import { TitleBar } from "./components/TitleBar";
 import { MessageList } from "./components/MessageList";
-import { Composer, type Outgoing } from "./components/Composer";
+import { Composer } from "./components/Composer";
+import { QueuedMessages } from "./components/QueuedMessages";
 import { ComposerNotices, HeldBanner } from "./components/ComposerNotices";
 import { EmptyState } from "./components/EmptyState";
 import { HistoryPanel, type MemoryChat } from "./components/HistoryPanel";
@@ -252,6 +259,12 @@ export default function App() {
   const slideOver = historyOpen && !wide;
   const [conversations, setConversations] = useState<ConversationSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const projectsRef = useRef<Project[] | null>(null);
+  useLayoutEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
   // The store refuses writes as a whole: new chats are kept in memory only.
   const [storeError, setStoreError] = useState<string | null>(null);
   // H1/H2: providers (by id and host) the user allowed a stored chat to continue with, for this
@@ -372,18 +385,18 @@ export default function App() {
 
   /** Shows a new, empty chat (an empty one of the same kind that is shown already is reused). */
   const startChat = useCallback(
-    (temporary: boolean) => {
+    (temporary: boolean, projectId: string | null = null) => {
       const shown = currentSession();
       const blank =
         shown.tree.turns.length === 0 && shown.conversationId === null && !shown.loading && shown.loadError === null;
       if (blank && shown.temporary === temporary && shown.active === null) {
-        patch(shown.key, { contextNote: null, sendError: null });
+        patch(shown.key, { contextNote: null, sendError: null, projectId });
         setEdit(null);
         setFocusNonce((n) => n + 1);
         return;
       }
       const key = crypto.randomUUID();
-      store.dispatch({ type: "add", session: newSession(key, temporary), select: false });
+      store.dispatch({ type: "add", session: { ...newSession(key, temporary), projectId }, select: false });
       showSession(key);
     },
     [store, patch, currentSession, showSession],
@@ -700,6 +713,15 @@ export default function App() {
         setListError(message);
         if (storeWideError(err)) setStoreError(persistence.storeUnavailable(storeUnavailable(message)));
       });
+    api
+      .listProjects()
+      .then((list) => {
+        setProjects(sortProjects(list));
+        setProjectsError(null);
+      })
+      .catch((err: unknown) => {
+        setProjectsError(errorMessage(err));
+      });
   }, [persistence]);
 
   useEffect(() => {
@@ -890,6 +912,7 @@ export default function App() {
    * Everything here is keyed by the chat, never by "the shown chat": the reply keeps streaming and
    * being saved when the user switches to another chat.
    */
+  const sendQueuedRef = useRef<(key: string, byUser: boolean) => boolean>(() => false);
   const run = useCallback(
     (
       key: string,
@@ -902,7 +925,6 @@ export default function App() {
       const ui = tRef.current.chat;
       const assistantId = begin.assistantId;
       const capabilities = modelsRef.current.find((m) => m.id === chatModel)?.capabilities;
-      const system = settingsRef.current?.systemPrompt ?? "";
       const contextWindow = capabilities?.contextWindow ?? null;
       const maxOutputTokens = capabilities?.maxOutputTokens ?? null;
       const existing = sessionOf(key)?.summary ?? null;
@@ -911,6 +933,15 @@ export default function App() {
         capabilities?.toolCalling ?? null,
         sessionOf(key)?.tools ?? null,
       );
+      const projectId = sessionOf(key)?.projectId ?? null;
+      const project = projectsRef.current?.find((p) => p.id === projectId) ?? null;
+      // Never answer without the instructions the user set for this chat.
+      if (projectId !== null && project === null) {
+        patch(key, { sendError: tRef.current.projects.notLoaded });
+        loadConversations();
+        return false;
+      }
+      const system = chatSystemPrompt(settingsRef.current?.systemPrompt ?? "", project, withTools);
       const compression = planCompression({
         enabled: settingsRef.current?.autoCompress ?? true,
         system,
@@ -990,6 +1021,8 @@ export default function App() {
 
       /** What to do when the request is over, however it ended (the turn is closed already). */
       const finishRequest = (failed: boolean) => {
+        const waiting = (sessionOf(key)?.queue.length ?? 0) > 0;
+        const ending = sessionOf(key)?.tree.turns.find((t) => t.id === assistantId)?.status;
         void writer.finish();
         patch(key, { active: null, paused: false });
         rt.gate = null;
@@ -998,6 +1031,11 @@ export default function App() {
         const pending = pendingRefreshRef.current;
         pendingRefreshRef.current = false;
         if (failed || pending) void refresh();
+        // The next queued message goes out only after a complete reply; the title can wait for it.
+        if (waiting && ending === "done" && sendQueuedRef.current(key, false)) return;
+        if (waiting && ending !== "done") {
+          patch(key, { queueHeld: ending === "cancelled" ? "stopped" : "failed" });
+        }
         if (!failed) autoTitle(key, target.id, chatModel);
       };
 
@@ -1158,7 +1196,7 @@ export default function App() {
         );
       return true;
     },
-    [model, refresh, saveSettings, persistence, patch, sessionOf, treeAction, autoTitle, cancelTitle],
+    [model, refresh, saveSettings, persistence, patch, sessionOf, treeAction, autoTitle, cancelTitle, loadConversations],
   );
 
   /**
@@ -1232,10 +1270,11 @@ export default function App() {
     [patch, loadImages],
   );
 
-  const send = useCallback(
-    (message: Outgoing): boolean => {
-      const session = currentSession();
-      if (session.active || session.loading || session.loadError !== null || !model || status?.state !== "available") {
+  /** Sends a message in the chat `key`; `editing` replaces an earlier message of it. */
+  const deliver = useCallback(
+    (key: string, message: Outgoing, editing: EditState | null): boolean => {
+      const session = sessionOf(key);
+      if (!session || session.active || session.loading || session.loadError !== null || !model || status?.state !== "available") {
         return false;
       }
       const path = activePath(session.tree);
@@ -1279,11 +1318,70 @@ export default function App() {
         entries.map((e) => e.lastTurnId),
         { type: "send", parentId, userId, assistantId, content, provider, origin, ...(attachments && { attachments }) },
       );
+      return started;
+    },
+    [model, status, run, sessionOf, targetFor, imagesReady],
+  );
+
+  const send = useCallback(
+    (message: Outgoing): boolean => {
+      const started = deliver(currentSession().key, message, editing);
       if (started) setEdit(null);
       return started;
     },
-    [model, status, run, editing, currentSession, targetFor, imagesReady],
+    [deliver, currentSession, editing],
   );
+
+  /**
+   * Sends the oldest queued message of a chat. By itself (after a complete reply) only to the
+   * provider and model that were selected when it was queued: a message never goes somewhere the
+   * user did not see. Otherwise the queue is held until the user sends it.
+   */
+  const sendQueued = useCallback(
+    (key: string, byUser: boolean): boolean => {
+      const session = sessionOf(key);
+      const next = session?.queue[0];
+      if (!session || !next || session.active || (session.queueHeld !== null && !byUser)) return false;
+      if (!byUser && (next.providerId !== providerIdRef.current || next.model !== model)) {
+        patch(key, { queueHeld: "changed" });
+        return false;
+      }
+      const started = deliver(key, next.message, null);
+      patch(key, started ? { queue: session.queue.slice(1), queueHeld: null } : { queueHeld: "refused" });
+      return started;
+    },
+    [sessionOf, model, deliver, patch],
+  );
+  useLayoutEffect(() => {
+    sendQueuedRef.current = sendQueued;
+  }, [sendQueued]);
+
+  const queueMessage = useCallback(
+    (message: Outgoing): boolean => {
+      const { key, active: running, queue } = currentSession();
+      const target = providerIdRef.current;
+      if (!running || !target || !model) return false;
+      if (queue.length >= QUEUE_MAX) {
+        patch(key, { sendError: tRef.current.queue.full(QUEUE_MAX) });
+        return false;
+      }
+      patch(key, { queue: [...queue, { id: crypto.randomUUID(), message, providerId: target, model }], sendError: null });
+      return true;
+    },
+    [currentSession, model, patch],
+  );
+
+  /** Takes a message out of the queue of the shown chat. */
+  const unqueue = useCallback(
+    (id: string): QueuedMessage | undefined => {
+      const { key, queue, queueHeld } = currentSession();
+      const rest = queue.filter((q) => q.id !== id);
+      patch(key, { queue: rest, queueHeld: rest.length === 0 ? null : queueHeld });
+      return queue.find((q) => q.id === id);
+    },
+    [currentSession, patch],
+  );
+  const [restored, setRestored] = useState<QueuedMessage | null>(null);
 
   /** Asks again for the last reply of the shown branch; the new reply becomes another version. */
   const regenerate = useCallback(() => {
@@ -1449,6 +1547,7 @@ export default function App() {
         titleSource: listed?.titleSource ?? "none",
         providerId: listed?.providerId ?? null,
         model: listed?.model ?? null,
+        projectId: listed?.projectId ?? null,
       };
       store.dispatch({ type: "add", session, select: false });
       showSession(id);
@@ -1478,6 +1577,40 @@ export default function App() {
     const next = await api.setPinned(id, pinned);
     setConversations((list) => (list ? replaceSummary(list, next) : list));
   }, []);
+
+  const moveConversation = useCallback(
+    async (id: string, projectId: string | null) => {
+      const next = await api.setConversationProject(id, projectId);
+      setConversations((list) => (list ? replaceSummary(list, next) : list));
+      const open = sessionFor(store.get(), id);
+      if (open) patch(open.key, { projectId: next.projectId });
+    },
+    [store, patch],
+  );
+
+  const createProject = useCallback(async (input: ProjectInput) => {
+    const project = await api.createProject(input);
+    setProjects((list) => sortProjects([...(list ?? []), project]));
+    return project;
+  }, []);
+
+  const updateProject = useCallback(async (id: string, input: ProjectInput) => {
+    const project = await api.updateProject(id, input);
+    setProjects((list) => sortProjects((list ?? []).map((p) => (p.id === id ? project : p))));
+  }, []);
+
+  /** Deletes a project; its chats, open ones included, go on without it. */
+  const deleteProject = useCallback(
+    async (id: string) => {
+      await api.deleteProject(id);
+      setProjects((list) => list?.filter((p) => p.id !== id) ?? null);
+      setConversations((list) => list?.map((c) => (c.projectId === id ? { ...c, projectId: null } : c)) ?? null);
+      for (const s of Object.values(store.get().sessions)) {
+        if (s.projectId === id) patch(s.key, { projectId: null });
+      }
+    },
+    [store, patch],
+  );
 
   /** Forgets an open chat that is not shown or is replaced by a new one. */
   const dropSession = useCallback(
@@ -1563,6 +1696,15 @@ export default function App() {
     [startChat, leaveHistory],
   );
 
+  const startInProject = useCallback(
+    (projectId: string) => {
+      leaveHistory();
+      setChatClearedNote(null);
+      startChat(false, projectId);
+    },
+    [startChat, leaveHistory],
+  );
+
   const provider = providers.find((p) => p.id === providerId) ?? null;
   const selectedModel = models.find((m) => m.id === model);
   const noProvider = providersLoaded && provider === null;
@@ -1574,7 +1716,13 @@ export default function App() {
 
   // The estimate of the next request without the draft (system prompt, summary, messages), and the
   // summary only while it still matches the conversation (an edit of an earlier turn makes it stale).
-  const systemPrompt = settings?.systemPrompt ?? "";
+  const toolsOn = toolsOffered(
+    settings?.tools.enabled ?? false,
+    selectedModel?.capabilities.toolCalling ?? null,
+    current.tools,
+  );
+  const currentProject = projects?.find((p) => p.id === current.projectId) ?? null;
+  const generalPrompt = settings?.systemPrompt ?? "";
   const editingTurnId = editing?.turnId ?? null;
   // Keyed on the settled turns: a streaming reply changes `turns` every frame, but the estimate
   // and the summary check only need to run again once a turn is added, removed or finished.
@@ -1585,13 +1733,14 @@ export default function App() {
     const index = editingTurnId === null ? -1 : settled.findIndex((t) => t.id === editingTurnId);
     const history = toHistory(index >= 0 ? settled.slice(0, index) : settled);
     const applied = summaryApplies(summary, history) ? summary : null;
+    const systemPrompt = chatSystemPrompt(generalPrompt, currentProject, toolsOn);
     return {
       baseTokens:
         estimateMessages(systemMessagesFor(systemPrompt, applied?.text)) +
         estimateMessages(applied ? history.slice(applied.covered) : history),
       shownSummary: summaryApplies(summary, toHistory(settled)) ? summary : null,
     };
-  }, [settled, editingTurnId, summary, systemPrompt]);
+  }, [settled, editingTurnId, summary, generalPrompt, currentProject, toolsOn]);
   const imageWarning =
     provider?.kind === "remote"
       ? t.chat.app.imageWarning(endpointHost(provider.endpoint) ?? provider.name)
@@ -1641,11 +1790,6 @@ export default function App() {
       clearTimeout(timer);
     };
   }, [failed]);
-  const toolsOn = toolsOffered(
-    settings?.tools.enabled ?? false,
-    selectedModel?.capabilities.toolCalling ?? null,
-    current.tools,
-  );
   const dot = dotState({
     phase: active?.phase ?? null,
     // Not tied to the turn's status: it is done a moment before the request itself ends.
@@ -1735,6 +1879,14 @@ export default function App() {
       onExport={exportConversation}
       onSearch={searchConversations}
       onRetry={loadConversations}
+      projects={projects}
+      projectsError={projectsError}
+      onNewChatIn={startInProject}
+      onMove={moveConversation}
+      onCreateProject={createProject}
+      onUpdateProject={updateProject}
+      onDeleteProject={deleteProject}
+      onPickFolder={api.pickProjectFolder}
     />
   );
 
@@ -1777,7 +1929,7 @@ export default function App() {
             />
           </div>
           <div className="flex min-h-0 flex-1 flex-col" inert={slideOver || view === "settings"}>
-            {(current.temporary || saveNotice) && (
+            {(current.temporary || saveNotice || currentProject) && (
               <div
                 role="status"
                 className="selectable flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5 text-[11px]"
@@ -1785,6 +1937,11 @@ export default function App() {
                 {current.temporary && (
                   <span className="rounded-full border border-control px-2 py-0.5 font-medium">
                     {t.chat.app.temporaryNotSaved}
+                  </span>
+                )}
+                {currentProject && (
+                  <span className="max-w-full truncate rounded-full border border-control px-2 py-0.5 font-medium">
+                    {t.projects.inProject(currentProject.name)}
                   </span>
                 )}
                 {saveNotice && <span className="break-words text-warn">{saveNotice}</span>}
@@ -1876,6 +2033,23 @@ export default function App() {
                 {t.dot.status(t.dot.state[dot === "typing" ? "idle" : dot])}
               </p>
               <ComposerNotices contextNote={contextNote} sendError={sendError} />
+              <QueuedMessages
+                queue={current.queue}
+                held={current.queueHeld}
+                busy={busy}
+                hasDraft={hasDraft || editing !== null}
+                onSendNow={() => sendQueued(current.key, true)}
+                onEdit={(id) => {
+                  const taken = unqueue(id);
+                  if (!taken) return;
+                  setRestored(taken);
+                  setFocusNonce((n) => n + 1);
+                }}
+                onRemove={(id) => {
+                  unqueue(id);
+                  setFocusNonce((n) => n + 1);
+                }}
+              />
               <Composer
                 // One draft per chat: switching chats does not carry the text over.
                 key={`composer:${current.key}`}
@@ -1902,6 +2076,8 @@ export default function App() {
                 }
                 onSend={send}
                 onStop={stop}
+                onQueue={queueMessage}
+                restore={restored}
                 vision={selectedModel?.capabilities.vision ?? null}
                 imageWarning={imageWarning}
                 baseTokens={baseTokens}

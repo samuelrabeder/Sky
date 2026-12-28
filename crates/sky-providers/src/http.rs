@@ -11,6 +11,7 @@ use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE, RETRY_AFTER};
 use sky_permissions::network::HostClass;
 use url::{Host, Url};
 
+use crate::limits::LimitStore;
 use crate::{ProviderError, ProviderStatus};
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -326,6 +327,9 @@ pub(crate) async fn send_checked(
             ))
         }
     };
+    if let Some(limits) = ctx.limits {
+        limits.observe(resp.headers());
+    }
     if resp.status().is_success() {
         Ok(resp)
     } else {
@@ -375,6 +379,8 @@ pub(crate) struct ErrorContext<'a> {
     /// Model of a chat request; enables [`ProviderError::ModelNotFound`].
     pub(crate) model: Option<&'a str>,
     pub(crate) secret: Option<&'a Secret>,
+    /// Where rate-limit headers of the response are kept.
+    pub(crate) limits: Option<&'a LimitStore>,
 }
 
 /// Wording that hosted APIs use when a prompt exceeds the context window.
@@ -480,6 +486,7 @@ mod tests {
             provider: "P",
             model,
             secret: None,
+            limits: None,
         }
     }
 
@@ -640,6 +647,7 @@ mod tests {
             provider: "P",
             model: None,
             secret: Some(&secret),
+            limits: None,
         };
         let body = format!(
             r#"{{"error":{{"message":"bad key sk-abc123 {}"}}}}"#,

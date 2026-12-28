@@ -759,7 +759,7 @@ async fn think_true_is_sent_and_thinking_becomes_reasoning() {
 }
 
 #[tokio::test]
-async fn think_is_omitted_unless_requested() {
+async fn think_is_sent_as_chosen_and_omitted_without_a_choice() {
     let server = MockServer::start().await;
     let ndjson = concat!(r#"{"done":true,"done_reason":"stop"}"#, "\n");
     Mock::given(method("POST"))
@@ -773,10 +773,15 @@ async fn think_is_omitted_unless_requested() {
         req.think = think;
         let _: Vec<_> = p.chat(req).await.unwrap().collect().await;
     }
-    for r in chat_requests(&server).await {
-        let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
-        assert!(body.get("think").is_none(), "{body}");
-    }
+    let sent: Vec<_> = chat_requests(&server)
+        .await
+        .iter()
+        .map(|r| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            body.get("think").cloned()
+        })
+        .collect();
+    assert_eq!(sent, [None, Some(serde_json::json!(false))]);
 }
 
 const PNG_B64: &str =

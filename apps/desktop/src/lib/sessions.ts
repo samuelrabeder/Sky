@@ -1,3 +1,4 @@
+import type { DraftFile, DraftImage } from "./composer";
 import type { Summary } from "./compress";
 import { EMPTY_TREE, treeReducer, type Tree, type TreeAction } from "./tree";
 import type { Turn } from "./conversation";
@@ -16,6 +17,27 @@ export interface ActiveRequest {
   phase: "summarising" | "streaming";
 }
 
+/** What the composer hands over when the user sends. */
+export interface Outgoing {
+  typed: string;
+  files: DraftFile[];
+  images: DraftImage[];
+}
+
+/** A message that waits for the running reply, with the target the user saw when queueing it. */
+export interface QueuedMessage {
+  id: string;
+  message: Outgoing;
+  providerId: string;
+  model: string;
+}
+
+/** Why queued messages wait for the user instead of being sent after the reply. */
+export type QueueHold = "stopped" | "failed" | "changed" | "refused";
+
+/** Most messages waiting in one chat. */
+export const QUEUE_MAX = 10;
+
 export interface Session {
   /** Local key. Equal to `conversationId` for chats opened from the store. */
   key: string;
@@ -28,6 +50,8 @@ export interface Session {
   /** Provider and model this chat was last used with (from the store, or the last request). */
   providerId: string | null;
   model: string | null;
+  /** The project the chat belongs to: its instructions are sent with every request. */
+  projectId: string | null;
   tree: Tree;
   /** ADR 0007: summary of earlier turns used instead of them in requests. */
   summary: Summary | null;
@@ -42,6 +66,9 @@ export interface Session {
   saveError: string | null;
   /** The user's choice about tools in this chat; null follows the model (see `toolsOffered`). */
   tools: boolean | null;
+  /** Messages to send once the running reply is complete, oldest first. In memory only. */
+  queue: readonly QueuedMessage[];
+  queueHeld: QueueHold | null;
   /** The chat is being read from the store. */
   loading: boolean;
   /** Reading it from the store failed. */
@@ -57,6 +84,7 @@ export function newSession(key: string, temporary = false): Session {
     titleSource: "none",
     providerId: null,
     model: null,
+    projectId: null,
     tree: EMPTY_TREE,
     summary: null,
     active: null,
@@ -65,6 +93,8 @@ export function newSession(key: string, temporary = false): Session {
     sendError: null,
     saveError: null,
     tools: null,
+    queue: [],
+    queueHeld: null,
     loading: false,
     loadError: null,
   };
@@ -130,7 +160,7 @@ export function sessionFor(state: SessionsState, conversationId: string): Sessio
 }
 
 /**
- * Sessions that can be forgotten: not shown, no running request, and safely in the store (they are
+ * Sessions that can be forgotten: not shown, no running request or waiting message, and safely in the store (they are
  * read again when opened). Temporary and unsaved chats stay: memory is their only copy (a temporary
  * chat is discarded explicitly when the user leaves it, see App).
  */
@@ -142,6 +172,7 @@ export function collectable(state: SessionsState): string[] {
         s.active === null &&
         !s.loading &&
         !s.temporary &&
+        s.queue.length === 0 &&
         s.saveError === null &&
         (s.conversationId !== null || s.tree.turns.length === 0),
     )

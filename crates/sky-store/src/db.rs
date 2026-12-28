@@ -172,6 +172,42 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         DELETE FROM conversation_titles_fts WHERE conversation_id = old.id;
     END;
     ",
+    // 4: projects, named groups of conversations.
+    "
+    CREATE TABLE projects (
+        id           TEXT PRIMARY KEY NOT NULL,
+        name         TEXT NOT NULL,
+        instructions TEXT NOT NULL DEFAULT '',
+        folder       TEXT,               -- absolute path; grants no access
+        created_at   INTEGER NOT NULL,   -- unix milliseconds
+        updated_at   INTEGER NOT NULL
+    );
+    ALTER TABLE conversations
+        ADD COLUMN project_id TEXT REFERENCES projects (id) ON DELETE SET NULL;
+    CREATE INDEX conversations_project ON conversations (project_id)
+        WHERE project_id IS NOT NULL;
+    ",
+    // 5: token counts per quarter hour, provider and model, and the user's
+    // monthly limits. No conversation is referenced.
+    "
+    CREATE TABLE usage (
+        bucket            INTEGER NOT NULL,   -- unix seconds, multiple of 900
+        provider_id       TEXT NOT NULL,
+        model_id          TEXT NOT NULL,
+        requests          INTEGER NOT NULL,
+        uncounted         INTEGER NOT NULL,   -- requests without token counts
+        prompt_tokens     INTEGER NOT NULL,
+        completion_tokens INTEGER NOT NULL,
+        cached_tokens     INTEGER NOT NULL,
+        reasoning_tokens  INTEGER NOT NULL,
+        cost_micros       INTEGER,            -- NULL: never reported
+        PRIMARY KEY (bucket, provider_id, model_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE usage_limit (
+        provider_id    TEXT PRIMARY KEY NOT NULL,
+        monthly_tokens INTEGER NOT NULL CHECK (monthly_tokens > 0)
+    ) WITHOUT ROWID;
+    ",
 ];
 
 /// Highest schema version this build understands.
@@ -694,7 +730,7 @@ mod tests {
     fn migrations_create_the_expected_tables() {
         let conn = open_memory().unwrap();
         assert_eq!(version(&conn), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 3);
+        assert_eq!(SCHEMA_VERSION, 5);
         let tables = tables(&conn);
         for name in [
             "settings",
@@ -706,6 +742,7 @@ mod tests {
             "message_images",
             "messages_fts",
             "conversation_titles_fts",
+            "projects",
         ] {
             assert!(tables.iter().any(|t| t == name), "{name} in {tables:?}");
         }
@@ -754,6 +791,32 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn version_three_chats_are_in_no_project_after_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sky.db");
+        fixture(&path, 3);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute(
+                "INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('c', 'Old', 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let opened = open(&path);
+        assert_eq!(version(&opened.conn), SCHEMA_VERSION);
+        let (title, project): (String, Option<String>) = opened
+            .conn
+            .query_row(
+                "SELECT title, project_id FROM conversations WHERE id = 'c'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((title.as_str(), project), ("Old", None));
     }
 
     #[test]

@@ -31,6 +31,7 @@ fn config(server: &MockServer, key: Option<&str>, requires_key: bool) -> OpenAiC
         api_key: key.map(Into::into),
         requires_api_key: requires_key,
         https_unless_loopback: true,
+        dialect: sky_providers::Dialect::Generic,
     }
 }
 
@@ -528,6 +529,7 @@ async fn plain_http_to_a_remote_host_is_rejected_when_https_is_required() {
         api_key: Some(KEY.into()),
         requires_api_key: true,
         https_unless_loopback: true,
+        dialect: sky_providers::Dialect::Generic,
     };
     let err = OpenAiCompatProvider::new(cfg.clone()).err().unwrap();
     assert_eq!(err.code(), "config");

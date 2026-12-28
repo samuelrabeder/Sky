@@ -241,13 +241,13 @@ impl Drop for DialogTicket<'_> {
 static SAVE_DIALOG: DialogSlot = DialogSlot::new();
 
 fn dialog_busy() -> AppError {
-    AppError::InvalidRequest("a save dialog is already open".into())
+    AppError::InvalidRequest("a file dialog is already open".into())
 }
 
 /// Shows the native save dialog with `suggested_name` (sanitised) and writes
 /// `content` where the user points. `Ok(None)` means the user cancelled.
 /// Only one dialog is open at a time: a call while one is showing fails
-/// with an `invalidRequest` error ("a save dialog is already open") instead
+/// with an `invalidRequest` error ("a file dialog is already open") instead
 /// of stacking a second dialog.
 pub async fn save_text_file(
     app: &AppHandle,
@@ -269,7 +269,7 @@ async fn save_with_dialog(
     save_with_ticket(app, ticket, suggested_name, content).await
 }
 
-/// Reserves the save dialog, or fails with "a save dialog is already
+/// Reserves the save dialog, or fails with "a file dialog is already
 /// open". Take it before building expensive content, so a second request
 /// fails fast instead of doing the work first.
 pub fn take_save_dialog() -> Result<DialogTicket<'static>, AppError> {
@@ -308,6 +308,36 @@ pub async fn save_with_ticket(
     })
     .await
     .map_err(|e| AppError::Io(format!("the save task failed: {e}")))?
+}
+
+/// Lets the user pick a folder in the native dialog. Shares the
+/// one-dialog-at-a-time guard with the save dialog. `Ok(None)` means the
+/// user cancelled. Nothing in the folder is read.
+pub async fn pick_folder(app: &AppHandle) -> Result<Option<String>, AppError> {
+    let ticket = take_save_dialog()?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ticket = ticket;
+        let mut dialog = handle.dialog().file();
+        if let Some(window) = handle.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let Some(chosen) = dialog.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = chosen
+            .into_path()
+            .map_err(|e| AppError::Io(format!("the chosen location is not a folder path: {e}")))?;
+        // A lossy path would name another folder than the one chosen.
+        match path.into_os_string().into_string() {
+            Ok(path) => Ok(Some(path)),
+            Err(_) => Err(AppError::InvalidRequest(
+                "the folder name is not valid Unicode text".into(),
+            )),
+        }
+    })
+    .await
+    .map_err(|e| AppError::Io(format!("the folder dialog failed: {e}")))?
 }
 
 #[cfg(test)]

@@ -139,6 +139,7 @@ impl OllamaProvider {
             provider: &self.name,
             model,
             secret: None,
+            limits: None,
         }
     }
 
@@ -297,8 +298,9 @@ impl Provider for OllamaProvider {
             model: &request.model,
             messages,
             stream: true,
-            // Only sent when asked for; other values leave the server default.
-            think: request.think.filter(|t| *t),
+            // `false` matters: a thinking model reasons by default, and short
+            // requests such as titles would end before the first word.
+            think: request.think,
             options: Options::from_request(&request),
             keep_alive: request
                 .runtime
@@ -693,9 +695,11 @@ impl ChatDecoder {
                 finish_reason: chunk.done_reason,
                 usage: Some(Usage {
                     prompt_tokens: chunk.prompt_eval_count,
+                    cached_tokens: chunk.prompt_eval_cached_count,
                     completion_tokens: chunk.eval_count,
                     total_duration_ms: chunk.total_duration.map(|ns| ns / 1_000_000),
                     eval_duration_ms: chunk.eval_duration.map(|ns| ns / 1_000_000),
+                    ..Usage::default()
                 }),
             }));
         }
@@ -857,6 +861,8 @@ struct ChatChunk {
     done: bool,
     done_reason: Option<String>,
     prompt_eval_count: Option<u64>,
+    /// Part of `prompt_eval_count` (Ollama 0.40.26).
+    prompt_eval_cached_count: Option<u64>,
     eval_count: Option<u64>,
     total_duration: Option<u64>,
     eval_duration: Option<u64>,
@@ -1254,7 +1260,7 @@ mod tests {
 
         let done = decode_line(
             "Ollama",
-            br#"{"done":true,"done_reason":"stop","prompt_eval_count":5,"eval_count":7,"total_duration":2500000000,"eval_duration":1900000000}"#,
+            br#"{"done":true,"done_reason":"stop","prompt_eval_count":5,"prompt_eval_cached_count":4,"eval_count":7,"total_duration":2500000000,"eval_duration":1900000000}"#,
         );
         assert_eq!(
             only(done).unwrap(),
@@ -1262,9 +1268,11 @@ mod tests {
                 finish_reason: Some("stop".into()),
                 usage: Some(Usage {
                     prompt_tokens: Some(5),
+                    cached_tokens: Some(4),
                     completion_tokens: Some(7),
                     total_duration_ms: Some(2500),
                     eval_duration_ms: Some(1900),
+                    ..Usage::default()
                 }),
             }
         );

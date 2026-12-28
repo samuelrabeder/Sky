@@ -1,0 +1,28 @@
+[package]
+name = "sky-sandbox"
+description = "Runs the commands of a folder task without access to the rest of the computer (Linux)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+# Started again by the tests as the helper; the app would use its own binary.
+[[bin]]
+name = "sky-sandbox-helper"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+libc = "0.2"
+seccompiler = "0.5"
+
+[dev-dependencies]
+tempfile.workspace = true

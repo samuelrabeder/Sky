@@ -37,6 +37,7 @@ fn openai(server: &MockServer) -> OpenAiCompatProvider {
         api_key: Some("sk-test".into()),
         requires_api_key: true,
         https_unless_loopback: true,
+        dialect: sky_providers::Dialect::Generic,
     })
     .unwrap()
     .with_retry_policy(no_retry())

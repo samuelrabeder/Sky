@@ -33,8 +33,8 @@ describe("AppError", () => {
     expect(formatError({ code: "ioError", message: "file error: disk full" })).toBe(
       "The file could not be saved: file error: disk full",
     );
-    expect(formatError({ code: "invalidRequest", message: "invalid request: a save dialog is already open" })).toBe(
-      "invalid request: a save dialog is already open",
+    expect(formatError({ code: "invalidRequest", message: "invalid request: a file dialog is already open" })).toBe(
+      "invalid request: a file dialog is already open",
     );
   });
 

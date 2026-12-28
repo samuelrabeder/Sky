@@ -90,3 +90,15 @@ Temporary chats never reach these commands. Secrets never enter the database.
 ## Known limits
 
 - `get_conversation` loads every image of a chat at once (see the consequence above). Follow-up: a lazy image command.
+
+## Addition: projects (2026-12-27)
+
+A project is a named group of chats with instructions and an optional folder (migration 4: table `projects`, column `conversations.project_id`).
+
+- **A chat is in at most one project.** Deleting the project sets `project_id` to null; chats are never deleted with it. *Delete all chats* keeps the projects.
+- **Instructions are read at send time**, not copied into the chat: a change applies to the next message of every chat in the project. They follow the general system prompt in the same system message. The prompt stored with a conversation is still the one it started with (used by the export), so its limit covers both texts and the folder line.
+- **No instructions, no request.** When a chat belongs to a project that could not be read, the message is not sent and the reason is shown, instead of an answer that ignores what the user set.
+- **The folder is not a permission.** It is one line in the system message, sent only while tools are offered in that chat. Reading there still goes through the permission broker (ADR 0014). The path is absolute and without control characters, so it stays one line.
+- **The first page of the chat list holds every chat of a project**, like pinned chats: a project would otherwise look emptier than it is once the history is longer than one page.
+- Temporary chats are in no project.
+- The JSON export of a chat does not name its project.
